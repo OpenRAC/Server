@@ -23,7 +23,12 @@ The built-in description of Up Your Arsenal
 {
   "schema": 1,
   "name": "Up Your Arsenal",
-  "revision": 1,
+  "revision": 2,
+  "text": {
+    "announcements": [
+      "Welcome to OpenRAC multiplayer servers! We're still getting things sorted so please be patient."
+    ]
+  },
   "screens": [
     {
       "id": "game_list",
@@ -33,6 +38,10 @@ The built-in description of Up Your Arsenal
   ]
 }
 ```
+
+The `text` block is what the game shows when it asks for its announcements: `motd` first, then
+each of `announcements` (at most 8, each at most 512 bytes; the game refuses the whole description
+past that). Change them by putting a `rac3.json` with your own in `UI_DIRECTORY`.
 
 ## Customising the screens
 

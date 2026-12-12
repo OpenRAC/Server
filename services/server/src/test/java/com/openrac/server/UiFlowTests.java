@@ -125,11 +125,12 @@ public class UiFlowTests {
         public void testBuiltIn() {
             InputBuffer payload = get(connect("Ratchet"), "rac3-pal-1");
 
-            Assertions.assertEquals(1, payload.readInt());
+            Assertions.assertEquals(2, payload.readInt());
 
             String json = new String(payload.readRemainingBytes(), StandardCharsets.UTF_8);
 
             Assertions.assertTrue(json.contains("\"game_list\""));
+            Assertions.assertTrue(json.contains("Welcome to OpenRAC multiplayer servers!"));
         }
 
         @Test
@@ -157,7 +158,7 @@ public class UiFlowTests {
             write("rac3", "{\"schema\": 2, \"revision\": 5}");
             write("rac3-pal-1", "[1, 2]");
 
-            Assertions.assertEquals(1, get(connect("Ratchet"), "rac3-pal-1").readInt());
+            Assertions.assertEquals(2, get(connect("Ratchet"), "rac3-pal-1").readInt());
         }
 
         @Test

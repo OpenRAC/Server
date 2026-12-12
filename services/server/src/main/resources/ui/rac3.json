@@ -1,7 +1,12 @@
 {
   "schema": 1,
   "name": "Up Your Arsenal",
-  "revision": 1,
+  "revision": 2,
+  "text": {
+    "announcements": [
+      "Welcome to OpenRAC multiplayer servers! We're still getting things sorted so please be patient."
+    ]
+  },
   "screens": [
     {
       "id": "game_list",
