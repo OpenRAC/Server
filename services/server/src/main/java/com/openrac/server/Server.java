@@ -172,7 +172,7 @@ public class Server {
             modSets.load(modSetFile);
         } catch (IOException exception) {
             // Codes lost at worst; the launcher then asks for a new one.
-            Log.error("Could not read " + modSetFile + ", starting empty: " + exception.getMessage() + ".");
+            Log.error("Could not read " + modSetFile + ", starting empty: " + exception + ".");
         }
 
         httpChannel = new ServerBootstrap()
@@ -196,7 +196,7 @@ public class Server {
         try {
             modSets.save(modSetFile);
         } catch (IOException exception) {
-            Log.error("Could not write " + modSetFile + ": " + exception.getMessage() + ".");
+            Log.error("Could not write " + modSetFile + ": " + exception + ".");
         }
     }
 
