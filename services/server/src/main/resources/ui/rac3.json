@@ -1,10 +1,11 @@
 {
   "schema": 1,
   "name": "Up Your Arsenal",
-  "revision": 2,
+  "revision": 3,
   "text": {
     "announcements": [
-      "Welcome to OpenRAC multiplayer servers! We're still getting things sorted so please be patient."
+      "Welcome to OpenRAC multiplayer servers! We're still getting things sorted so please be patient.",
+      "PAL and NTSC players can now play together in one lobby! Update your game to the latest version to join. With love, OpenRAC team <3"
     ]
   },
   "screens": [
