@@ -19,7 +19,9 @@ keyed on `accounts.id`.
 
 ## Schema
 
-`V1__accounts_and_sessions.sql`, then `V2__stats_ladder_and_history.sql`:
+`V1__accounts_and_sessions.sql`, then `V2__stats_ladder_and_history.sql`.
+`V3__shared_rac3_family.sql` changes no table: it merges Up Your Arsenal's PAL and NTSC-U stats into
+the family they share ([stats.md](stats.md#up-your-arsenals-shared-family)).
 
 | Table | Columns |
 |---|---|

@@ -102,7 +102,7 @@ public class Constants {
     public static final int CODE_LENGTH = 6;
     public static final String CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // No 0, O, 1 or I, which read alike.
 
-    private static final String DEFAULT_FAMILY_SIZES = "rac3-pal-1:8,rac3-ntsc-1:8"; // Up Your Arsenal shows 8.
+    private static final String DEFAULT_FAMILY_SIZES = "rac3-60-1:8,rac3-pal-1:8,rac3-ntsc-1:8"; // Up Your Arsenal shows 8.
 
     private static final Map<String, Integer> familyPartySizes = parseSizes(Environment.getString("FAMILY_PARTY_SIZES", DEFAULT_FAMILY_SIZES));
 

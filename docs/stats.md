@@ -24,6 +24,14 @@ a row shorter than the index counts that value as 0. A page holds at most 32 row
 Reads take any account id; writes need an `ACCOUNT LOGIN` on the same hub connection, and are
 answered `NOT_LOGGED_IN` otherwise. A write replaces the account's own row or career bytes.
 
+## Up Your Arsenal's shared family
+
+PAL and NTSC-U players share the family `rac3-60-1`. When the hub first starts with
+`V3__shared_rac3_family.sql`, each account's stats from `rac3-pal-1` and `rac3-ntsc-1` are copied into
+it once: totals are added up, and of the ladder rows and career bytes the newest counts, as the hub
+does not read them. The old rows stay, for games not updated yet. What such a game writes after that
+stays in its old family.
+
 ## In memory
 
 Without a database, memory keeps the totals but not the game history, and everything is gone when

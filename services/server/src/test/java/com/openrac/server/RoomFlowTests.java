@@ -343,6 +343,17 @@ public class RoomFlowTests {
     }
 
     @Nested
+    @DisplayName("Family Size Tests")
+    class FamilySizeTests {
+
+        @Test
+        @DisplayName("Every Up Your Arsenal family holds eight players")
+        public void testRatchet3Sizes() {
+            for (String family : List.of("rac3-60-1", "rac3-pal-1", "rac3-ntsc-1")) Assertions.assertEquals(8, Constants.getPartySize(family));
+        }
+    }
+
+    @Nested
     @DisplayName("Slot Tests")
     class SlotTests {
 

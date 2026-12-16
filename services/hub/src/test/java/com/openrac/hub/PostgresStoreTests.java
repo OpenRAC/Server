@@ -1,5 +1,6 @@
 package com.openrac.hub;
 
+import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
@@ -96,6 +97,61 @@ public class PostgresStoreTests {
         @Override
         protected StatsStore getStats() {
             return stats;
+        }
+    }
+
+    @Nested
+    @DisplayName("Shared Family Migration Tests")
+    class MigrationTests {
+        private static final String SCHEMA = "shared_family";
+
+        /**
+         * @param target The last migration to run ("2", or "latest").
+         * @return Flyway on a schema of its own.
+         */
+
+        private Flyway migrateTo(String target) {
+            return Flyway.configure().dataSource(database.getPool()).schemas(SCHEMA).locations("classpath:db/migration").target(target).cleanDisabled(false).load();
+        }
+
+        @Test
+        @DisplayName("PAL and NTSC-U stats merge once into the family they share")
+        public void testSharedFamily() {
+            migrateTo("2").clean();
+            migrateTo("2").migrate();
+
+            Sql sql = new Sql(database.getPool());
+
+            for (int id = 1; id <= 3; id++) sql.update("INSERT INTO shared_family.accounts (name, password_hash) VALUES (?, 'hash')", "player" + id);
+
+            String totals = "INSERT INTO shared_family.player_stats (account_id, family, games, wins, kills, deaths, score) VALUES (?, ?, ?, ?, ?, ?, ?)";
+
+            sql.update(totals, 1L, "rac3-pal-1", 3, 1, 10, 4, 100L);
+            sql.update(totals, 1L, "rac3-ntsc-1", 2, 2, 5, 1, 50L);
+            sql.update(totals, 2L, "rac3-ntsc-1", 1, 0, 2, 3, 20L);
+            sql.update(totals, 3L, "rac1-60-1", 9, 9, 9, 9, 9L);
+
+            String ladder = "INSERT INTO shared_family.ladder_stats (account_id, family, ladder_type, stats, updated_at) VALUES (1, ?, 1, ARRAY[?], ?::timestamptz)";
+
+            sql.update(ladder, "rac3-pal-1", 7, "2026-01-01");
+            sql.update(ladder, "rac3-ntsc-1", 8, "2026-02-01");
+
+            String career = "INSERT INTO shared_family.career_stats (account_id, family, stats, updated_at) VALUES (1, ?, ?, ?::timestamptz)";
+
+            sql.update(career, "rac3-pal-1", new byte[] {1}, "2026-02-01");
+            sql.update(career, "rac3-ntsc-1", new byte[] {2}, "2026-01-01");
+
+            migrateTo("latest").migrate();
+
+            String read = "SELECT string_agg(concat_ws(' ', account_id, games, wins, kills, deaths, score), ', ' ORDER BY account_id) "
+                    + "FROM shared_family.player_stats WHERE family = 'rac3-60-1'";
+
+            Assertions.assertEquals("1 5 3 15 5 150, 2 1 0 2 3 20", sql.queryOne(read, row -> row.getString(1)));
+            Assertions.assertEquals("4", sql.queryOne("SELECT count(*) FROM shared_family.player_stats WHERE family <> 'rac3-60-1'", row -> row.getString(1)));
+            Assertions.assertEquals("8", sql.queryOne("SELECT stats[1] FROM shared_family.ladder_stats WHERE family = 'rac3-60-1'", row -> row.getString(1)));
+            Assertions.assertArrayEquals(new byte[] {1}, sql.queryOne("SELECT stats FROM shared_family.career_stats WHERE family = 'rac3-60-1'", row -> row.getBytes(1)));
+
+            migrateTo("latest").clean();
         }
     }
 

@@ -54,8 +54,9 @@ starts at 0.
 ## Game families
 
 Each party belongs to its host's game family: the game's `openrac_api.world_family`, such as
-`rac1-60-1` (Ratchet & Clank 1, PAL and NTSC alike) or `rac2-pal-1` (each Going Commando disc is its
-own for now). `CREATE`, `FIND`, `LIST` and `JOIN` end with the asker's family, after their other
+`rac1-60-1` (Ratchet & Clank 1, PAL and NTSC alike), `rac3-60-1` (Up Your Arsenal, PAL and NTSC-U
+alike; its games from before that name ask for `rac3-pal-1` or `rac3-ntsc-1`) or `rac2-pal-1` (each
+Going Commando disc is its own for now). `CREATE`, `FIND`, `LIST` and `JOIN` end with the asker's family, after their other
 fields, so shipped clients, which stop before it, still work: a request without one counts as
 `rac1-60-1` (`DEFAULT_FAMILY`), since every client from before families is a Ratchet & Clank 1 game.
 A family is up to 32 characters of printable ASCII without spaces; anything else closes the
