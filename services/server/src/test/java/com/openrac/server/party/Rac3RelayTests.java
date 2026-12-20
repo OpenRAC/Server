@@ -1,7 +1,11 @@
 package com.openrac.server.party;
 
 import com.openrac.net.packets.MatchState;
+import com.openrac.net.packets.Packets;
+import com.openrac.net.packets.model.OutgoingPacket;
 import com.openrac.server.Session;
+import com.openrac.server.chat.ChatRouter;
+import com.openrac.server.chat.PlayerCard;
 import com.openrac.server.relay.RelayFrame;
 import io.netty.channel.embedded.EmbeddedChannel;
 import org.junit.jupiter.api.AfterEach;
@@ -90,6 +94,67 @@ class Rac3RelayTests {
         for (int i = 0; i < 8; i++) b.putShort(241 + i * 2, (short) -1);
         b.putShort(241, (short) 0).putShort(245, (short) 1).putShort(249, (short) 1);
         return b.array();
+    }
+
+    @Test
+    void teamChatFollowsAcceptedSettings() {
+        Party party = room(8);
+        host.setParty(party);
+        pair.setParty(party);
+        PlayerCard card = new PlayerCard(1, "", 0, "1", "abc", false, "none", false);
+        host.setCard(card);
+        pair.setCard(card);
+        EmbeddedChannel a = (EmbeddedChannel) host.getChannel();
+        EmbeddedChannel b = (EmbeddedChannel) pair.getChannel();
+
+        for (int revision = 1; revision <= 3; revision++) {
+            byte[] gs = snapshot(revision);
+            if (revision >= 2) gs[225 + 4] = 1;
+            if (revision == 3) gs[225 + 8] = 1;
+            Assertions.assertTrue(party.relay(host, 0, new RelayFrame(host, gs), gs));
+            OutgoingPacket roster = a.readOutbound();
+            Assertions.assertEquals(Packets.ROSTER.ordinal(), roster.toByteArray()[0]);
+            Assertions.assertSame(roster, b.readOutbound());
+            // Consume the settings broadcast before checking team delivery.
+            b.readOutbound();
+
+            ChatRouter.send(host, ChatRouter.TEAM, 1, revision, new byte[]{3}, null);
+            OutgoingPacket echo = a.readOutbound();
+            Assertions.assertEquals(Packets.CHAT2.ordinal(), echo.toByteArray()[0]);
+            if (revision == 1) Assertions.assertSame(echo, b.readOutbound());
+            else Assertions.assertNull(b.readOutbound());
+
+            ChatRouter.send(pair, ChatRouter.TEAM, 1, revision, new byte[]{6}, null);
+            if (revision == 1) Assertions.assertNotNull(a.readOutbound());
+            else Assertions.assertNull(a.readOutbound());
+            if (revision == 2) Assertions.assertNull(b.readOutbound());
+            else Assertions.assertNotNull(b.readOutbound());
+        }
+    }
+
+    @Test
+    void onlyCompleteTeamsShareAConsole() {
+        Party party = room(8);
+        Rac3Relay guard = new Rac3Relay(party);
+        Assertions.assertEquals(-1, guard.team(pair));
+        Assertions.assertTrue(guard.accept(host, 0, snapshot(1)));
+        Assertions.assertEquals(0, guard.team(pair));
+        Assertions.assertEquals(new Party.Seat(pair.getId(), 1, 4, 0), guard.seats().get(2));
+
+        byte[] next = snapshot(2);
+        next[225 + 4] = 1;
+        Assertions.assertFalse(guard.accept(pair, 0, next));
+        Assertions.assertEquals(0, guard.team(pair));
+        Assertions.assertTrue(guard.accept(host, 0, next));
+        Assertions.assertEquals(-1, guard.team(pair));
+
+        next = snapshot(3);
+        next[225 + 4] = next[225 + 8] = 1;
+        Assertions.assertTrue(guard.accept(host, 0, next));
+        Assertions.assertEquals(1, guard.team(pair));
+        guard.leave(pair);
+        Assertions.assertEquals(-1, guard.team(pair));
+        Assertions.assertEquals(1, guard.seats().size());
     }
 
     @Test

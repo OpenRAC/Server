@@ -1,0 +1,34 @@
+package com.openrac.server.net.packets.game.in;
+
+import com.openrac.net.packets.model.InputBuffer;
+import com.openrac.server.Session;
+import com.openrac.server.chat.ChatRouter;
+import com.openrac.server.chat.PlayerCard;
+import com.openrac.server.net.Connection;
+import com.openrac.server.net.packets.model.IncomingPacket;
+
+/** Accepts cards only after the game connection has negotiated chat. */
+
+public class IncomingCardPacket extends IncomingPacket {
+    /** Uses a separate rate limit for device changes. */
+
+    public IncomingCardPacket() {
+        super(true, Connection::getCardLimit);
+    }
+
+    /**
+     * @param connection The sending connection.
+     * @param payload The complete packet body.
+     */
+
+    @Override
+    public void handle(Connection connection, InputBuffer payload) {
+        Session session = connection.getSession();
+        PlayerCard card = PlayerCard.read(payload);
+        if (!session.canChat() || card == null) {
+            connection.reject("sent an invalid card");
+            return;
+        }
+        ChatRouter.card(session, card);
+    }
+}

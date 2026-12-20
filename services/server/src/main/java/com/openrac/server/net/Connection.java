@@ -22,6 +22,7 @@ import java.net.InetAddress;
 public class Connection {
     private final ChannelHandlerContext context;
 
+    private final RateLimit cardLimit = new RateLimit(1, 0.5);
     private final RateLimit chatLimit = new RateLimit(Constants.CHAT_BURST, Constants.CHAT_PER_SECOND);
     private final RateLimit partyLimit = new RateLimit(Constants.PARTY_BURST, Constants.PARTY_PER_SECOND);
     private final RateLimit dataLimit = new RateLimit(Constants.DATA_BURST, Constants.DATA_PER_SECOND);
@@ -135,6 +136,12 @@ public class Connection {
 
     public InetAddress getAddress() {
         return address;
+    }
+
+    /** @return One player card every two seconds. */
+
+    public RateLimit getCardLimit() {
+        return cardLimit;
     }
 
     /**

@@ -1,6 +1,8 @@
 package com.openrac.net.packets.model;
 
+import java.nio.BufferUnderflowException;
 import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 
 /**
@@ -71,6 +73,35 @@ public record InputBuffer(ByteBuffer buffer) {
         buffer.get(bytes);
 
         return new String(bytes, StandardCharsets.UTF_8);
+    }
+
+    /**
+     * @param limit Maximum encoded size.
+     * @return A strictly decoded wire string.
+     */
+
+    public String readStrictString(int limit) {
+        int length = buffer.getShort();
+        return length == -1 ? "" : readUtf8(length, limit);
+    }
+
+    /**
+     * Malformed text takes the same rejection path as a short field.
+     * @param length Bytes to consume.
+     * @param limit Maximum permitted bytes.
+     * @return Decoded text without replacement characters.
+     */
+
+    public String readUtf8(int length, int limit) {
+        if (length < 0 || length > limit || length > size()) throw new BufferUnderflowException();
+
+        try {
+            String result = StandardCharsets.UTF_8.newDecoder().decode(buffer.slice(buffer.position(), length)).toString();
+            buffer.position(buffer.position() + length);
+            return result;
+        } catch (CharacterCodingException invalid) {
+            throw new BufferUnderflowException();
+        }
     }
 
     /**

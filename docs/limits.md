@@ -19,7 +19,8 @@ Each connection has a rate per packet kind: a short burst, then a steady rate.
 
 | Kind | Burst | Per second | Settings |
 |---|---|---|---|
-| Chat | 5 | 1 | `CHAT_BURST`, `CHAT_PER_SECOND` |
+| CHAT and CHAT2 together | 5 | 1 | `CHAT_BURST`, `CHAT_PER_SECOND` |
+| CARD | 1 | 0.5 | Per connection |
 | Party requests (including `LIST` and `ADVERT`) | 5 | 1 | `PARTY_BURST`, `PARTY_PER_SECOND` |
 | Game data (`DATA`) | 120 | 60 | `DATA_BURST`, `DATA_PER_SECOND` |
 | Relayed movement (`RELAY`, [replaceable](protocol.md#relay-payloads)) | 600 | 300 | `RELAY_BURST`, `RELAY_PER_SECOND` |

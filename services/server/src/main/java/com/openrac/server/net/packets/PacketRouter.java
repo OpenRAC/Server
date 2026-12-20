@@ -4,6 +4,7 @@ import io.netty.channel.ChannelHandlerContext;
 
 import com.openrac.net.packets.Packets;
 import com.openrac.server.net.packets.game.in.IncomingAccountPacket;
+import com.openrac.server.net.packets.game.in.IncomingCardPacket;
 import com.openrac.server.net.packets.game.in.IncomingChatPacket;
 import com.openrac.server.net.packets.game.in.IncomingDataPacket;
 import com.openrac.server.net.packets.game.in.IncomingHelloPacket;
@@ -31,7 +32,9 @@ public class PacketRouter {
     static {
         game.put(Packets.HELLO, new IncomingHelloPacket());
         game.put(Packets.PARTY, new IncomingPartyPacket());
-        game.put(Packets.CHAT, new IncomingChatPacket());
+        game.put(Packets.CHAT, new IncomingChatPacket(false));
+        game.put(Packets.CHAT2, new IncomingChatPacket(true));
+        game.put(Packets.CARD, new IncomingCardPacket());
         game.put(Packets.DATA, new IncomingDataPacket());
         game.put(Packets.RELAY, new IncomingRelayPacket());
         game.put(Packets.ACCOUNT, new IncomingAccountPacket());

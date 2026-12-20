@@ -21,7 +21,11 @@ public enum Packets {
     SERVERS,
     ACCOUNT,
     STATS,
-    INTEGRITY;
+    INTEGRITY,
+    STATUS, // Reserved for server discovery.
+    CHAT2,
+    CARD,
+    ROSTER;
 
     /**
      * Resolves a packet from its id.
