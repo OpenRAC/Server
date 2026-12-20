@@ -21,9 +21,8 @@ public final class RelayFrame {
     // Kinds the port only ever sends from the party's host.
     private static final Set<RelayKind> HOST_KINDS = Set.of(RelayKind.OBJECT_WIDE, RelayKind.MATCH_END_WIDE, RelayKind.ROOM_STATE);
 
-    private static final int CHANNEL_OFFSET = 2; // After the kind and class bytes.
-    private static final int MESSAGE_OFFSET = 3; // Where the game's message starts.
-    private static final int STREAM_ORDINAL_OFFSET = MESSAGE_OFFSET + 0x17; // The high byte of the message's word at +0x14.
+    private static final int STREAM_ORDINAL_OFFSET = 0x17; // From the message: the high byte of its word at +0x14.
+    private static final int RELIABLE_SEND_FLAGS = 0x50; // Typed send flags that ask for every copy to arrive.
 
     private final Session sender;
     private final RelayKind kind; // Null when the payload names none.
@@ -47,13 +46,22 @@ public final class RelayFrame {
 
         kind = payload.length > 0 ? RelayKind.get(Byte.toUnsignedInt(payload[0])) : null;
 
+        // A typed room packet puts the game's send flags between the kind and the class byte.
+        boolean typed = kind == RelayKind.TYPED;
+        boolean roomPacket = kind == RelayKind.ROOM_PACKET || typed;
+        int classOffset = typed ? 2 : 1;
+        int channelOffset = classOffset + 1;
+        int messageOffset = channelOffset + 1;
+
         // Only a room packet of the game's channels names a channel.
-        boolean channelled = kind == RelayKind.ROOM_PACKET && payload.length > CHANNEL_OFFSET
-                && Byte.toUnsignedInt(payload[1]) == NetworkConstants.ROOM_CHANNEL_CLASS;
+        boolean channelled = roomPacket && payload.length > channelOffset
+                && Byte.toUnsignedInt(payload[classOffset]) == NetworkConstants.ROOM_CHANNEL_CLASS;
 
-        channel = channelled ? RoomChannel.get(Byte.toUnsignedInt(payload[CHANNEL_OFFSET])) : null;
+        channel = channelled ? RoomChannel.get(Byte.toUnsignedInt(payload[channelOffset])) : null;
 
-        int player = getPlayer(channel, payload);
+        // Flags asking for reliable delivery keep even movement from being replaced.
+        boolean reliableFlags = typed && (Byte.toUnsignedInt(payload[1]) & RELIABLE_SEND_FLAGS) != 0;
+        int player = reliableFlags ? -1 : getPlayer(channel, payload, messageOffset);
 
         // Without a kind nothing is known; only movement is replaceable.
         if (kind == null) delivery = Delivery.UNKNOWN;
@@ -62,7 +70,7 @@ public final class RelayFrame {
         key = (long) sender.getId() << 32 | (long) (channel == null ? 0xFF : channel.ordinal()) << 8 | Math.max(player, 0);
 
         // A room packet must fit the game's 0x600-byte inbox entries.
-        if (kind == RelayKind.ROOM_PACKET) oversized = payload.length - 1 > NetworkConstants.MAX_ROOM_PACKET_LENGTH;
+        if (roomPacket) oversized = payload.length - (classOffset) > NetworkConstants.MAX_ROOM_PACKET_LENGTH;
         else oversized = payload.length > Constants.MAX_RELAY_LENGTH;
     }
 
@@ -70,19 +78,20 @@ public final class RelayFrame {
      * Finds which of a console's players a movement message is about.
      * @param channel The message's channel, or null.
      * @param payload The relay payload.
+     * @param messageOffset Where the game's message starts in the payload.
      * @return The player byte for replaceable movement, or -1 for anything else.
      */
 
-    private static int getPlayer(RoomChannel channel, byte[] payload) {
+    private static int getPlayer(RoomChannel channel, byte[] payload, int messageOffset) {
         // Only movement is replaced by what follows it.
         if (channel == null) return -1;
 
         return switch (channel) {
             // Bit 25 of the word at +0x14 is the local player (func_L39_00677740).
-            case PLAYER_STATE_STREAM -> payload.length > STREAM_ORDINAL_OFFSET ? (payload[STREAM_ORDINAL_OFFSET] >> 1) & 1 : 0;
+            case PLAYER_STATE_STREAM -> payload.length > messageOffset + STREAM_ORDINAL_OFFSET ? (payload[messageOffset + STREAM_ORDINAL_OFFSET] >> 1) & 1 : 0;
 
             // The first byte is the player's slot (func_L39_0064EA40's send).
-            case PLAYER_STATE_CHANGE -> payload.length > MESSAGE_OFFSET ? Byte.toUnsignedInt(payload[MESSAGE_OFFSET]) : 0;
+            case PLAYER_STATE_CHANGE -> payload.length > messageOffset ? Byte.toUnsignedInt(payload[messageOffset]) : 0;
 
             default -> -1;
         };

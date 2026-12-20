@@ -14,7 +14,10 @@ public enum RelayKind {
     OBJECT_WIDE, // The settings object's slots past 8, ahead of the object.
     MATCH_END_WIDE, // The end message's slots past 8, ahead of the message.
     ROOM_STATE, // The host's room: members, teams and readiness.
-    ROOM_REQUEST; // A member asks the host's room for a change.
+    ROOM_REQUEST, // A member asks the host's room for a change.
+    REPLAY, // Empty: asks the publisher for a directed copy of its current objects.
+    KINDS, // Empty or one byte: the sender takes typed room packets.
+    TYPED; // A room packet with the game's send flags byte ahead of the class byte.
 
     /**
      * Resolves a relay kind from its byte.

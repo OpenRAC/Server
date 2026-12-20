@@ -447,7 +447,7 @@ public class Party {
 
     /**
      * Writes each member's stable slot, which stays the member's while it is in the party.
-     * @return The member count, then each member's id and slot.
+     * @return The member count, each member's id and slot, then the party's size.
      */
 
     public OutputBuffer serializeSlots() {
@@ -459,6 +459,9 @@ public class Party {
             buffer.writeInt(member.getId());
             buffer.writeUnsignedByte(slots.getOrDefault(member, 0));
         }
+
+        // Readers that stop at the slots ignore it; newer ports learn the capacity from it.
+        buffer.writeUnsignedByte(getSize());
 
         return buffer;
     }

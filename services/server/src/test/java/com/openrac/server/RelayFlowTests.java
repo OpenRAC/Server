@@ -100,6 +100,24 @@ public class RelayFlowTests {
     }
 
     /**
+     * Builds a typed channel 9 movement frame: the send flags sit between the kind and the class.
+     * @param flags The game's send flags.
+     * @param tag A byte that tells frames apart.
+     * @return The relay payload.
+     */
+
+    private static byte[] typedMovement(int flags, int tag) {
+        byte[] plain = movement(0, tag);
+        byte[] payload = new byte[plain.length + 1];
+
+        payload[0] = (byte) RelayKind.TYPED.ordinal();
+        payload[1] = (byte) flags;
+        System.arraycopy(plain, 1, payload, 2, plain.length - 1);
+
+        return payload;
+    }
+
+    /**
      * Builds a payload of a relay kind with nothing after it but a tag.
      * @param kind The kind.
      * @param tag A byte that tells frames apart.
@@ -172,6 +190,32 @@ public class RelayFlowTests {
             Assertions.assertTrue(got >= Constants.RELAY_BURST && got < count);
             Assertions.assertEquals(count - got, stats(party[0]).getDrops(DropReason.RATE));
             Assertions.assertTrue(party[0].channel.isActive());
+        }
+
+        @Test
+        @DisplayName("Typed movement without reliable flags is replaceable like plain movement")
+        public void testTypedReplaceable() {
+            Client[] party = pair();
+            int count = Constants.RELAY_BURST + 10;
+
+            for (int i = 0; i < count; i++) party[0].send(new RelayPacket(NetworkConstants.BROADCAST, typedMovement(0, i)));
+
+            int got = party[1].receiveRelays().size();
+
+            Assertions.assertTrue(got >= Constants.RELAY_BURST && got < count);
+            Assertions.assertEquals(count - got, stats(party[0]).getDrops(DropReason.RATE));
+        }
+
+        @Test
+        @DisplayName("Typed movement sent with reliable flags all arrives")
+        public void testTypedReliable() {
+            Client[] party = pair();
+            int count = Constants.RELAY_BURST + 10;
+
+            for (int i = 0; i < count; i++) party[0].send(new RelayPacket(NetworkConstants.BROADCAST, typedMovement(0x40, i)));
+
+            Assertions.assertEquals(count, party[1].receiveRelays().size());
+            Assertions.assertEquals(0, stats(party[0]).getDrops(DropReason.RATE));
         }
 
         @Test
