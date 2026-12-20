@@ -155,7 +155,7 @@ public final class Directory {
             Change.require(before != null && before.devices().contains(change.author()) && before.id() == 0, "owner");
             Account old = store.find(change.text());
 
-            Change.require(old != null && old.passwordHash() != null && change.text().equals(old.name())
+            Change.require(password.length() >= Constants.MIN_PASSWORD_LENGTH && old != null && old.passwordHash() != null && change.text().equals(old.name())
                     && BCrypt.verifyer().verify(password.toCharArray(), old.passwordHash()).verified, "password");
             id = old.id();
         } else if (action.equals("claim")) {

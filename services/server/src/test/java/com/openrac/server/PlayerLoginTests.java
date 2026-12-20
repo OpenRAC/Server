@@ -110,6 +110,7 @@ class PlayerLoginTests {
             }
 
             Assertions.assertEquals(root, SessionRegistry.get(game.id).getPlayerKey());
+            Assertions.assertEquals("Nick #" + root.substring(0, 4).toUpperCase(java.util.Locale.ROOT), SessionRegistry.get(game.id).getName());
             Assertions.assertEquals(1, AccountController.getAccount(hub.channel).id());
         }
 
@@ -155,6 +156,7 @@ class PlayerLoginTests {
         @DisplayName("A guest has no stats grant and cannot use a claimed label")
         void testGuest() {
             for (Client client : List.of(game, hub)) {
+                challenge(client);
                 AccountPacket packet = new AccountPacket(Opcodes.Account.GUEST, "Nick");
 
                 packet.writeString("e".repeat(64));

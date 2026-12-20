@@ -44,7 +44,9 @@ public class SessionRegistry {
             other.close();
         }
 
-        session.identify(profile.display(), profile.root(), proof.install(), profile.id());
+        String label = profile.name().isEmpty() ? profile.display() : profile.name() + " #" + profile.tag();
+
+        session.identify(label, profile.root(), proof.install(), profile.id());
         return true;
     }
 

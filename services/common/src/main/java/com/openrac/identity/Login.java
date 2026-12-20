@@ -77,10 +77,10 @@ public final class Login {
      */
 
     public static Proof consume(Channel channel, String answer) {
-        Login login = channel.attr(pending).getAndSet(null);
+        Login login = take(channel);
 
-        // The deadline uses elapsed time even across wall clock adjustments.
-        if (login == null || System.nanoTime() - login.issued > TimeUnit.SECONDS.toNanos(60) || answer.length() > 1024) return null;
+        // Check the frame before splitting the signed fields.
+        if (login == null || answer.length() > 1024) return null;
 
         String[] fields = answer.split(":", 6);
 
@@ -94,6 +94,27 @@ public final class Login {
         if (!PlayerKeys.verify(fields[1], body, fields[4])) return null;
 
         return new Proof(fields[0], fields[1], fields[2], fields[3].equals("1"), fields[5]);
+    }
+
+    /**
+     * @param channel The client choosing guest play.
+     * @return Whether this connection still had a fresh challenge.
+     */
+
+    public static boolean guest(Channel channel) {
+        return take(channel) != null;
+    }
+
+    /**
+     * @param channel The client answering its challenge.
+     * @return Its unexpired challenge, once only.
+     */
+
+    private static Login take(Channel channel) {
+        Login login = channel.attr(pending).getAndSet(null);
+
+        // Use elapsed time across wall clock adjustments.
+        return login != null && System.nanoTime() - login.issued <= TimeUnit.SECONDS.toNanos(60) ? login : null;
     }
 
     /**

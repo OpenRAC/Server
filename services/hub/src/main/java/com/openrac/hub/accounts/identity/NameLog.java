@@ -29,6 +29,7 @@ public final class NameLog implements AutoCloseable {
     private final Set<String> admins;
     private final MVStore storage;
     private final MVMap<String, String> profiles;
+    private final MVMap<Long, String> accounts;
     private final MVMap<String, String> names;
     private final MVMap<String, String> devices;
     private final MVMap<Long, String> entries;
@@ -50,11 +51,16 @@ public final class NameLog implements AutoCloseable {
 
         storage = builder.open();
         profiles = storage.openMap("profiles");
+        accounts = storage.openMap("accounts");
         names = storage.openMap("names");
         devices = storage.openMap("devices");
         entries = storage.openMap("entries");
         head = storage.openMap("head");
-        Change.require(hub.equals(head.getOrDefault("hub", hub)), "wrong hub");
+        // Never reinterpret a previous directory under another key.
+        if (!hub.equals(head.getOrDefault("hub", hub))) {
+            storage.close();
+            throw new IllegalArgumentException("wrong hub");
+        }
     }
 
     /**
@@ -133,7 +139,8 @@ public final class NameLog implements AutoCloseable {
         Change.require(now >= Long.parseLong(head.getOrDefault("time", "0")), "time");
         // A claim binds an id once. Renames cannot redirect stats.
         if (change.action().equals("claim") || change.action().equals("migrate")) {
-            Change.require(id > 0 && (previous == 0 || previous == id), "account");
+            Change.require(id > 0 && id <= Integer.MAX_VALUE && (previous == 0 || previous == id)
+                    && accounts.getOrDefault(id, after.root()).equals(after.root()), "account");
             String result = check(after.name(), change.root(), now);
 
             Change.require(result.equals("free"), result);
@@ -225,6 +232,9 @@ public final class NameLog implements AutoCloseable {
      */
 
     private void index(Profile profile) {
+        // Numeric ids are never reused, even after account deletion.
+        if (profile.id() > 0) accounts.put(profile.id(), profile.root());
+
         // Only an active claim owns its skeleton indefinitely.
         if (!profile.name().isEmpty()) reserve(profile, Long.MAX_VALUE);
 
@@ -322,18 +332,28 @@ public final class NameLog implements AutoCloseable {
                 Change.require(row.startsWith("profile "), "snapshot");
                 Profile profile = json.fromJson(row.substring(8), Profile.class);
 
+                Change.require(PlayerKeys.valid(profile.root()) && !profiles.containsKey(profile.root()) && profile.version() > 0
+                        && profile.id() >= 0 && profile.id() <= Integer.MAX_VALUE && !accounts.containsKey(profile.id())
+                        && profile.devices().size() <= 16 && profile.deleted() == profile.devices().isEmpty(), "snapshot");
+                for (String device : profile.devices()) Change.require(PlayerKeys.valid(device) && owner(device).isEmpty(), "snapshot");
+
                 // Check each owner signature even under the hub's manifest.
                 if (!profile.name().isEmpty()) {
                     Change claim = Change.read(profile.claim());
 
-                    Change.require(claim.root().equals(profile.root()) && claim.text().equals(profile.name())
+                    Change.require(profile.id() > 0 && !profile.deleted() && claim.version() <= profile.version()
+                            && Names.allowed(profile.name()) && !names.containsKey(Names.skeleton(profile.name()))
+                            && claim.root().equals(profile.root()) && claim.text().equals(profile.name())
                             && (claim.action().equals("claim") || claim.action().equals("migrate")), "snapshot");
                 }
 
                 index(profile);
             }
 
-            checkpoint(Long.parseLong(manifest[1]), manifest[2], Long.parseLong(manifest[3]));
+            long number = Long.parseLong(manifest[1]);
+
+            Change.require(number >= profiles.size() && (number != 0 || rows.isEmpty() && manifest[2].equals(ZERO)), "snapshot");
+            checkpoint(number, manifest[2], Long.parseLong(manifest[3]));
         } catch (RuntimeException exception) {
             storage.rollback();
             throw exception;

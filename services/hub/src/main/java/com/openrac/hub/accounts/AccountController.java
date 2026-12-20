@@ -119,18 +119,20 @@ public class AccountController {
         }
 
         try {
-            Profile profile = directory.getLog().authorize(proof);
+            synchronized (directory.getLog()) {
+                Profile profile = directory.getLog().authorize(proof);
 
-            // A revoked device might still hold a valid signing key.
-            if (profile == null) {
-                Login.refuse(channel);
-                return;
+                // A revoked device might still hold a valid signing key.
+                if (profile == null || getAccount(channel) != null) {
+                    Login.refuse(channel);
+                    return;
+                }
+
+                // An unnamed player has no ladder row to write yet.
+                if (profile.id() != 0) bind(channel, new Account(profile.id(), profile.display(), null));
+
+                channel.writeAndFlush(new AccountPacket(profile.id(), profile.display(), "", false));
             }
-
-            // An unnamed player has no ladder row to write yet.
-            if (profile.id() != 0) bind(channel, new Account(profile.id(), profile.display(), null));
-
-            channel.writeAndFlush(new AccountPacket(profile.id(), profile.display(), "", false));
         } catch (IllegalArgumentException invalid) {
             Login.refuse(channel);
         }
@@ -145,7 +147,7 @@ public class AccountController {
     public static void guest(Channel channel, String name, String install) {
         // A guest cannot retain a previous account's stats rights.
         channel.attr(accountKey).set(null);
-        if (!PlayerKeys.valid(install)) {
+        if (!Login.guest(channel) || !PlayerKeys.valid(install)) {
             Login.refuse(channel);
             return;
         }
@@ -192,6 +194,12 @@ public class AccountController {
      */
 
     public static void login(Channel channel, InetAddress address, String name, String password) {
+        // Upgraded hubs accept the old password only over TLS.
+        if (directory != null && !ServerKeys.current().secure(channel)) {
+            Login.refuse(channel);
+            return;
+        }
+
         // Bad names and passwords never reach the store.
         if (!isValidName(name) || password.length() < Constants.MIN_PASSWORD_LENGTH || password.length() > Constants.MAX_PASSWORD_LENGTH) {
             channel.writeAndFlush(new ErrorPacket(Opcodes.Error.INVALID_ACCOUNT));

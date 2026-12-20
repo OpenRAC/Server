@@ -38,7 +38,7 @@ public final class NameReplica {
 
     public static void subscribe(Channel channel) {
         // Private servers do not follow a directory without an explicit pin.
-        if (Environment.getString("NAMES_HUB_KEY", "").isBlank()) return;
+        if (AccountController.directory() != null || !PlayerKeys.valid(Environment.getString("NAMES_HUB_KEY", ""))) return;
 
         ScheduledFuture<?> poll = worker.scheduleWithFixedDelay(() -> request(channel), 0, 10, TimeUnit.MINUTES);
 
@@ -59,7 +59,8 @@ public final class NameReplica {
 
     private static void request(Channel channel) {
         // Combine notifications while a page is already on its way.
-        if (!channel.isActive() || pending == channel && System.nanoTime() - requested < TimeUnit.SECONDS.toNanos(30)) return;
+        if (!channel.isActive() || AccountController.directory() != null || !PlayerKeys.valid(Environment.getString("NAMES_HUB_KEY", ""))
+                || pending == channel && System.nanoTime() - requested < TimeUnit.SECONDS.toNanos(30)) return;
 
         OutputBuffer payload = new OutputBuffer();
 
@@ -84,7 +85,13 @@ public final class NameReplica {
                 long last = payload.readLong();
                 NameLog log = current();
 
-                while (payload.size() > 0) log.accept(payload.readString());
+                // A short or empty page must never trigger a request loop.
+                if (last < log.size() || last > log.size() && payload.size() == 0) throw new IllegalArgumentException();
+
+                while (payload.size() > 0) {
+                    if (log.size() >= last) throw new IllegalArgumentException();
+                    log.accept(payload.readString());
+                }
 
                 // Ask for another page only after verifying this one.
                 if (log.size() < last) request(channel);

@@ -60,7 +60,7 @@ public final class PlayerLogin {
 
     public static void guest(Session session, String name, String install) {
         // A guest cannot acquire a ranking or bypass a device ban.
-        if (session.getParty() != null || !session.getPlayerKey().isEmpty() || session.getAccountId() != 0
+        if (!Login.guest(session.getChannel()) || session.getParty() != null || !session.getPlayerKey().isEmpty() || session.getAccountId() != 0
                 || !PlayerKeys.valid(install) || blocked("BANNED_DEVICES", install)) {
             session.close();
             return;
