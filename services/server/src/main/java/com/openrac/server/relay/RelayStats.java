@@ -1,0 +1,184 @@
+package com.openrac.server.relay;
+
+import com.openrac.server.Constants;
+import com.openrac.server.Session;
+import com.openrac.server.party.Party;
+import com.openrac.utils.logger.Log;
+import com.openrac.utils.logger.LogThrottle;
+
+import java.util.Locale;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicLongArray;
+
+/**
+ * One session's relay counters: what it sent and received, what was dropped on its way and why,
+ * and how deep its queue got. The sender's thread counts what it sends and what was refused; the
+ * receiver's counts what it got. {@link #take()} empties them for the party's periodic line.
+ */
+
+public class RelayStats {
+    private final AtomicLong framesIn = new AtomicLong();
+    private final AtomicLong bytesIn = new AtomicLong();
+    private final AtomicLong framesOut = new AtomicLong();
+    private final AtomicLong bytesOut = new AtomicLong();
+    private final AtomicLongArray drops = new AtomicLongArray(DropReason.values().length);
+    private final AtomicLong deepestFrames = new AtomicLong(); // Most replaceable frames held at once.
+    private final AtomicLong deepestBytes = new AtomicLong(); // Most bytes queued while not writable.
+
+    private final LogThrottle dropLines = new LogThrottle(Constants.DROP_LOG_SECONDS);
+
+    /**
+     * Counts a frame the session sent.
+     * @param frame The frame.
+     */
+
+    public void received(RelayFrame frame) {
+        framesIn.incrementAndGet();
+        bytesIn.addAndGet(frame.getLength());
+    }
+
+    /**
+     * Counts a frame written to the session.
+     * @param frame The frame.
+     */
+
+    public void sent(RelayFrame frame) {
+        framesOut.incrementAndGet();
+        bytesOut.addAndGet(frame.getLength());
+    }
+
+    /**
+     * Notes how much waits for the session while it does not read.
+     * @param frames The replaceable frames held.
+     * @param bytes The bytes queued since it stopped reading.
+     */
+
+    public void queued(int frames, long bytes) {
+        deepestFrames.accumulateAndGet(frames, Math::max);
+        deepestBytes.accumulateAndGet(bytes, Math::max);
+    }
+
+    /**
+     * Counts a dropped frame and logs it, one line per interval with the count held back.
+     * @param reason Why it was dropped.
+     * @param frame The frame.
+     * @param receiver The member it did not reach, or null when it reached nobody.
+     */
+
+    public void drop(DropReason reason, RelayFrame frame, Session receiver) {
+        drops.incrementAndGet(reason.ordinal());
+
+        long held = dropLines.pass();
+
+        // One line per interval; the rest are only counted.
+        if (held < 0) return;
+
+        Session sender = frame.getSender();
+        Party party = sender.getParty();
+        String to = receiver == null ? "" : " for session " + receiver.getId() + " (" + receiver.getName() + ")";
+        String where = party == null ? "outside a party" : "in party " + party.getCode();
+
+        Log.warning("Relay drop (" + reason.name().toLowerCase(Locale.ROOT) + "): from session " + sender.getId() + " (" + sender.getName() + ")" + to + " "
+                + where + ", " + frame.describe() + "; " + held + " more drops since the last line.");
+    }
+
+    /**
+     * Empties the counters.
+     * @return What they held since the last call.
+     */
+
+    public Counts take() {
+        long[] dropped = new long[DropReason.values().length];
+
+        for (int i = 0; i < dropped.length; i++) dropped[i] = drops.getAndSet(i, 0);
+
+        return new Counts(framesIn.getAndSet(0), bytesIn.getAndSet(0), framesOut.getAndSet(0), bytesOut.getAndSet(0), dropped,
+                deepestFrames.getAndSet(0), deepestBytes.getAndSet(0));
+    }
+
+    /**
+     * @param reason A reason.
+     * @return The frames dropped for it since the last {@link #take()}.
+     */
+
+    public long getDrops(DropReason reason) {
+        return drops.get(reason.ordinal());
+    }
+
+    /**
+     * @return The frames the session sent since the last {@link #take()}.
+     */
+
+    public long getFramesIn() {
+        return framesIn.get();
+    }
+
+    /**
+     * @return The frames written to the session since the last {@link #take()}.
+     */
+
+    public long getFramesOut() {
+        return framesOut.get();
+    }
+
+    /**
+     * What one or more sessions' counters held over an interval.
+     * @param framesIn Frames sent by the sessions.
+     * @param bytesIn Their payload bytes.
+     * @param framesOut Frames written to the sessions.
+     * @param bytesOut Their payload bytes.
+     * @param drops Frames dropped, by {@link DropReason} ordinal.
+     * @param deepestFrames The most replaceable frames one session held.
+     * @param deepestBytes The most bytes queued for one session that did not read.
+     */
+
+    public record Counts(long framesIn, long bytesIn, long framesOut, long bytesOut, long[] drops, long deepestFrames, long deepestBytes) {
+        /**
+         * Adds another session's counts.
+         * @param other The other counts.
+         * @return The sum, with the deeper queue.
+         */
+
+        public Counts plus(Counts other) {
+            long[] sum = drops.clone();
+
+            for (int i = 0; i < sum.length; i++) sum[i] += other.drops[i];
+
+            return new Counts(framesIn + other.framesIn, bytesIn + other.bytesIn, framesOut + other.framesOut, bytesOut + other.bytesOut, sum,
+                    Math.max(deepestFrames, other.deepestFrames), Math.max(deepestBytes, other.deepestBytes));
+        }
+
+        /**
+         * @return Whether anything happened at all.
+         */
+
+        public boolean isEmpty() {
+            return framesIn == 0 && framesOut == 0 && getDropped() == 0;
+        }
+
+        /**
+         * @return Every dropped frame, whatever the reason.
+         */
+
+        public long getDropped() {
+            long total = 0;
+
+            for (long count : drops) total += count;
+
+            return total;
+        }
+
+        /**
+         * Describes the counts for a log line.
+         * @return Frames and bytes each way, drops by reason, and the deepest queue.
+         */
+
+        public String describe() {
+            StringBuilder line = new StringBuilder("in " + framesIn + " frames (" + bytesIn + " bytes), out " + framesOut + " frames (" + bytesOut + " bytes); dropped");
+
+            for (DropReason reason : DropReason.values()) line.append(" ").append(reason.name().toLowerCase(Locale.ROOT)).append(" ").append(drops[reason.ordinal()]);
+
+            return line + "; deepest queue " + deepestFrames + " frames held, " + deepestBytes + " bytes";
+        }
+    }
+}

@@ -74,9 +74,14 @@ public class PacketRouterTests {
             assertBurst(PacketRouter.getGame(Packets.CHAT), connection, Constants.CHAT_BURST);
             assertBurst(PacketRouter.getGame(Packets.PARTY), connection, Constants.PARTY_BURST);
             assertBurst(PacketRouter.getGame(Packets.DATA), connection, Constants.DATA_BURST);
-            assertBurst(PacketRouter.getGame(Packets.RELAY), connection, Constants.RELAY_BURST);
             assertBurst(PacketRouter.getGame(Packets.TIME), connection, Constants.TIME_BURST);
             assertBurst(PacketRouter.getGame(Packets.UI), connection, Constants.UI_BURST);
+        }
+
+        @Test
+        @DisplayName("Relays check their limits themselves, by what they carry")
+        public void testRelay() {
+            Assertions.assertNull(PacketRouter.getGame(Packets.RELAY).getRateLimit(newConnection()));
         }
 
         @Test

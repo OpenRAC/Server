@@ -84,6 +84,7 @@ Logging is coloured and levelled.
 | `MAX_DESCRIPTION_LENGTH` | `48` | game server | Characters in a party description |
 | `MAX_LISTED_PARTIES` | `32` | game server | Parties one `LIST` answer carries |
 | `MAX_ADVERT_LENGTH` | `512` | game server | Bytes of the advert a host may list its party with |
+| `HOST_ELECTION_FAMILIES` | `rac3-60-1,rac3-pal-1,rac3-ntsc-1` | game server | Families whose parties go on when the host leaves without naming a successor: the member in the lowest slot hosts. Others end with `END` |
 
 ## Lobby screens
 
@@ -114,15 +115,25 @@ What these limits do is in [limits.md](limits.md).
 | `CHAT_BURST`, `CHAT_PER_SECOND` | `5`, `1` | game server | Chat per connection: a burst, then the steady rate per second |
 | `PARTY_BURST`, `PARTY_PER_SECOND` | `5`, `1` | game server | Party requests per connection |
 | `DATA_BURST`, `DATA_PER_SECOND` | `120`, `60` | game server | `DATA` per connection, and UDP `STATE` per session |
-| `RELAY_BURST`, `RELAY_PER_SECOND` | `240`, `120` | game server | `RELAY` per connection |
+| `RELAY_BURST`, `RELAY_PER_SECOND` | `600`, `300` | game server | Replaceable `RELAY` movement per connection; events are never limited by it |
+| `RELAY_FLOOD_BURST`, `RELAY_FLOOD_PER_SECOND` | `4000`, `2000` | game server | Every `RELAY` frame per connection; past it frames are dropped and struck |
+| `RELAY_BYTES_BURST`, `RELAY_BYTES_PER_SECOND` | `1048576`, `524288` | game server | `RELAY` payload bytes per connection, likewise |
+| `MAX_RELAY_LENGTH` | `2048` | game server | Payload bytes of a relayed frame that is not a room packet (room packets: 0x600 after the kind) |
+| `RELAY_AUTHORITY` | `log` | game server | A host-only relay kind from a member: `log` (relay and log), `enforce` (drop and log) or `off` |
+| `WRITE_LOW_WATER`, `WRITE_HIGH_WATER` | `65536`, `262144` | game server | A connection's outbound buffer: past high, it only gets the newest movement until under low |
+| `RELAY_BACKLOG_BYTES` | `8388608` | game server | Relay bytes queued for a connection that does not read, past which it is closed |
+| `DROP_LOG_SECONDS` | `5` | game server | Seconds between drop lines per session |
+| `STATS_LOG_SECONDS` | `10` | game server | Seconds between each party's relay statistics line |
 | `TIME_BURST`, `TIME_PER_SECOND` | `5`, `2` | game server | `TIME` per connection |
 | `UI_BURST`, `UI_PER_SECOND` | `5`, `1` | game server | `UI` per connection |
 | `STRIKE_BURST` | `20` | game server | Dropped packets a connection may run up before it is closed |
 | `STRIKES_FORGIVEN_PER_SECOND` | `1` | game server | Strikes forgiven per second |
-| `MAX_CONNECTIONS_PER_ADDRESS` | `8` | both | Open connections one address may hold |
+| `MAX_CONNECTIONS_PER_ADDRESS` | `16` | both | Open connections one address may hold |
 | `HELLO_TIMEOUT_SECONDS` | `10` | both | Seconds a connection has to say hello (or register) |
 | `UDP_TIMEOUT_SECONDS` | `15` | game server | Seconds without a valid datagram before a session's state goes back to TCP |
 | `RESUME_SECONDS` | `120` | game server | Seconds a dropped player's slot waits for it |
 | `PARTY_IDLE_SECONDS` | `5` | game server | Silence that counts as a drop, for clients that come back |
 | `KEEP_ALIVE_IDLE_SECONDS` | `30` | game server | Silence after which a client that promised `TIME` (client bit 2) is dropped |
 | `HOST_GRACE_SECONDS` | `15` | game server | Seconds a party waits for a dropped host before the next in line takes over |
+| `LOAD_IDLE_SECONDS` | `120` | game server | The longest silence a `LOADING` may ask for |
+| `MIN_CLIENT_PROTOCOL` | `0` | game server | The oldest relay protocol a `HELLO` may name; older ones are told `INCOMPATIBLE` `update N` |

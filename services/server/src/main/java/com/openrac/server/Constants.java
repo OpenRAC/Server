@@ -3,11 +3,14 @@ package com.openrac.server;
 import com.openrac.net.NetworkConstants;
 import com.openrac.net.packets.Regions;
 import com.openrac.server.hub.Mode;
+import com.openrac.server.relay.RelayAuthority;
 import com.openrac.system.Environment;
 import com.openrac.utils.Utils;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Limits and defaults this server decides on its own. Most come from the environment
@@ -47,6 +50,7 @@ public class Constants {
 
     public static final int MAX_PARTY_SIZE = Environment.getInt("MAX_PARTY_SIZE", 4); // Host included.
     public static final int MAX_SLOTS = 24; // The largest room a family may set.
+    public static final int MAX_LOCAL_PLAYERS = 4; // Game slots one console may fill.
 
     public static final int MAX_LISTED_PARTIES = Environment.getInt("MAX_LISTED_PARTIES", 32); // Fits the count byte.
 
@@ -61,18 +65,41 @@ public class Constants {
     public static final int PARTY_PER_SECOND = Environment.getInt("PARTY_PER_SECOND", 1);
     public static final int DATA_BURST = Environment.getInt("DATA_BURST", 120); // 30 Hz state updates plus events.
     public static final int DATA_PER_SECOND = Environment.getInt("DATA_PER_SECOND", 60);
-    public static final int RELAY_BURST = Environment.getInt("RELAY_BURST", 240); // Every frame to each member, plus events.
-    public static final int RELAY_PER_SECOND = Environment.getInt("RELAY_PER_SECOND", 120);
+    public static final int RELAY_BURST = Environment.getInt("RELAY_BURST", 600); // Movement a newer frame replaces.
+    public static final int RELAY_PER_SECOND = Environment.getInt("RELAY_PER_SECOND", 300);
     public static final int TIME_BURST = Environment.getInt("TIME_BURST", 5);
     public static final int TIME_PER_SECOND = Environment.getInt("TIME_PER_SECOND", 2);
     public static final int UI_BURST = Environment.getInt("UI_BURST", 5);
     public static final int UI_PER_SECOND = Environment.getInt("UI_PER_SECOND", 1);
 
+    /* Every relayed frame, events included, draws from these. Play sends a few dozen frames a
+       second, so only a client gone wrong reaches them. */
+    public static final int RELAY_FLOOD_BURST = Environment.getInt("RELAY_FLOOD_BURST", 4000);
+    public static final int RELAY_FLOOD_PER_SECOND = Environment.getInt("RELAY_FLOOD_PER_SECOND", 2000);
+    public static final int RELAY_BYTES_BURST = Environment.getInt("RELAY_BYTES_BURST", 1_048_576);
+    public static final int RELAY_BYTES_PER_SECOND = Environment.getInt("RELAY_BYTES_PER_SECOND", 524_288);
+
+    // Payload bytes of a relayed frame that is not a room packet.
+    public static final int MAX_RELAY_LENGTH = Environment.getInt("MAX_RELAY_LENGTH", 2048);
+
+    /* Kinds only a party's host sends: log, enforce (drop from others) or off. Logging first shows
+       whether any client sends them legitimately. */
+    public static final RelayAuthority RELAY_AUTHORITY = RelayAuthority.get(Environment.getString("RELAY_AUTHORITY", "log"));
+
+    // A receiver's outbound buffer: past high it stops taking replaceable state.
+    public static final int WRITE_LOW_WATER = Environment.getInt("WRITE_LOW_WATER", 65_536);
+    public static final int WRITE_HIGH_WATER = Environment.getInt("WRITE_HIGH_WATER", 262_144);
+    public static final int RELAY_BACKLOG_BYTES = Environment.getInt("RELAY_BACKLOG_BYTES", 8_388_608); // Then it is closed.
+
+    // Seconds between relay drop lines per session, and party statistics lines.
+    public static final int DROP_LOG_SECONDS = Environment.getInt("DROP_LOG_SECONDS", 5);
+    public static final int STATS_LOG_SECONDS = Environment.getInt("STATS_LOG_SECONDS", 10);
+
     // Dropped packets a connection may run up before it is closed.
     public static final int STRIKE_BURST = Environment.getInt("STRIKE_BURST", 20);
     public static final int STRIKES_FORGIVEN_PER_SECOND = Environment.getInt("STRIKES_FORGIVEN_PER_SECOND", 1);
 
-    public static final int MAX_CONNECTIONS_PER_ADDRESS = Environment.getInt("MAX_CONNECTIONS_PER_ADDRESS", 8);
+    public static final int MAX_CONNECTIONS_PER_ADDRESS = Environment.getInt("MAX_CONNECTIONS_PER_ADDRESS", 16);
     public static final int UDP_TIMEOUT_SECONDS = Environment.getInt("UDP_TIMEOUT_SECONDS", 15); // Quiet UDP falls back to TCP.
     public static final int HELLO_TIMEOUT_SECONDS = Environment.getInt("HELLO_TIMEOUT_SECONDS", 10); // Hello within this, or closed.
 
@@ -82,6 +109,11 @@ public class Constants {
     public static final int PARTY_IDLE_SECONDS = Environment.getInt("PARTY_IDLE_SECONDS", 5);
     public static final int KEEP_ALIVE_IDLE_SECONDS = Environment.getInt("KEEP_ALIVE_IDLE_SECONDS", 30); // Covers a map load.
     public static final int HOST_GRACE_SECONDS = Environment.getInt("HOST_GRACE_SECONDS", 15); // Then the next host takes over.
+    public static final int LOAD_IDLE_SECONDS = Environment.getInt("LOAD_IDLE_SECONDS", 120); // The longest silence LOADING asks for.
+
+    // HELLO's relay protocol below this is told to update.
+    public static final int MIN_CLIENT_PROTOCOL = Environment.getInt("MIN_CLIENT_PROTOCOL", 0);
+    public static final int MAX_BUILD_LENGTH = 32;
 
     // Mod sets behind short codes: request sizes, and what is kept.
     public static final int MODSET_MAX_BODY_BYTES = Environment.getInt("MODSET_MAX_BODY_BYTES", 16_384); // Compressed.
@@ -105,6 +137,9 @@ public class Constants {
     private static final String DEFAULT_FAMILY_SIZES = "rac3-60-1:8,rac3-pal-1:8,rac3-ntsc-1:8"; // Up Your Arsenal shows 8.
 
     private static final Map<String, Integer> familyPartySizes = parseSizes(Environment.getString("FAMILY_PARTY_SIZES", DEFAULT_FAMILY_SIZES));
+
+    // Families whose games can carry on under a host the server picks.
+    private static final Set<String> electingFamilies = parseList(Environment.getString("HOST_ELECTION_FAMILIES", "rac3-60-1,rac3-pal-1,rac3-ntsc-1"));
 
     /**
      * Reads the region code from REGION. REGION_NAME, from before codes, stands in for one release
@@ -144,6 +179,23 @@ public class Constants {
     }
 
     /**
+     * Reads a comma separated list.
+     * @param text The setting.
+     * @return Its entries, trimmed, without empty ones.
+     */
+
+    private static Set<String> parseList(String text) {
+        Set<String> entries = new HashSet<>();
+
+        for (String entry : text.split(",")) {
+            // A trailing comma leaves an empty entry.
+            if (!entry.isBlank()) entries.add(entry.strip());
+        }
+
+        return entries;
+    }
+
+    /**
      * @return REGION_NAME as an older .env sets it, empty when unset.
      */
 
@@ -166,5 +218,14 @@ public class Constants {
 
     public static int getPartySize(String family) {
         return familyPartySizes.getOrDefault(family, MAX_PARTY_SIZE);
+    }
+
+    /**
+     * @param family A game family.
+     * @return Whether the server picks a new host when a party of that family loses its own.
+     */
+
+    public static boolean electsHost(String family) {
+        return electingFamilies.contains(family);
     }
 }

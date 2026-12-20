@@ -31,15 +31,25 @@ public class RateLimit {
      */
 
     public boolean take() {
+        return take(1);
+    }
+
+    /**
+     * Spends several actions at once if the bucket allows all of them, as bytes of one frame.
+     * @param amount The actions to spend.
+     * @return Whether they are within the limit; none are spent otherwise.
+     */
+
+    public boolean take(int amount) {
         long now = System.nanoTime();
 
         tokens = Math.min(capacity, tokens + (now - last) * perNano);
         last = now;
 
-        // An empty bucket refuses until it has refilled.
-        if (tokens < 1) return false;
+        // A bucket short of the amount refuses until it has refilled.
+        if (tokens < amount) return false;
 
-        tokens--;
+        tokens -= amount;
         return true;
     }
 }

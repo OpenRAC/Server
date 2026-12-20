@@ -28,7 +28,9 @@ public final class Opcodes {
         KICK, // The host asks the server to remove a member.
         KICKED, // Server tells a member the host removed it.
         ADVERT, // Host sets the opaque bytes party lists show with its party.
-        SLOTS; // Server tells slot readers each member's stable slot.
+        SLOTS, // Server tells slot readers each member's stable slot.
+        STATE, // Host says whether its match is staging or started.
+        LOADING; // Client says it may be silent a while, loading a map.
 
         /**
          * Resolves a party opcode from its byte.
@@ -80,7 +82,9 @@ public final class Opcodes {
         INVALID_ACCOUNT, // The name or password breaks the hub's rules.
         SESSION_INVALID, // The session token is unknown, expired or ended.
         TRY_LATER, // Too many attempts, or the hub cannot answer now.
-        NOT_LOGGED_IN; // Writing stats needs an account login on this connection.
+        NOT_LOGGED_IN, // Writing stats needs an account login on this connection.
+        MATCH_STARTED, // The party's match is running and takes nobody new.
+        INCOMPATIBLE; // The client cannot play with that party; what differs follows.
 
         /**
          * Resolves an error reason from its byte.

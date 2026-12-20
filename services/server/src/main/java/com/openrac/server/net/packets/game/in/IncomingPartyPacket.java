@@ -1,6 +1,7 @@
 package com.openrac.server.net.packets.game.in;
 
 import com.openrac.net.NetworkConstants;
+import com.openrac.net.packets.MatchState;
 import com.openrac.net.packets.Opcodes;
 import com.openrac.net.packets.model.InputBuffer;
 import com.openrac.net.packets.out.ErrorPacket;
@@ -9,13 +10,16 @@ import com.openrac.server.Session;
 import com.openrac.server.net.Connection;
 import com.openrac.server.net.packets.model.IncomingPacket;
 import com.openrac.server.party.PartyController;
+import com.openrac.utils.Clock;
+import com.openrac.utils.logger.Log;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
 /**
- * Runs a party request: create, join, find, list, advert, kick, host handover, resume and leave.
+ * Runs a party request: create, join, find, list, advert, kick, host handover, resume, leave, the
+ * host's match state and a client's map load.
  */
 
 public class IncomingPartyPacket extends IncomingPacket {
@@ -47,6 +51,8 @@ public class IncomingPartyPacket extends IncomingPacket {
             case HOST_CHANGED -> handleHostChanged(connection, payload);
             case RESUME -> handleResume(connection, payload);
             case LEAVE -> handleLeave(connection);
+            case STATE -> handleState(connection, payload);
+            case LOADING -> handleLoading(connection, payload);
 
             // The rest are notices only the server sends.
             case null, default -> connection.reject("sent an invalid party opcode");
@@ -63,8 +69,14 @@ public class IncomingPartyPacket extends IncomingPacket {
         // Clients from before descriptions send an empty body.
         String description = payload.size() > 0 ? sanitizeDescription(payload.readString()) : "";
         String family = connection.readFamily(payload);
+        int players = readPlayers(connection, payload);
+        // Older clients take their family's size.
+        int size = payload.size() > 0 ? payload.readUnsignedByte() : 0;
 
-        if (family != null) PartyController.create(connection.getSession(), description, Connection.orDefault(family));
+        // A broken field closed the connection.
+        if (family == null || players < 0) return;
+
+        PartyController.create(connection.getSession(), description, Connection.orDefault(family), players, size);
     }
 
     /**
@@ -76,9 +88,13 @@ public class IncomingPartyPacket extends IncomingPacket {
     private void handleJoin(Connection connection, InputBuffer payload) {
         String code = payload.readString();
         String family = connection.readFamily(payload);
+        int players = readPlayers(connection, payload);
+
+        // A broken field closed the connection.
+        if (family == null || players < 0) return;
 
         // A client from before families is told only what it can read.
-        if (family != null) PartyController.join(connection.getSession(), code, family.isEmpty() ? null : family);
+        PartyController.join(connection.getSession(), code, family.isEmpty() ? null : family, players);
     }
 
     /**
@@ -89,8 +105,12 @@ public class IncomingPartyPacket extends IncomingPacket {
 
     private void handleFind(Connection connection, InputBuffer payload) {
         String family = connection.readFamily(payload);
+        int players = readPlayers(connection, payload);
 
-        if (family != null) PartyController.find(connection.getSession(), Connection.orDefault(family));
+        // A broken field closed the connection.
+        if (family == null || players < 0) return;
+
+        PartyController.find(connection.getSession(), Connection.orDefault(family), players);
     }
 
     /**
@@ -166,6 +186,62 @@ public class IncomingPartyPacket extends IncomingPacket {
 
         // Leaving nothing is worth telling the client about.
         if (!PartyController.leave(session)) session.send(new ErrorPacket(Opcodes.Error.NOT_IN_PARTY));
+    }
+
+    /**
+     * Records the host's word on its match.
+     * @param connection The connection that sent the request.
+     * @param payload The rest of the request.
+     */
+
+    private void handleState(Connection connection, InputBuffer payload) {
+        MatchState state = MatchState.get(payload.readUnsignedByte());
+        // Without flags, a running match keeps newcomers out.
+        int flags = payload.size() > 0 ? payload.readUnsignedByte() : 0;
+
+        // A state this server never defined only comes from a broken client.
+        if (state == null) {
+            connection.reject("sent an invalid match state");
+            return;
+        }
+
+        PartyController.state(connection.getSession(), state, (flags & NetworkConstants.STATE_ADMITS_JOINS) != 0);
+    }
+
+    /**
+     * Lets a client be silent while it loads a map, within the server's limit. Zero ends it.
+     * @param connection The connection that sent the request.
+     * @param payload The rest of the request.
+     */
+
+    private void handleLoading(Connection connection, InputBuffer payload) {
+        Session session = connection.getSession();
+        int seconds = Math.min(payload.readUnsignedShort(), Constants.LOAD_IDLE_SECONDS);
+
+        session.setLoadingUntil(seconds == 0 ? 0 : Clock.now() + seconds * 1000L);
+
+        Log.info("Session " + session.getId() + " (" + session.getName() + ") is " + (seconds == 0 ? "done loading." : "loading for up to " + seconds + " s."));
+    }
+
+    /**
+     * Reads how many game slots the asker's console fills, which create, join and find may end
+     * with.
+     * @param connection The connection that sent the request.
+     * @param payload The rest of the request.
+     * @return The count, 1 for older clients, or -1 when it was invalid and the connection is closed.
+     */
+
+    private static int readPlayers(Connection connection, InputBuffer payload) {
+        // Older clients stop before it, with one player each.
+        int players = payload.size() > 0 ? payload.readUnsignedByte() : 1;
+
+        // No console has none, or more than a room's local players.
+        if (players < 1 || players > Constants.MAX_LOCAL_PLAYERS) {
+            connection.reject("sent an invalid player count");
+            return -1;
+        }
+
+        return players;
     }
 
     /**

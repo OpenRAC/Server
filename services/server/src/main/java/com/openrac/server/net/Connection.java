@@ -9,6 +9,8 @@ import com.openrac.net.packets.model.InputBuffer;
 import com.openrac.server.Constants;
 import com.openrac.server.Session;
 import com.openrac.utils.Utils;
+import com.openrac.utils.logger.Log;
+import com.openrac.utils.logger.LogThrottle;
 
 import java.net.InetAddress;
 
@@ -24,9 +26,12 @@ public class Connection {
     private final RateLimit partyLimit = new RateLimit(Constants.PARTY_BURST, Constants.PARTY_PER_SECOND);
     private final RateLimit dataLimit = new RateLimit(Constants.DATA_BURST, Constants.DATA_PER_SECOND);
     private final RateLimit relayLimit = new RateLimit(Constants.RELAY_BURST, Constants.RELAY_PER_SECOND);
+    private final RateLimit relayFloodLimit = new RateLimit(Constants.RELAY_FLOOD_BURST, Constants.RELAY_FLOOD_PER_SECOND);
+    private final RateLimit relayBytesLimit = new RateLimit(Constants.RELAY_BYTES_BURST, Constants.RELAY_BYTES_PER_SECOND);
     private final RateLimit timeLimit = new RateLimit(Constants.TIME_BURST, Constants.TIME_PER_SECOND);
     private final RateLimit uiLimit = new RateLimit(Constants.UI_BURST, Constants.UI_PER_SECOND);
     private final RateLimit strikeLimit = new RateLimit(Constants.STRIKE_BURST, Constants.STRIKES_FORGIVEN_PER_SECOND);
+    private final LogThrottle strikeLines = new LogThrottle(Constants.DROP_LOG_SECONDS);
 
     private Session session; // Null until the client says hello.
     private InetAddress address; // Set while the connection counts against its address.
@@ -47,6 +52,27 @@ public class Connection {
 
     public void reject(String reason) {
         PacketHandler.reject(context, reason);
+    }
+
+    /**
+     * Counts a packet dropped over its rate, closing a connection that keeps flooding.
+     * @param packet The kind of packet that was dropped.
+     */
+
+    public void strike(String packet) {
+        // Strikes are forgiven over time, so only a sustained flood is closed.
+        if (!strikeLimit.take()) {
+            reject("kept flooding " + packet + " packets");
+            return;
+        }
+
+        long held = strikeLines.pass();
+
+        // One line per interval, with the drops in between counted.
+        if (held < 0) return;
+
+        Log.warning("Session " + session.getId() + " (" + session.getName() + ") is over its " + packet + " rate; dropping packets (" + held
+                + " more since the last line).");
     }
 
     /**
@@ -136,11 +162,27 @@ public class Connection {
     }
 
     /**
-     * @return The bucket for relayed game data.
+     * @return The bucket for relayed movement, which a newer frame replaces.
      */
 
     public RateLimit getRelayLimit() {
         return relayLimit;
+    }
+
+    /**
+     * @return The bucket every relayed frame draws from, against floods.
+     */
+
+    public RateLimit getRelayFloodLimit() {
+        return relayFloodLimit;
+    }
+
+    /**
+     * @return The bucket of relayed bytes, against floods.
+     */
+
+    public RateLimit getRelayBytesLimit() {
+        return relayBytesLimit;
     }
 
     /**
@@ -157,14 +199,6 @@ public class Connection {
 
     public RateLimit getUiLimit() {
         return uiLimit;
-    }
-
-    /**
-     * @return The bucket that forgives dropped packets over time.
-     */
-
-    public RateLimit getStrikeLimit() {
-        return strikeLimit;
     }
 
     /**

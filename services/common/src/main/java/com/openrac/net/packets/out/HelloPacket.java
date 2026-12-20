@@ -1,5 +1,6 @@
 package com.openrac.net.packets.out;
 
+import com.openrac.net.packets.DiscRegion;
 import com.openrac.net.packets.Packets;
 import com.openrac.net.packets.model.OutgoingPacket;
 
@@ -33,6 +34,27 @@ public class HelloPacket extends OutgoingPacket {
         this(version, name);
 
         writeUnsignedByte(features);
+    }
+
+    /**
+     * Client to server: who is connecting, what it can do, and what it plays, so a server can keep
+     * builds that cannot play together apart.
+     * @param version The client's version.
+     * @param name The player's display name.
+     * @param features The client's bits.
+     * @param protocol The client's relay protocol, which every member of a party shares.
+     * @param build The client's build, logged only.
+     * @param region The disc the client plays.
+     * @param width The most players a room of its game may hold.
+     */
+
+    public HelloPacket(String version, String name, int features, int protocol, String build, DiscRegion region, int width) {
+        this(version, name, features);
+
+        writeShort((short) protocol);
+        writeString(build);
+        writeUnsignedByte(region.ordinal());
+        writeUnsignedByte(width);
     }
 
     /**

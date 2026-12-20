@@ -351,6 +351,10 @@ public class ResumeFlowTests {
         assertHost(party[1], party[2].id, 1);
         assertHost(party[2], party[2].id, 1);
 
+        // Then the old host is gone from everyone's list.
+        Assertions.assertEquals(party[0].id, party[1].receiveParty(Opcodes.Party.LEFT).readInt());
+        Assertions.assertEquals(party[0].id, party[2].receiveParty(Opcodes.Party.LEFT).readInt());
+
         party[2].send(hostChanged(true));
         assertHost(party[1], party[1].id, 2);
         assertHost(party[2], party[1].id, 2);

@@ -1,10 +1,14 @@
 package com.openrac.server.party;
 
 import com.openrac.net.NetworkConstants;
+import com.openrac.net.packets.MatchState;
+import com.openrac.net.packets.Opcodes;
 import com.openrac.net.packets.model.OutgoingPacket;
 import com.openrac.net.packets.model.OutputBuffer;
+import com.openrac.net.packets.out.ErrorPacket;
 import com.openrac.server.Constants;
 import com.openrac.server.Session;
+import com.openrac.server.relay.RelayFrame;
 
 import java.util.HashSet;
 import java.util.List;
@@ -17,7 +21,8 @@ import java.util.function.Consumer;
 /**
  * A group of players linked under one host. The host's game is authoritative, so members' game
  * data goes to the host and the host's goes to the members. Membership only changes through
- * {@link PartyController}, while sends iterate a snapshot from any thread.
+ * {@link PartyController}, while sends iterate a snapshot from any thread. Its room holds a number
+ * of game slots, which a console with two local players fills two of.
  */
 
 public class Party {
@@ -27,7 +32,9 @@ public class Party {
     private final String family; // The host's game family: only its own family sees or joins it.
     private int epoch; // One more at each change of host.
     private volatile byte[] advert = new byte[0]; // Opaque to the server, set by the host.
-    private final int size; // Players it holds, by its family.
+    private final int size; // Game slots it holds: what its host asked for, within its family's.
+    private volatile MatchState state = MatchState.STAGING; // As the host last said.
+    private volatile boolean admitsJoins; // Whether a started match still takes newcomers.
 
     private final Map<Session, Integer> slots = new ConcurrentHashMap<>(); // Each member's stable slot.
 
@@ -35,6 +42,8 @@ public class Party {
     private final Set<Integer> kicked = new HashSet<>(); // Only touched under the controller's lock.
     private final Set<Integer> declined = new HashSet<>(); // Only touched under the controller's lock.
     private List<Integer> successors = List.of(); // Only touched under the controller's lock.
+    private final Set<Integer> retired = new HashSet<>(); // Slots of leavers while a match runs; under the lock.
+    private final Set<Session> joining = ConcurrentHashMap.newKeySet(); // Members not yet told who is here.
 
     /**
      * Creates a party with its host as the first member.
@@ -42,14 +51,15 @@ public class Party {
      * @param host The session that created the party.
      * @param description The sanitised text shown in party lists, empty for none.
      * @param family The host's game family.
+     * @param size The game slots it holds.
      */
 
-    public Party(String code, Session host, String description, String family) {
+    public Party(String code, Session host, String description, String family, int size) {
         this.code = code;
         this.host = host;
         this.description = description;
         this.family = family;
-        this.size = Constants.getPartySize(family);
+        this.size = size;
 
         members.add(host);
         slots.put(host, 0);
@@ -106,37 +116,66 @@ public class Party {
      * Relays game data between members, any of whom may send to any other.
      * @param sender The member that sent the data.
      * @param target A member's session id, or the broadcast target for every other member.
-     * @param packet The relay packet to deliver.
+     * @param frame The relayed frame to deliver.
      */
 
-    public void relay(Session sender, int target, OutgoingPacket packet) {
+    public void relay(Session sender, int target, RelayFrame frame) {
         for (Session member : members) {
             // The sender already has its own data.
             if (member == sender) continue;
 
-            // Nothing reaches a member whose connection dropped.
-            if (member.isAway()) continue;
+            // A newcomer gets its member list before anyone's frames.
+            if (joining.contains(member)) continue;
 
             // Broadcast reaches everyone, otherwise only the named member.
-            if (target == NetworkConstants.BROADCAST || member.getId() == target) member.send(packet);
+            if (target == NetworkConstants.BROADCAST || member.getId() == target) member.relay(frame);
         }
     }
 
     /**
-     * Adds a member. Called under the controller's lock.
+     * Says whether a session may join, and why not. Called under the controller's lock.
+     * @param session The session asking, with its players set.
+     * @return The refusal to send, or null when it may join.
+     */
+
+    ErrorPacket check(Session session) {
+        // A party waiting for its host takes nobody.
+        if (isWaiting()) return new ErrorPacket(Opcodes.Error.PARTY_NOT_FOUND);
+
+        // A running match takes newcomers only when its host lets it.
+        if (state == MatchState.STARTED && !admitsJoins) return new ErrorPacket(Opcodes.Error.MATCH_STARTED);
+
+        // Builds that relay differently cannot play together.
+        if (session.getProtocol() != host.getProtocol()) return new ErrorPacket(Opcodes.Error.INCOMPATIBLE, "protocol " + host.getProtocol());
+
+        // A game showing fewer slots than the room cannot seat everyone.
+        if (session.getWidth() > 0 && size > session.getWidth()) return new ErrorPacket(Opcodes.Error.INCOMPATIBLE, "width " + size);
+
+        // Each game only links so many players.
+        if (getPlayers() + session.getPlayers() > size || getFreeSlot() < 0) return new ErrorPacket(Opcodes.Error.PARTY_FULL);
+
+        return null;
+    }
+
+    /**
+     * Adds a member, which hears nobody's frames until {@link #admit(Session)}. Called under the
+     * controller's lock, after {@link #check(Session)} found a slot.
      * @param session The session joining.
      */
 
     void add(Session session) {
+        joining.add(session);
+        slots.put(session, getFreeSlot());
         members.add(session);
+    }
 
-        for (int slot = 0; slot < Constants.MAX_SLOTS; slot++) {
-            // A held slot stays with its member until it leaves.
-            if (slots.containsValue(slot)) continue;
+    /**
+     * Lets a newcomer that has its member list hear the others' frames. Called under the lock.
+     * @param session The session that joined.
+     */
 
-            slots.put(session, slot);
-            break;
-        }
+    void admit(Session session) {
+        joining.remove(session);
     }
 
     /**
@@ -146,7 +185,26 @@ public class Party {
 
     void remove(Session session) {
         members.remove(session);
-        slots.remove(session);
+        joining.remove(session);
+
+        Integer slot = slots.remove(session);
+
+        // In a running match a slot is a player, kept until it ends.
+        if (slot != null && state == MatchState.STARTED) retired.add(slot);
+    }
+
+    /**
+     * Takes the host's word on its match. Called under the controller's lock.
+     * @param state Whether the match is staging or started.
+     * @param admitsJoins Whether a started match still takes newcomers.
+     */
+
+    void setState(MatchState state, boolean admitsJoins) {
+        this.state = state;
+        this.admitsJoins = admitsJoins;
+
+        // Back in staging, the slots of those who left are free again.
+        if (state == MatchState.STAGING) retired.clear();
     }
 
     /**
@@ -199,7 +257,20 @@ public class Party {
             for (Session member : members) if (member.getId() == id && member != host && !member.isAway()) return member;
         }
 
-        return null;
+        // Games that can host again get the member in the lowest slot.
+        if (!Constants.electsHost(family)) return null;
+
+        Session next = null;
+
+        for (Session member : members) {
+            // The host, dropped, declining or joining members cannot host.
+            if (member == host || member.isAway() || declined.contains(member.getId()) || joining.contains(member)) continue;
+
+            // Every game picks the same one: the lowest slot.
+            if (next == null || slots.getOrDefault(member, Constants.MAX_SLOTS) < slots.getOrDefault(next, Constants.MAX_SLOTS)) next = member;
+        }
+
+        return next;
     }
 
     /**
@@ -280,19 +351,55 @@ public class Party {
     }
 
     /**
-     * @return Whether the party has no room left.
+     * @return The lowest slot neither held nor retired, or -1 when the room has none.
      */
 
-    public boolean isFull() {
-        return members.size() >= size;
+    int getFreeSlot() {
+        for (int slot = 0; slot < size; slot++) {
+            // Held slots stay with members, retired ones with the match.
+            if (slots.containsValue(slot) || retired.contains(slot)) continue;
+
+            return slot;
+        }
+
+        return -1;
     }
 
     /**
-     * @return How many players the party holds, the host included.
+     * @return The game slots the members' consoles fill.
+     */
+
+    public int getPlayers() {
+        int players = 0;
+
+        for (Session member : members) players += member.getPlayers();
+
+        return players;
+    }
+
+    /**
+     * @param session A member.
+     * @return Its slot, or -1 when it is not a member.
+     */
+
+    public int getSlot(Session session) {
+        return slots.getOrDefault(session, -1);
+    }
+
+    /**
+     * @return How many game slots the party holds, the host included.
      */
 
     public int getSize() {
         return size;
+    }
+
+    /**
+     * @return Where the match stands, as the host last said.
+     */
+
+    public MatchState getState() {
+        return state;
     }
 
     /**
@@ -306,7 +413,7 @@ public class Party {
 
     /**
      * Writes the party as a party list shows it.
-     * @return The code, the host's name, the member count, the size limit and the description.
+     * @return The code, the host's name, the players, the size limit and the description.
      */
 
     public OutputBuffer serializeListing() {
@@ -314,7 +421,7 @@ public class Party {
 
         buffer.writeString(code);
         buffer.writeString(host.getName());
-        buffer.writeUnsignedByte(members.size());
+        buffer.writeUnsignedByte(getPlayers());
         buffer.writeUnsignedByte(size);
         buffer.writeString(description);
 
@@ -352,6 +459,22 @@ public class Party {
             buffer.writeInt(member.getId());
             buffer.writeUnsignedByte(slots.getOrDefault(member, 0));
         }
+
+        return buffer;
+    }
+
+    /**
+     * Writes a newcomer as the others hear of it.
+     * @param member The newcomer.
+     * @param withSlot Whether the reader takes its slot after the name.
+     * @return The session id and name, then its slot for slot readers.
+     */
+
+    public OutputBuffer serializeJoined(Session member, boolean withSlot) {
+        OutputBuffer buffer = member.serialize();
+
+        // Shipped clients stop at the name.
+        if (withSlot) buffer.writeUnsignedByte(getSlot(member));
 
         return buffer;
     }

@@ -12,6 +12,8 @@ import com.openrac.net.packets.out.HelloPacket;
 import com.openrac.net.packets.out.PartyPacket;
 import com.openrac.server.net.ServerChannelInitializer;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 
 /**
@@ -121,5 +123,23 @@ class Client extends EmbeddedPeer {
         Assertions.assertEquals(expected, Opcodes.Party.get(payload.readUnsignedByte()));
 
         return payload;
+    }
+
+    /**
+     * Reads every relayed frame the server has sent so far, in order.
+     * @return Each frame's payload, after the sender's id.
+     */
+
+    List<byte[]> receiveRelays() {
+        List<byte[]> payloads = new ArrayList<>();
+
+        while (!channel.outboundMessages().isEmpty()) {
+            InputBuffer relay = receive(Packets.RELAY);
+
+            relay.readInt();
+            payloads.add(relay.readRemainingBytes());
+        }
+
+        return payloads;
     }
 }
