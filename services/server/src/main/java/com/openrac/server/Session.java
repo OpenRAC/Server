@@ -5,6 +5,7 @@ import io.netty.channel.Channel;
 import io.netty.channel.socket.DatagramPacket;
 
 import com.openrac.net.limits.RateLimit;
+import com.openrac.net.packets.DiscRegion;
 import com.openrac.net.packets.model.OutgoingPacket;
 import com.openrac.net.packets.model.OutputBuffer;
 import com.openrac.net.packets.out.DataPacket;
@@ -55,6 +56,14 @@ public class Session {
     private volatile long heardAt = Clock.now(); // Clock.now() of the last packet or datagram.
 
     private volatile String uiFamily; // The family whose screens it last asked for.
+
+    // What HELLO's optional end says the client plays.
+    private volatile int protocol; // The relay protocol, 0 for a client that does not say.
+    private volatile String build = ""; // Logged only.
+    private volatile DiscRegion region = DiscRegion.UNKNOWN;
+    private volatile int width; // The widest room its game shows, 0 for unsaid.
+
+    private volatile int players = 1; // Game slots its console fills, as its last party request said.
 
     private final RelayStats stats = new RelayStats();
     private volatile Outbox outbox; // Replaced with the channel.
@@ -299,6 +308,46 @@ public class Session {
     }
 
     /**
+     * @return The relay protocol the client speaks, 0 for one that did not say.
+     */
+
+    public int getProtocol() {
+        return protocol;
+    }
+
+    /**
+     * @return The client's build, empty for one that did not say.
+     */
+
+    public String getBuild() {
+        return build;
+    }
+
+    /**
+     * @return The disc the client plays.
+     */
+
+    public DiscRegion getRegion() {
+        return region;
+    }
+
+    /**
+     * @return The widest room the client's game shows, 0 for one that did not say.
+     */
+
+    public int getWidth() {
+        return width;
+    }
+
+    /**
+     * @return How many game slots the client's console fills.
+     */
+
+    public int getPlayers() {
+        return players;
+    }
+
+    /**
      * @return This session's relay counters.
      */
 
@@ -337,6 +386,29 @@ public class Session {
 
     public void setAccountId(long accountId) {
         this.accountId = accountId;
+    }
+
+    /**
+     * Notes what the client plays, from the optional end of its HELLO.
+     * @param protocol The relay protocol.
+     * @param build The build, logged only.
+     * @param region The disc.
+     * @param width The widest room its game shows, 0 for not said.
+     */
+
+    public void setClient(int protocol, String build, DiscRegion region, int width) {
+        this.protocol = protocol;
+        this.build = build;
+        this.region = region;
+        this.width = width;
+    }
+
+    /**
+     * @param players How many game slots the client's console fills.
+     */
+
+    public void setPlayers(int players) {
+        this.players = players;
     }
 
     /**

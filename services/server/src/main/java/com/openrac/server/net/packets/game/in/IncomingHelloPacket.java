@@ -1,7 +1,12 @@
 package com.openrac.server.net.packets.game.in;
 
+import io.netty.channel.ChannelFutureListener;
+
 import com.openrac.net.NetworkConstants;
+import com.openrac.net.packets.DiscRegion;
+import com.openrac.net.packets.Opcodes;
 import com.openrac.net.packets.model.InputBuffer;
+import com.openrac.net.packets.out.ErrorPacket;
 import com.openrac.net.packets.out.HelloPacket;
 import com.openrac.net.packets.out.UdpPacket;
 import com.openrac.server.Constants;
@@ -13,7 +18,8 @@ import com.openrac.utils.Utils;
 import com.openrac.utils.logger.Log;
 
 /**
- * Creates the session from the client's version and display name.
+ * Creates the session from the client's version and display name, and from what the client says it
+ * plays: its relay protocol, build, disc and widest room, which newer clients add at the end.
  */
 
 public class IncomingHelloPacket extends IncomingPacket {
@@ -43,19 +49,35 @@ public class IncomingHelloPacket extends IncomingPacket {
         String name = payload.readString().strip();
         // Older clients send none.
         int features = payload.size() > 0 ? payload.readUnsignedByte() : 0;
+        // Every field after the client bits is optional; older clients send none.
+        int protocol = payload.size() > 0 ? payload.readUnsignedShort() : 0;
+        String build = payload.size() > 0 ? payload.readString() : "";
+        DiscRegion region = payload.size() > 0 ? DiscRegion.get(payload.readUnsignedByte()) : DiscRegion.UNKNOWN;
+        int width = payload.size() > 0 ? payload.readUnsignedByte() : 0;
 
-        // Blank or oversized fields only come from a broken client.
-        if (!Utils.isValid(version, Constants.MAX_VERSION_LENGTH) || !Utils.isValid(name, Constants.MAX_NAME_LENGTH)) {
+        // Blank, oversized or control-laden fields only come from a broken client.
+        if (!Utils.isValid(version, Constants.MAX_VERSION_LENGTH) || !Utils.isValid(name, Constants.MAX_NAME_LENGTH) || hasControl(name)
+                || build.length() > Constants.MAX_BUILD_LENGTH || hasControl(build)) {
             connection.reject("sent an invalid hello");
+            return;
+        }
+
+        // A protocol this server no longer relays is told so, then closed.
+        if (protocol < Constants.MIN_CLIENT_PROTOCOL) {
+            Log.warning(connection.getChannel().remoteAddress() + " speaks relay protocol " + protocol + ", below " + Constants.MIN_CLIENT_PROTOCOL + ", closing.");
+            connection.getChannel().writeAndFlush(new ErrorPacket(Opcodes.Error.INCOMPATIBLE, "update " + Constants.MIN_CLIENT_PROTOCOL))
+                    .addListener(ChannelFutureListener.CLOSE);
             return;
         }
 
         Session session = new Session(connection.getChannel(), name, (features & NetworkConstants.CLIENT_RESUMES) != 0,
                 (features & NetworkConstants.CLIENT_SLOTS) != 0, (features & NetworkConstants.CLIENT_KEEPS_ALIVE) != 0);
 
+        session.setClient(protocol, build, region, width);
         connection.setSession(session);
 
-        Log.info("Session " + session.getId() + " (" + name + ", version " + version + ") from " + connection.getChannel().remoteAddress() + ".");
+        Log.info("Session " + session.getId() + " (" + name + ", version " + version + ", protocol " + protocol + ", " + region + ", width " + width
+                + (build.isEmpty() ? "" : ", build " + build) + ") from " + connection.getChannel().remoteAddress() + ".");
 
         SessionRegistry.add(session);
 
@@ -63,5 +85,14 @@ public class IncomingHelloPacket extends IncomingPacket {
 
         // Shipped clients read hello as it was, so UDP comes separately.
         session.send(new UdpPacket(session.getToken(), Constants.PORT, Constants.FEATURES, session.getResumeToken()));
+    }
+
+    /**
+     * @param text A string read from the wire.
+     * @return Whether it holds a control character, which no name or build has.
+     */
+
+    private static boolean hasControl(String text) {
+        return text.chars().anyMatch(Character::isISOControl);
     }
 }

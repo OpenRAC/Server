@@ -48,6 +48,7 @@ public class Constants {
 
     public static final int MAX_PARTY_SIZE = Environment.getInt("MAX_PARTY_SIZE", 4); // Host included.
     public static final int MAX_SLOTS = 24; // The largest room a family may set.
+    public static final int MAX_LOCAL_PLAYERS = 4; // Game slots one console may fill.
 
     public static final int MAX_LISTED_PARTIES = Environment.getInt("MAX_LISTED_PARTIES", 32); // Fits the count byte.
 
@@ -96,7 +97,7 @@ public class Constants {
     public static final int STRIKE_BURST = Environment.getInt("STRIKE_BURST", 20);
     public static final int STRIKES_FORGIVEN_PER_SECOND = Environment.getInt("STRIKES_FORGIVEN_PER_SECOND", 1);
 
-    public static final int MAX_CONNECTIONS_PER_ADDRESS = Environment.getInt("MAX_CONNECTIONS_PER_ADDRESS", 8);
+    public static final int MAX_CONNECTIONS_PER_ADDRESS = Environment.getInt("MAX_CONNECTIONS_PER_ADDRESS", 16);
     public static final int UDP_TIMEOUT_SECONDS = Environment.getInt("UDP_TIMEOUT_SECONDS", 15); // Quiet UDP falls back to TCP.
     public static final int HELLO_TIMEOUT_SECONDS = Environment.getInt("HELLO_TIMEOUT_SECONDS", 10); // Hello within this, or closed.
 
@@ -106,6 +107,10 @@ public class Constants {
     public static final int PARTY_IDLE_SECONDS = Environment.getInt("PARTY_IDLE_SECONDS", 5);
     public static final int KEEP_ALIVE_IDLE_SECONDS = Environment.getInt("KEEP_ALIVE_IDLE_SECONDS", 30); // Covers a map load.
     public static final int HOST_GRACE_SECONDS = Environment.getInt("HOST_GRACE_SECONDS", 15); // Then the next host takes over.
+
+    // HELLO's relay protocol below this is told to update.
+    public static final int MIN_CLIENT_PROTOCOL = Environment.getInt("MIN_CLIENT_PROTOCOL", 0);
+    public static final int MAX_BUILD_LENGTH = 32;
 
     // Mod sets behind short codes: request sizes, and what is kept.
     public static final int MODSET_MAX_BODY_BYTES = Environment.getInt("MODSET_MAX_BODY_BYTES", 16_384); // Compressed.

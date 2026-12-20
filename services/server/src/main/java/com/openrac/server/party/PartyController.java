@@ -1,6 +1,6 @@
 package com.openrac.server.party;
 
-import com.openrac.net.NetworkConstants;
+import com.openrac.net.packets.MatchState;
 import com.openrac.net.packets.Opcodes;
 import com.openrac.net.packets.model.OutputBuffer;
 import com.openrac.net.packets.out.ErrorPacket;
@@ -43,16 +43,19 @@ public class PartyController {
      * @param session The session creating the party.
      * @param description The sanitised description to list it under.
      * @param family The session's game family.
+     * @param players The game slots the session's console fills.
+     * @param size The game slots the host asks for, 0 for its family's.
      */
 
-    public static synchronized void create(Session session, String description, String family) {
+    public static synchronized void create(Session session, String description, String family, int players, int size) {
         // A session belongs to one party at a time.
         if (session.getParty() != null) {
             session.send(new ErrorPacket(Opcodes.Error.ALREADY_IN_PARTY));
             return;
         }
 
-        host(session, description, family);
+        session.setPlayers(players);
+        host(session, description, family, size);
     }
 
     /**
@@ -60,9 +63,10 @@ public class PartyController {
      * @param session The session joining.
      * @param code The join code it entered.
      * @param family The session's game family, null when its client named none.
+     * @param players The game slots the session's console fills.
      */
 
-    public static synchronized void join(Session session, String code, String family) {
+    public static synchronized void join(Session session, String code, String family, int players) {
         // A session belongs to one party at a time.
         if (session.getParty() != null) {
             session.send(new ErrorPacket(Opcodes.Error.ALREADY_IN_PARTY));
@@ -72,8 +76,8 @@ public class PartyController {
         // Players type the code, so case does not matter.
         Party party = parties.get(code.toUpperCase(Locale.ROOT));
 
-        // A mistyped code, a party whose host left, or a waiting one.
-        if (party == null || party.isWaiting()) {
+        // A mistyped code, or a party whose host left.
+        if (party == null) {
             session.send(new ErrorPacket(Opcodes.Error.PARTY_NOT_FOUND));
             return;
         }
@@ -84,9 +88,13 @@ public class PartyController {
             return;
         }
 
-        // Each game only links so many players.
-        if (party.isFull()) {
-            session.send(new ErrorPacket(Opcodes.Error.PARTY_FULL));
+        session.setPlayers(players);
+
+        ErrorPacket refusal = party.check(session);
+
+        // Waiting for its host, running, built differently or full.
+        if (refusal != null) {
+            session.send(refusal);
             return;
         }
 
@@ -98,20 +106,24 @@ public class PartyController {
      * there is none.
      * @param session The session looking for a match.
      * @param family The session's game family.
+     * @param players The game slots the session's console fills.
      */
 
-    public static synchronized void find(Session session, String family) {
+    public static synchronized void find(Session session, String family, int players) {
         // A session belongs to one party at a time.
         if (session.getParty() != null) {
             session.send(new ErrorPacket(Opcodes.Error.ALREADY_IN_PARTY));
             return;
         }
 
-        for (Party party : parties.values()) {
-            if (party.isFull() || party.isWaiting()) continue;
+        session.setPlayers(players);
 
+        for (Party party : parties.values()) {
             // Only a party of the finder's own game can take it.
             if (!party.getFamily().equals(family)) continue;
+
+            // Waiting for its host, running, built differently or full.
+            if (party.check(session) != null) continue;
 
             // Match finding never hands a host back the player it removed.
             if (party.hasKicked(session)) continue;
@@ -121,7 +133,7 @@ public class PartyController {
         }
 
         // No party has room, so the finder hosts the next one.
-        host(session, "", family);
+        host(session, "", family, 0);
     }
 
     /**
@@ -136,14 +148,14 @@ public class PartyController {
         int count = 0;
 
         for (Party party : parties.values()) {
-            // The list is for joining, and a full party cannot be joined.
-            if (party.isFull() || party.isWaiting()) continue;
-
             // Another game's party could not be played.
             if (!party.getFamily().equals(family)) continue;
 
             // A session has no use for the party it is already in.
             if (party == session.getParty()) continue;
+
+            // The list is for joining, and this one would refuse the asker.
+            if (party.check(session) != null) continue;
 
             // The count is one byte, so the list is cut off here.
             if (count == Constants.MAX_LISTED_PARTIES) break;
@@ -167,10 +179,22 @@ public class PartyController {
      */
 
     private static void sendSlots(Party party) {
+        sendSlots(party, null);
+    }
+
+    /**
+     * Tells the members that read slots which slot each member holds, but one.
+     * @param party The party whose membership changed.
+     * @param skipped A member that already has them, or null.
+     */
+
+    private static void sendSlots(Party party, Session skipped) {
         PartyPacket packet = new PartyPacket(Opcodes.Party.SLOTS, party.serializeSlots());
 
-        // Shipped clients close on an unknown opcode.
-        for (Session member : party.getMembers()) if (member.canReadSlots()) member.send(packet);
+        for (Session member : party.getMembers()) {
+            // Shipped clients close on an unknown opcode.
+            if (member.canReadSlots() && member != skipped) member.send(packet);
+        }
     }
 
     /**
@@ -202,36 +226,63 @@ public class PartyController {
      * @param session The session hosting.
      * @param description The sanitised description to list it under.
      * @param family The session's game family, which the party keeps.
+     * @param asked The game slots the host asks for, 0 for its family's.
      */
 
-    private static void host(Session session, String description, String family) {
-        Party party = new Party(generateCode(), session, description, family);
+    private static void host(Session session, String description, String family, int asked) {
+        int size = Constants.getPartySize(family);
+
+        // A host may ask for fewer slots than its family, never more.
+        if (asked > 0) size = Math.min(size, asked);
+
+        // Nor more than its own game shows.
+        if (session.getWidth() > 0) size = Math.min(size, session.getWidth());
+
+        Party party = new Party(generateCode(), session, description, family, Math.max(size, session.getPlayers()));
 
         parties.put(party.getCode(), party);
         session.setParty(party);
 
-        Log.info(describe(session) + " is hosting party " + party.getCode() + " (" + family + ").");
+        Log.info(describe(session) + " is hosting party " + party.getCode() + " (" + family + ", " + party.getSize() + " slots, " + describeClient(session) + ").");
 
         session.send(new PartyPacket(Opcodes.Party.INFO, party.serialize()));
         sendSlots(party);
     }
 
     /**
-     * Adds the session to a party with room, telling the members first.
+     * Adds the session to a party with room. The newcomer has its member list and slots before
+     * any member's frame reaches it, and before the others hear of it, so nothing it receives
+     * comes from a member it does not know.
      * @param session The session joining.
      * @param party The party it joins.
      */
 
     private static void add(Session session, Party party) {
-        party.broadcast(new PartyPacket(Opcodes.Party.JOINED, session.serialize()));
-
         party.add(session);
         session.setParty(party);
 
-        Log.info(describe(session) + " joined party " + party.getCode() + " (" + party.getMembers().size() + "/" + party.getSize() + ").");
-
         session.send(new PartyPacket(Opcodes.Party.INFO, party.serialize()));
-        sendSlots(party);
+
+        // Shipped clients close on an unknown opcode.
+        if (session.canReadSlots()) session.send(new PartyPacket(Opcodes.Party.SLOTS, party.serializeSlots()));
+
+        party.admit(session);
+
+        PartyPacket joined = new PartyPacket(Opcodes.Party.JOINED, party.serializeJoined(session, false));
+        PartyPacket joinedWithSlot = new PartyPacket(Opcodes.Party.JOINED, party.serializeJoined(session, true));
+
+        for (Session member : party.getMembers()) {
+            // The newcomer knows it joined.
+            if (member == session) continue;
+
+            // Slot readers take the newcomer's slot with its name.
+            member.send(member.canReadSlots() ? joinedWithSlot : joined);
+        }
+
+        sendSlots(party, session);
+
+        Log.info(describe(session) + " joined party " + party.getCode() + " in slot " + party.getSlot(session) + " (" + party.getPlayers() + "/"
+                + party.getSize() + " players, " + describeClient(session) + ").");
     }
 
     /**
@@ -327,9 +378,10 @@ public class PartyController {
     /**
      * The next host takes over, or, with nobody who can, the party ends.
      * @param party A party whose host is gone or declined.
+     * @return Whether the party goes on.
      */
 
-    private static void takeOver(Party party) {
+    private static boolean takeOver(Party party) {
         Session next = party.nextHost();
 
         if (next != null) {
@@ -337,8 +389,8 @@ public class PartyController {
 
             party.broadcast(new PartyPacket(next.getId(), epoch));
 
-            Log.info(describe(next) + " took over party " + party.getCode() + " (epoch " + epoch + ").");
-            return;
+            Log.info(describe(next) + " took over party " + party.getCode() + " in slot " + party.getSlot(next) + " (epoch " + epoch + ").");
+            return true;
         }
 
         parties.remove(party.getCode());
@@ -349,6 +401,7 @@ public class PartyController {
         party.broadcast(new PartyPacket(Opcodes.Party.END));
 
         Log.info("Party " + party.getCode() + " ended: nobody could host it.");
+        return false;
     }
 
     /**
@@ -379,6 +432,33 @@ public class PartyController {
 
         party.decline(session);
         takeOver(party);
+    }
+
+    /**
+     * The host's word on its match: staging, or started and whether newcomers may still join.
+     * @param session The session asking.
+     * @param state The match's state.
+     * @param admitsJoins Whether a started match takes newcomers.
+     */
+
+    public static synchronized void state(Session session, MatchState state, boolean admitsJoins) {
+        Party party = session.getParty();
+
+        if (party == null) {
+            session.send(new ErrorPacket(Opcodes.Error.NOT_IN_PARTY));
+            return;
+        }
+
+        // Only the host has the say.
+        if (!party.isHost(session)) {
+            session.send(new ErrorPacket(Opcodes.Error.NOT_HOST));
+            return;
+        }
+
+        // A repeated state changes nothing worth a line.
+        if (party.getState() != state) Log.info("Party " + party.getCode() + " is " + state.name().toLowerCase(Locale.ROOT) + (admitsJoins ? ", taking newcomers." : "."));
+
+        party.setState(state, admitsJoins);
     }
 
     /**
@@ -485,9 +565,19 @@ public class PartyController {
         // A quiet party has nothing to report.
         if (total == null || total.isEmpty()) return;
 
-        Log.info("Party " + party.getCode() + " (" + party.getFamily() + ", " + party.getMembers().size() + " members): " + total.describe() + ".");
+        Log.info("Party " + party.getCode() + " (" + party.getFamily() + ", " + party.getState().name().toLowerCase(Locale.ROOT) + ", "
+                + party.getMembers().size() + " members, " + party.getPlayers() + " players): " + total.describe() + ".");
 
         for (String line : lossy) Log.info(line);
+    }
+
+    /**
+     * @param session A session.
+     * @return What the client said it plays, as log lines name it.
+     */
+
+    private static String describeClient(Session session) {
+        return "protocol " + session.getProtocol() + ", " + session.getRegion() + ", build " + (session.getBuild().isEmpty() ? "unknown" : session.getBuild());
     }
 
     /**

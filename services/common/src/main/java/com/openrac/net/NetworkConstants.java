@@ -31,6 +31,8 @@ public class NetworkConstants {
     public static final int CLIENT_SLOTS = 2; // HELLO's client bit: this client reads SLOTS.
     public static final int CLIENT_KEEPS_ALIVE = 4; // HELLO's client bit: this client sends TIME every few seconds.
 
+    public static final int STATE_ADMITS_JOINS = 1; // STATE's flag bit: a started match still takes newcomers.
+
     public static final int ROOM_CHANNEL_CLASS = 2; // A room packet's class byte for the game's channels.
     public static final int MAX_ROOM_PACKET_LENGTH = 0x600; // Room packet bytes a client's inbox entry holds.
 }

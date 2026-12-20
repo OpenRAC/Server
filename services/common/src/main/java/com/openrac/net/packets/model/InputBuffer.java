@@ -29,6 +29,15 @@ public record InputBuffer(ByteBuffer buffer) {
     }
 
     /**
+     * Reads two bytes as an unsigned value.
+     * @return The short, between 0 and 65,535.
+     */
+
+    public int readUnsignedShort() {
+        return Short.toUnsignedInt(buffer.getShort());
+    }
+
+    /**
      * Reads an int from the buffer.
      * @return The int read from the buffer.
      */
