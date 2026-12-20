@@ -205,6 +205,7 @@ closes the connection.
 | 14 | `MATCH_STARTED` | the party's match is running and its host takes no newcomers |
 | 15 | `INCOMPATIBLE` | the client cannot play in that party; a string follows: `protocol N` (the party plays relay protocol N), `width N` (the room has N slots, more than the client's game shows), or, answering `HELLO`, `update N` (the server takes relay protocol N or later; the connection closes) |
 | 16 | `ALREADY_PLAYING` | another game on this server needs consent to close. Retry with a fresh challenge and signed replacement consent |
+| 17 | `MODS` | Turn off mods to play online. The message string follows, then the connection closes |
 
 ## Feature bits
 
@@ -250,6 +251,14 @@ this order, and a client that stops before one gets the default.
 | build string | empty | Up to 32 characters, logged only |
 | disc region byte | 0 | `DiscRegion`: 0 unknown, 1 PAL, 2 NTSC-U, 3 NTSC-J; logged |
 | width byte | 0 | The most players a room of the client's game shows; a room with more slots refuses it with `INCOMPATIBLE`, and its own room is no wider. 0: not said |
+| mod state string | absent | `none` or comma-separated mod IDs |
+
+The optional HELLO mod state follows width as a UTF-8 string (up to 512 bytes).
+Only the four bytes `none` pass. A list of mod IDs, an empty string or a partial
+field fails before login on both links. A missing field is logged and accepted by
+default (`ALLOW_MISSING_MOD_STATE=true`). Old readers stop before the suffix.
+The game checks its loaded modules and mounts before connecting, so a modded
+launch shows their names locally and sends no HELLO.
 
 ## Relay payloads
 

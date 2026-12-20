@@ -6,6 +6,7 @@ import com.openrac.hub.net.packets.model.IncomingPacket;
 import com.openrac.identity.Login;
 import com.openrac.identity.ServerKeys;
 import com.openrac.net.NetworkConstants;
+import com.openrac.net.packets.model.AdmissionPolicy;
 import com.openrac.net.packets.model.HelloDetails;
 import com.openrac.net.packets.model.InputBuffer;
 import com.openrac.net.packets.out.HelloPacket;
@@ -55,6 +56,7 @@ public class IncomingHelloPacket extends IncomingPacket {
 
         // The hub reads the same trailer but admits every relay protocol.
         HelloDetails details = HelloDetails.read(payload);
+        if (!AdmissionPolicy.admit(connection.getChannel(), payload)) return;
         int keys = Login.feature(connection.getChannel(), ServerKeys.forChannel(connection.getChannel()), details.features());
 
         connection.setGuest(true);

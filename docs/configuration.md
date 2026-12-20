@@ -151,3 +151,4 @@ What these limits do is in [limits.md](limits.md).
 | `HOST_GRACE_SECONDS` | `15` | game server | Seconds a party waits for a dropped host before the next in line takes over |
 | `LOAD_IDLE_SECONDS` | `120` | game server | The longest silence a `LOADING` may ask for |
 | `MIN_CLIENT_PROTOCOL` | `0` | game server | The oldest relay protocol a `HELLO` may name; older ones are told `INCOMPATIBLE` `update N` |
+| `ALLOW_MISSING_MOD_STATE` | `true` | both | Admit and log legacy clients that omit the mod state, including older launcher connections |

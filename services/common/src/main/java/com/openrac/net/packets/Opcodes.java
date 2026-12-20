@@ -85,7 +85,8 @@ public final class Opcodes {
         NOT_LOGGED_IN, // Writing stats needs an account login on this connection.
         MATCH_STARTED, // The party's match is running and takes nobody new.
         INCOMPATIBLE, // The client cannot play with that party; what differs follows.
-        ALREADY_PLAYING; // Another session needs signed consent to close.
+        ALREADY_PLAYING, // Another session needs signed consent to close.
+        MODS; // Turn off mods before logging in.
 
         /**
          * Resolves an error reason from its byte.

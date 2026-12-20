@@ -9,6 +9,7 @@ import com.openrac.identity.ServerKeys;
 import com.openrac.net.NetworkConstants;
 import com.openrac.net.packets.DiscRegion;
 import com.openrac.net.packets.Opcodes;
+import com.openrac.net.packets.model.AdmissionPolicy;
 import com.openrac.net.packets.model.HelloDetails;
 import com.openrac.net.packets.model.InputBuffer;
 import com.openrac.net.packets.out.ErrorPacket;
@@ -53,6 +54,7 @@ public class IncomingHelloPacket extends IncomingPacket {
         String version = payload.readString();
         String name = payload.readString().strip();
         HelloDetails details = HelloDetails.read(payload);
+        if (!AdmissionPolicy.admit(connection.getChannel(), payload)) return;
         int features = details.features();
         int protocol = details.protocol();
         String build = details.build();
