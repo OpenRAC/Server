@@ -1,5 +1,8 @@
 package com.openrac.server.net.packets.game.in;
 
+import com.openrac.hub.accounts.identity.Names;
+import com.openrac.identity.Login;
+import com.openrac.identity.ServerKeys;
 import com.openrac.net.NetworkConstants;
 import com.openrac.net.packets.model.InputBuffer;
 import com.openrac.net.packets.out.HelloPacket;
@@ -50,6 +53,11 @@ public class IncomingHelloPacket extends IncomingPacket {
             return;
         }
 
+        int keys = Login.feature(connection.getChannel(), ServerKeys.current(), features);
+
+        // Key servers never display an unauthenticated HELLO as a claimed name.
+        if (ServerKeys.current() != null) name = Names.guest(name);
+
         Session session = new Session(connection.getChannel(), name, (features & NetworkConstants.CLIENT_RESUMES) != 0,
                 (features & NetworkConstants.CLIENT_SLOTS) != 0, (features & NetworkConstants.CLIENT_KEEPS_ALIVE) != 0);
 
@@ -62,6 +70,6 @@ public class IncomingHelloPacket extends IncomingPacket {
         session.send(new HelloPacket(session.getId()));
 
         // Shipped clients read hello as it was, so UDP comes separately.
-        session.send(new UdpPacket(session.getToken(), Constants.PORT, Constants.FEATURES, session.getResumeToken()));
+        session.send(new UdpPacket(session.getToken(), Constants.PORT, Constants.FEATURES | keys, session.getResumeToken()));
     }
 }

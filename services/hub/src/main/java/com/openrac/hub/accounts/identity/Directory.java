@@ -179,6 +179,7 @@ public final class Directory {
         if (action.equals("link")) invitations.remove(code);
         if (action.equals("migrate")) legacy.computeIfPresent(Names.skeleton(change.text()), (name, count) -> count == 1 ? null : count - 1);
 
+        NameFeed.changed();
         return after;
     }
 

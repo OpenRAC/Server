@@ -5,6 +5,7 @@ import io.netty.channel.ChannelHandlerContext;
 import com.openrac.net.packets.Opcodes;
 import com.openrac.net.packets.model.IncomingPacket;
 import com.openrac.net.packets.model.InputBuffer;
+import com.openrac.server.NameReplica;
 import com.openrac.server.hub.HubController;
 import com.openrac.utils.logger.Log;
 
@@ -31,9 +32,16 @@ public class IncomingHubPacket extends IncomingPacket<ChannelHandlerContext> {
     public void handle(ChannelHandlerContext connection, InputBuffer payload) {
         Opcodes.Hub opcode = Opcodes.Hub.get(payload.readUnsignedByte());
 
-        // REGISTERED only confirms, VERIFIED answers a waiting player.
-        if (opcode == Opcodes.Hub.REGISTERED) handleRegistered(payload);
-        else if (opcode == Opcodes.Hub.VERIFIED) handleVerified(payload);
+        switch (opcode) {
+            case REGISTERED -> {
+                handleRegistered(payload);
+                NameReplica.subscribe(connection.channel());
+            }
+            case VERIFIED -> handleVerified(payload);
+            case NAMES -> NameReplica.receive(connection.channel(), payload);
+            case NAMES_CHANGED -> NameReplica.refresh(connection.channel());
+            case null, default -> connection.close();
+        }
     }
 
     /**

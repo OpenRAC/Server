@@ -1,8 +1,11 @@
 package com.openrac.server.net.packets.game.in;
 
+import com.openrac.identity.Login;
+import com.openrac.identity.ServerKeys;
 import com.openrac.net.packets.Opcodes;
 import com.openrac.net.packets.model.InputBuffer;
 import com.openrac.server.Constants;
+import com.openrac.server.PlayerLogin;
 import com.openrac.server.hub.HubController;
 import com.openrac.server.net.Connection;
 import com.openrac.server.net.packets.model.IncomingPacket;
@@ -29,13 +32,13 @@ public class IncomingAccountPacket extends IncomingPacket {
 
     @Override
     public void handle(Connection connection, InputBuffer payload) {
-        // Logins happen at the hub, so a server only checks tokens.
-        if (Opcodes.Account.get(payload.readUnsignedByte()) != Opcodes.Account.TOKEN) {
-            connection.reject("sent an account opcode only the hub takes");
-            return;
+        switch (Opcodes.Account.get(payload.readUnsignedByte())) {
+            case TOKEN -> handleToken(connection, payload);
+            case BEGIN -> Login.begin(connection.getChannel(), ServerKeys.current(), Login.Role.GAME);
+            case PROOF -> PlayerLogin.prove(connection.getSession(), payload.readString());
+            case GUEST -> PlayerLogin.guest(connection.getSession(), payload.readString(), payload.readString());
+            case null, default -> connection.reject("sent an account opcode only the hub takes");
         }
-
-        handleToken(connection, payload);
     }
 
     /**
@@ -48,7 +51,7 @@ public class IncomingAccountPacket extends IncomingPacket {
         String token = payload.readString();
 
         // A token past the limit is no token the hub gave out.
-        if (!Utils.isValid(token, Constants.MAX_TOKEN_LENGTH)) {
+        if (!Utils.isValid(token, Constants.MAX_TOKEN_LENGTH) || !connection.getSession().getPlayerKey().isEmpty()) {
             connection.reject("sent an invalid token");
             return;
         }

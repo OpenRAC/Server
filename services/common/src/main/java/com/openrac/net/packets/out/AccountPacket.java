@@ -14,7 +14,7 @@ public class AccountPacket extends OutgoingPacket {
      * @param opcode The account opcode.
      */
 
-    private AccountPacket(Opcodes.Account opcode) {
+    public AccountPacket(Opcodes.Account opcode) {
         super(Packets.ACCOUNT.ordinal(), opcode.ordinal());
     }
 

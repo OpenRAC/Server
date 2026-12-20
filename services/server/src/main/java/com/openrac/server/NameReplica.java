@@ -1,0 +1,127 @@
+package com.openrac.server;
+
+import io.netty.channel.Channel;
+
+import com.openrac.hub.accounts.AccountController;
+import com.openrac.hub.accounts.identity.Directory;
+import com.openrac.hub.accounts.identity.NameLog;
+import com.openrac.identity.PlayerKeys;
+import com.openrac.net.packets.Opcodes;
+import com.openrac.net.packets.model.InputBuffer;
+import com.openrac.net.packets.model.OutputBuffer;
+import com.openrac.net.packets.out.HubPacket;
+import com.openrac.system.Environment;
+import com.openrac.utils.logger.Log;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * One ordered worker verifies the hub feed off the packet loop.
+ */
+
+public final class NameReplica {
+    private static final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor(Thread.ofPlatform().daemon().factory());
+
+    private static volatile NameLog replica;
+    private static Channel pending;
+    private static long requested;
+
+    /**
+     * @param channel Newly registered hub link.
+     */
+
+    public static void subscribe(Channel channel) {
+        // Private servers do not follow a directory without an explicit pin.
+        if (Environment.getString("NAMES_HUB_KEY", "").isBlank()) return;
+
+        ScheduledFuture<?> poll = worker.scheduleWithFixedDelay(() -> request(channel), 0, 10, TimeUnit.MINUTES);
+
+        channel.closeFuture().addListener(ignored -> poll.cancel(false));
+    }
+
+    /**
+     * @param channel Link reporting new entries.
+     */
+
+    public static void refresh(Channel channel) {
+        worker.execute(() -> request(channel));
+    }
+
+    /**
+     * @param channel The server's existing registered link.
+     */
+
+    private static void request(Channel channel) {
+        // Combine notifications while a page is already on its way.
+        if (!channel.isActive() || pending == channel && System.nanoTime() - requested < TimeUnit.SECONDS.toNanos(30)) return;
+
+        OutputBuffer payload = new OutputBuffer();
+
+        payload.writeLong(current().size());
+        pending = channel;
+        requested = System.nanoTime();
+        channel.writeAndFlush(new HubPacket(Opcodes.Hub.NAMES, payload));
+    }
+
+    /**
+     * @param channel The registered hub link.
+     * @param payload Ordered page, already detached from Netty's buffer.
+     */
+
+    public static void receive(Channel channel, InputBuffer payload) {
+        worker.execute(() -> {
+            // Ignore unsolicited pages and replies from a replaced connection.
+            if (pending != channel) return;
+
+            pending = null;
+            try {
+                long last = payload.readLong();
+                NameLog log = current();
+
+                while (payload.size() > 0) log.accept(payload.readString());
+
+                // Ask for another page only after verifying this one.
+                if (log.size() < last) request(channel);
+            } catch (RuntimeException invalid) {
+                Log.warning("Rejected an invalid name log page from the hub.");
+            }
+        });
+    }
+
+    /**
+     * @return The local log, including the hub's own in single-process mode.
+     */
+
+    public static synchronized NameLog current() {
+        Directory local = AccountController.directory();
+
+        // Single-process mode sees every committed change immediately.
+        if (local != null) return local.getLog();
+
+        // Offline logins keep using the last verified index.
+        if (replica != null) return replica;
+
+        String pin = Environment.getString("NAMES_HUB_KEY", "");
+        String snapshot = Environment.getString("NAMES_SNAPSHOT", "");
+        // Unlisted private servers can check initial device certificates locally.
+        Path path = PlayerKeys.valid(pin) ? Path.of(Environment.getString("NAMES_INDEX", "names.mv")) : null;
+        NameLog opened = new NameLog(pin, Directory.admins(), path);
+
+        try {
+            // The optional checkpoint must be signed by the pinned hub.
+            if (opened.size() == 0 && !snapshot.isEmpty()) opened.restore(Files.readAllLines(Path.of(snapshot)));
+        } catch (IOException | RuntimeException exception) {
+            opened.close();
+            throw new IllegalStateException("Invalid name snapshot.", exception);
+        }
+
+        replica = opened;
+        return replica;
+    }
+}

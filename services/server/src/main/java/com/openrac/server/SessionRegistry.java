@@ -1,5 +1,8 @@
 package com.openrac.server;
 
+import com.openrac.hub.accounts.identity.Profile;
+import com.openrac.identity.Login;
+
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -18,6 +21,31 @@ public class SessionRegistry {
 
     public static void add(Session session) {
         sessions.put(session.getId(), session);
+    }
+
+    /**
+     * @param session Incoming authenticated connection.
+     * @param profile Last verified public revision.
+     * @param proof Verified proof including the replacement decision.
+     * @return Whether the player can play on this device.
+     */
+
+    public static synchronized boolean claim(Session session, Profile profile, Login.Proof proof) {
+        // Concurrent logins must agree which connection owns the key.
+        if (!session.getPlayerKey().isEmpty() || !session.getChannel().isActive()) return false;
+
+        for (Session other : sessions.values()) {
+            // Unrelated players can keep their current sessions.
+            if (!profile.root().equals(other.getPlayerKey())) continue;
+
+            // The new device must explicitly authorize a takeover.
+            if (!proof.replace()) return false;
+
+            other.close();
+        }
+
+        session.identify(profile.display(), profile.root(), proof.install(), profile.id());
+        return true;
     }
 
     /**
