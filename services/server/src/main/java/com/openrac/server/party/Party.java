@@ -257,7 +257,20 @@ public class Party {
             for (Session member : members) if (member.getId() == id && member != host && !member.isAway()) return member;
         }
 
-        return null;
+        // Games that can host again get the member in the lowest slot.
+        if (!Constants.electsHost(family)) return null;
+
+        Session next = null;
+
+        for (Session member : members) {
+            // The host, dropped, declining or joining members cannot host.
+            if (member == host || member.isAway() || declined.contains(member.getId()) || joining.contains(member)) continue;
+
+            // Every game picks the same one: the lowest slot.
+            if (next == null || slots.getOrDefault(member, Constants.MAX_SLOTS) < slots.getOrDefault(next, Constants.MAX_SLOTS)) next = member;
+        }
+
+        return next;
     }
 
     /**

@@ -10,14 +10,16 @@ import com.openrac.server.Session;
 import com.openrac.server.net.Connection;
 import com.openrac.server.net.packets.model.IncomingPacket;
 import com.openrac.server.party.PartyController;
+import com.openrac.utils.Clock;
+import com.openrac.utils.logger.Log;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
 /**
- * Runs a party request: create, join, find, list, advert, kick, host handover, resume, leave and
- * the host's match state.
+ * Runs a party request: create, join, find, list, advert, kick, host handover, resume, leave, the
+ * host's match state and a client's map load.
  */
 
 public class IncomingPartyPacket extends IncomingPacket {
@@ -50,6 +52,7 @@ public class IncomingPartyPacket extends IncomingPacket {
             case RESUME -> handleResume(connection, payload);
             case LEAVE -> handleLeave(connection);
             case STATE -> handleState(connection, payload);
+            case LOADING -> handleLoading(connection, payload);
 
             // The rest are notices only the server sends.
             case null, default -> connection.reject("sent an invalid party opcode");
@@ -203,6 +206,21 @@ public class IncomingPartyPacket extends IncomingPacket {
         }
 
         PartyController.state(connection.getSession(), state, (flags & NetworkConstants.STATE_ADMITS_JOINS) != 0);
+    }
+
+    /**
+     * Lets a client be silent while it loads a map, within the server's limit. Zero ends it.
+     * @param connection The connection that sent the request.
+     * @param payload The rest of the request.
+     */
+
+    private void handleLoading(Connection connection, InputBuffer payload) {
+        Session session = connection.getSession();
+        int seconds = Math.min(payload.readUnsignedShort(), Constants.LOAD_IDLE_SECONDS);
+
+        session.setLoadingUntil(seconds == 0 ? 0 : Clock.now() + seconds * 1000L);
+
+        Log.info("Session " + session.getId() + " (" + session.getName() + ") is " + (seconds == 0 ? "done loading." : "loading for up to " + seconds + " s."));
     }
 
     /**

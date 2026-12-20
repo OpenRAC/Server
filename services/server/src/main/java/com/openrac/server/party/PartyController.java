@@ -340,11 +340,8 @@ public class PartyController {
         party.remove(session);
         session.setParty(null);
 
-        // The party goes on with the next host, if there is one.
-        if (party.isHost(session)) {
-            takeOver(party);
-            return true;
-        }
+        // The party goes on under the next host, or has ended.
+        if (party.isHost(session) && !takeOver(party)) return true;
 
         party.broadcast(new PartyPacket(Opcodes.Party.LEFT, session.getId()));
         sendSlots(party);
@@ -525,6 +522,9 @@ public class PartyController {
             if (party.isWaiting() && now - party.getHost().getAwayAt() >= Constants.HOST_GRACE_SECONDS * 1000L) takeOver(party);
 
             for (Session member : party.getMembers()) {
+                // A client loading a map said it would be silent this long.
+                if (member.isLoading(now)) continue;
+
                 // Only resuming clients keep talking while they stand still.
                 if (member.resumes() && !member.isAway() && now - member.getHeardAt() >= Constants.PARTY_IDLE_SECONDS * 1000L) {
                     Log.info(describe(member) + " went quiet.");

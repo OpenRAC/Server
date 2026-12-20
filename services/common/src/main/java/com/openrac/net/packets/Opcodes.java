@@ -29,7 +29,8 @@ public final class Opcodes {
         KICKED, // Server tells a member the host removed it.
         ADVERT, // Host sets the opaque bytes party lists show with its party.
         SLOTS, // Server tells slot readers each member's stable slot.
-        STATE; // Host says whether its match is staging or started.
+        STATE, // Host says whether its match is staging or started.
+        LOADING; // Client says it may be silent a while, loading a map.
 
         /**
          * Resolves a party opcode from its byte.

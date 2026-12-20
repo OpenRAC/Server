@@ -8,7 +8,9 @@ import com.openrac.system.Environment;
 import com.openrac.utils.Utils;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Limits and defaults this server decides on its own. Most come from the environment
@@ -107,6 +109,7 @@ public class Constants {
     public static final int PARTY_IDLE_SECONDS = Environment.getInt("PARTY_IDLE_SECONDS", 5);
     public static final int KEEP_ALIVE_IDLE_SECONDS = Environment.getInt("KEEP_ALIVE_IDLE_SECONDS", 30); // Covers a map load.
     public static final int HOST_GRACE_SECONDS = Environment.getInt("HOST_GRACE_SECONDS", 15); // Then the next host takes over.
+    public static final int LOAD_IDLE_SECONDS = Environment.getInt("LOAD_IDLE_SECONDS", 120); // The longest silence LOADING asks for.
 
     // HELLO's relay protocol below this is told to update.
     public static final int MIN_CLIENT_PROTOCOL = Environment.getInt("MIN_CLIENT_PROTOCOL", 0);
@@ -134,6 +137,9 @@ public class Constants {
     private static final String DEFAULT_FAMILY_SIZES = "rac3-60-1:8,rac3-pal-1:8,rac3-ntsc-1:8"; // Up Your Arsenal shows 8.
 
     private static final Map<String, Integer> familyPartySizes = parseSizes(Environment.getString("FAMILY_PARTY_SIZES", DEFAULT_FAMILY_SIZES));
+
+    // Families whose games can carry on under a host the server picks.
+    private static final Set<String> electingFamilies = parseList(Environment.getString("HOST_ELECTION_FAMILIES", "rac3-60-1,rac3-pal-1,rac3-ntsc-1"));
 
     /**
      * Reads the region code from REGION. REGION_NAME, from before codes, stands in for one release
@@ -173,6 +179,23 @@ public class Constants {
     }
 
     /**
+     * Reads a comma separated list.
+     * @param text The setting.
+     * @return Its entries, trimmed, without empty ones.
+     */
+
+    private static Set<String> parseList(String text) {
+        Set<String> entries = new HashSet<>();
+
+        for (String entry : text.split(",")) {
+            // A trailing comma leaves an empty entry.
+            if (!entry.isBlank()) entries.add(entry.strip());
+        }
+
+        return entries;
+    }
+
+    /**
      * @return REGION_NAME as an older .env sets it, empty when unset.
      */
 
@@ -195,5 +218,14 @@ public class Constants {
 
     public static int getPartySize(String family) {
         return familyPartySizes.getOrDefault(family, MAX_PARTY_SIZE);
+    }
+
+    /**
+     * @param family A game family.
+     * @return Whether the server picks a new host when a party of that family loses its own.
+     */
+
+    public static boolean electsHost(String family) {
+        return electingFamilies.contains(family);
     }
 }

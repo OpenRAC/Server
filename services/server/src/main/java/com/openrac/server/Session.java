@@ -64,6 +64,7 @@ public class Session {
     private volatile int width; // The widest room its game shows, 0 for unsaid.
 
     private volatile int players = 1; // Game slots its console fills, as its last party request said.
+    private volatile long loadingUntil; // Clock.now() until which silence is a map load, not a drop.
 
     private final RelayStats stats = new RelayStats();
     private volatile Outbox outbox; // Replaced with the channel.
@@ -193,6 +194,15 @@ public class Session {
 
     public Channel getChannel() {
         return channel;
+    }
+
+    /**
+     * @param now The time, as Clock.now().
+     * @return Whether the client said it is loading and may be silent until later.
+     */
+
+    public boolean isLoading(long now) {
+        return now < loadingUntil;
     }
 
     /**
@@ -409,6 +419,14 @@ public class Session {
 
     public void setPlayers(int players) {
         this.players = players;
+    }
+
+    /**
+     * @param until Clock.now() until which silence is a map load, 0 for none.
+     */
+
+    public void setLoadingUntil(long until) {
+        this.loadingUntil = until;
     }
 
     /**

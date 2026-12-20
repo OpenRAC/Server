@@ -12,6 +12,7 @@ import com.openrac.net.packets.MatchState;
 import com.openrac.net.packets.Opcodes;
 import com.openrac.net.packets.Packets;
 import com.openrac.net.packets.model.InputBuffer;
+import com.openrac.net.packets.model.OutgoingPacket;
 import com.openrac.net.packets.out.HelloPacket;
 import com.openrac.net.packets.out.PartyPacket;
 import com.openrac.net.packets.out.RelayPacket;
@@ -24,8 +25,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Runs Up Your Arsenal's rooms on the real pipeline: how a newcomer is let in, a running match,
- * game slots, and which builds may play together.
+ * Runs Up Your Arsenal's rooms on the real pipeline: who hosts when the host goes, how a newcomer
+ * is let in, a running match, game slots, and which builds may play together.
  */
 
 public class MatchFlowTests {
@@ -162,6 +163,20 @@ public class MatchFlowTests {
     }
 
     /**
+     * Builds a LOADING.
+     * @param seconds The silence it asks for.
+     * @return The request.
+     */
+
+    private static OutgoingPacket loading(int seconds) {
+        PartyPacket packet = new PartyPacket(Opcodes.Party.LOADING);
+
+        packet.writeShort((short) seconds);
+
+        return packet;
+    }
+
+    /**
      * Reads an error and the detail after it.
      * @param client The client refused.
      * @param reason The reason expected.
@@ -184,6 +199,7 @@ public class MatchFlowTests {
         @DisplayName("The new opcodes keep their numbers")
         public void testOrdinals() {
             Assertions.assertEquals(15, Opcodes.Party.STATE.ordinal());
+            Assertions.assertEquals(16, Opcodes.Party.LOADING.ordinal());
             Assertions.assertEquals(1, MatchState.STARTED.ordinal());
             Assertions.assertEquals(2, DiscRegion.NTSC_U.ordinal());
         }
@@ -398,6 +414,118 @@ public class MatchFlowTests {
             member.join(host.create(), 2);
             host.receiveParty(Opcodes.Party.JOINED);
             host.assertSilent();
+        }
+    }
+
+    @Nested
+    @DisplayName("Host Tests")
+    class HostTests {
+
+        /**
+         * Builds a party of three in the game's family, its queues empty.
+         * @return The host, then the members in slot order.
+         */
+
+        private Client[] trio() {
+            Client host = connect("Ratchet");
+            String code = create(host);
+            Client first = connect("Clank");
+            Client second = connect("Qwark");
+
+            join(first, code);
+            readJoined(host);
+            join(second, code);
+            readJoined(host);
+            readJoined(first);
+
+            return new Client[] {host, first, second};
+        }
+
+        /**
+         * Reads who hosts now.
+         * @param client A member.
+         * @param id The new host expected.
+         */
+
+        private void assertHost(Client client, int id) {
+            Assertions.assertEquals(id, client.receiveParty(Opcodes.Party.HOST_CHANGED).readInt());
+        }
+
+        @Test
+        @DisplayName("A host that leaves naming nobody is followed by the lowest slot, then the others hear it left")
+        public void testLeave() {
+            Client[] party = trio();
+
+            party[0].send(new PartyPacket(Opcodes.Party.LEAVE));
+
+            for (Client member : List.of(party[1], party[2])) {
+                assertHost(member, party[1].id);
+                Assertions.assertEquals(party[0].id, member.receiveParty(Opcodes.Party.LEFT).readInt());
+                member.receiveParty(Opcodes.Party.SLOTS);
+            }
+
+            // The party goes on, and its new host has the say.
+            party[1].send(state(MatchState.STARTED, 0));
+            party[1].assertSilent();
+        }
+
+        @Test
+        @DisplayName("A host that names its successors is followed by its first choice")
+        public void testSuccessors() {
+            Client[] party = trio();
+            PartyPacket successors = new PartyPacket(Opcodes.Party.HOST_CHANGED);
+
+            successors.writeUnsignedByte(0);
+            successors.writeUnsignedByte(1);
+            successors.writeInt(party[2].id);
+            party[0].send(successors);
+            party[0].channel.close();
+
+            assertHost(party[1], party[2].id);
+            assertHost(party[2], party[2].id);
+        }
+
+        @Test
+        @DisplayName("A keep-alive host gone quiet is replaced, not the party ended")
+        public void testQuietHost() {
+            Client[] party = trio();
+
+            // The members are loading, so only the host is silent too long.
+            party[1].send(loading(90));
+            party[2].send(loading(90));
+            PartyController.sweep(Clock.now() + Constants.KEEP_ALIVE_IDLE_SECONDS * 1000L + 1000L);
+
+            Assertions.assertFalse(party[0].channel.isActive());
+
+            for (Client member : List.of(party[1], party[2])) {
+                assertHost(member, party[1].id);
+                Assertions.assertEquals(party[0].id, member.receiveParty(Opcodes.Party.LEFT).readInt());
+                member.receiveParty(Opcodes.Party.SLOTS);
+                member.assertSilent();
+            }
+        }
+
+        @Test
+        @DisplayName("A member loading a map stays past the idle limit, until its load runs out")
+        public void testLoading() {
+            Client[] party = trio();
+            long now = Clock.now();
+
+            party[1].send(loading(60));
+            party[0].send(new com.openrac.net.packets.out.TimePacket(0L));
+            party[2].send(new com.openrac.net.packets.out.TimePacket(0L));
+            party[0].receive(Packets.TIME);
+            party[2].receive(Packets.TIME);
+
+            // Inside its load the loader stays, however long it is silent.
+            PartyController.sweep(now + Constants.KEEP_ALIVE_IDLE_SECONDS * 1000L - 1000L);
+            Assertions.assertTrue(party[1].channel.isActive());
+
+            PartyController.sweep(now + 45_000L);
+            Assertions.assertTrue(party[1].channel.isActive());
+
+            PartyController.sweep(now + 61_000L + Constants.KEEP_ALIVE_IDLE_SECONDS * 1000L);
+            Assertions.assertFalse(party[1].channel.isActive());
         }
     }
 }
