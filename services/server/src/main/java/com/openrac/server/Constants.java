@@ -3,6 +3,7 @@ package com.openrac.server;
 import com.openrac.net.NetworkConstants;
 import com.openrac.net.packets.Regions;
 import com.openrac.server.hub.Mode;
+import com.openrac.server.relay.RelayAuthority;
 import com.openrac.system.Environment;
 import com.openrac.utils.Utils;
 
@@ -61,12 +62,35 @@ public class Constants {
     public static final int PARTY_PER_SECOND = Environment.getInt("PARTY_PER_SECOND", 1);
     public static final int DATA_BURST = Environment.getInt("DATA_BURST", 120); // 30 Hz state updates plus events.
     public static final int DATA_PER_SECOND = Environment.getInt("DATA_PER_SECOND", 60);
-    public static final int RELAY_BURST = Environment.getInt("RELAY_BURST", 240); // Every frame to each member, plus events.
-    public static final int RELAY_PER_SECOND = Environment.getInt("RELAY_PER_SECOND", 120);
+    public static final int RELAY_BURST = Environment.getInt("RELAY_BURST", 600); // Movement a newer frame replaces.
+    public static final int RELAY_PER_SECOND = Environment.getInt("RELAY_PER_SECOND", 300);
     public static final int TIME_BURST = Environment.getInt("TIME_BURST", 5);
     public static final int TIME_PER_SECOND = Environment.getInt("TIME_PER_SECOND", 2);
     public static final int UI_BURST = Environment.getInt("UI_BURST", 5);
     public static final int UI_PER_SECOND = Environment.getInt("UI_PER_SECOND", 1);
+
+    /* Every relayed frame, events included, draws from these. Play sends a few dozen frames a
+       second, so only a client gone wrong reaches them. */
+    public static final int RELAY_FLOOD_BURST = Environment.getInt("RELAY_FLOOD_BURST", 4000);
+    public static final int RELAY_FLOOD_PER_SECOND = Environment.getInt("RELAY_FLOOD_PER_SECOND", 2000);
+    public static final int RELAY_BYTES_BURST = Environment.getInt("RELAY_BYTES_BURST", 1_048_576);
+    public static final int RELAY_BYTES_PER_SECOND = Environment.getInt("RELAY_BYTES_PER_SECOND", 524_288);
+
+    // Payload bytes of a relayed frame that is not a room packet.
+    public static final int MAX_RELAY_LENGTH = Environment.getInt("MAX_RELAY_LENGTH", 2048);
+
+    /* Kinds only a party's host sends: log, enforce (drop from others) or off. Logging first shows
+       whether any client sends them legitimately. */
+    public static final RelayAuthority RELAY_AUTHORITY = RelayAuthority.get(Environment.getString("RELAY_AUTHORITY", "log"));
+
+    // A receiver's outbound buffer: past high it stops taking replaceable state.
+    public static final int WRITE_LOW_WATER = Environment.getInt("WRITE_LOW_WATER", 65_536);
+    public static final int WRITE_HIGH_WATER = Environment.getInt("WRITE_HIGH_WATER", 262_144);
+    public static final int RELAY_BACKLOG_BYTES = Environment.getInt("RELAY_BACKLOG_BYTES", 8_388_608); // Then it is closed.
+
+    // Seconds between relay drop lines per session, and party statistics lines.
+    public static final int DROP_LOG_SECONDS = Environment.getInt("DROP_LOG_SECONDS", 5);
+    public static final int STATS_LOG_SECONDS = Environment.getInt("STATS_LOG_SECONDS", 10);
 
     // Dropped packets a connection may run up before it is closed.
     public static final int STRIKE_BURST = Environment.getInt("STRIKE_BURST", 20);

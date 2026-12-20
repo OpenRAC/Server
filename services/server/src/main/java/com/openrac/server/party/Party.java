@@ -5,6 +5,7 @@ import com.openrac.net.packets.model.OutgoingPacket;
 import com.openrac.net.packets.model.OutputBuffer;
 import com.openrac.server.Constants;
 import com.openrac.server.Session;
+import com.openrac.server.relay.RelayFrame;
 
 import java.util.HashSet;
 import java.util.List;
@@ -106,19 +107,16 @@ public class Party {
      * Relays game data between members, any of whom may send to any other.
      * @param sender The member that sent the data.
      * @param target A member's session id, or the broadcast target for every other member.
-     * @param packet The relay packet to deliver.
+     * @param frame The relayed frame to deliver.
      */
 
-    public void relay(Session sender, int target, OutgoingPacket packet) {
+    public void relay(Session sender, int target, RelayFrame frame) {
         for (Session member : members) {
             // The sender already has its own data.
             if (member == sender) continue;
 
-            // Nothing reaches a member whose connection dropped.
-            if (member.isAway()) continue;
-
             // Broadcast reaches everyone, otherwise only the named member.
-            if (target == NetworkConstants.BROADCAST || member.getId() == target) member.send(packet);
+            if (target == NetworkConstants.BROADCAST || member.getId() == target) member.relay(frame);
         }
     }
 

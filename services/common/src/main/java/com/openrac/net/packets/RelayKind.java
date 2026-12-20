@@ -1,0 +1,33 @@
+package com.openrac.net.packets;
+
+/**
+ * The first byte of a RELAY payload from Up Your Arsenal's port, the one game that relays. The
+ * server reads it to tell game state a newer frame replaces from events that must all arrive, and
+ * to know which kinds only a host sends. The ordinal is the byte, so values are only appended.
+ */
+
+public enum RelayKind {
+    NONE, // Not a kind: byte 0 is never sent.
+    ROOM_PACKET, // A room message: class byte, channel byte, then the message.
+    OBJECT, // A net object created or changed.
+    OBJECT_RELEASE, // A net object destroyed.
+    OBJECT_WIDE, // The settings object's slots past 8, ahead of the object.
+    MATCH_END_WIDE, // The end message's slots past 8, ahead of the message.
+    ROOM_STATE, // The host's room: members, teams and readiness.
+    ROOM_REQUEST; // A member asks the host's room for a change.
+
+    /**
+     * Resolves a relay kind from its byte.
+     * @param id The kind byte read from a relay payload.
+     * @return The matching kind, or null for NONE or a byte out of range.
+     */
+
+    public static RelayKind get(int id) {
+        RelayKind[] all = values();
+
+        // Zero and bytes past the last kind name no kind.
+        if (id <= 0 || id >= all.length) return null;
+
+        return all[id];
+    }
+}

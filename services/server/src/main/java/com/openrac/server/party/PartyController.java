@@ -10,6 +10,7 @@ import com.openrac.net.packets.out.UdpPacket;
 import com.openrac.server.Constants;
 import com.openrac.server.Session;
 import com.openrac.server.SessionRegistry;
+import com.openrac.server.relay.RelayStats;
 import com.openrac.utils.logger.Log;
 
 import io.netty.channel.Channel;
@@ -34,6 +35,8 @@ public class PartyController {
 
     // The join code is all that keeps strangers out.
     private static final SecureRandom random = new SecureRandom();
+
+    private static long statsAt; // Clock.now() of the last statistics lines, under the lock.
 
     /**
      * Creates a party hosted by the session and sends it the party's details.
@@ -430,6 +433,13 @@ public class PartyController {
      */
 
     public static synchronized void sweep(long now) {
+        // Statistics go out every few seconds, not every sweep.
+        if (now - statsAt >= Constants.STATS_LOG_SECONDS * 1000L) {
+            statsAt = now;
+
+            for (Party party : parties.values()) logStats(party);
+        }
+
         for (Party party : new ArrayList<>(parties.values())) {
             // A host that stays gone keeps its slot, like any member.
             if (party.isWaiting() && now - party.getHost().getAwayAt() >= Constants.HOST_GRACE_SECONDS * 1000L) takeOver(party);
@@ -452,6 +462,32 @@ public class PartyController {
             }
 
         }
+    }
+
+    /**
+     * Logs what a party relayed since its last line, then each member that lost frames.
+     * @param party The party.
+     */
+
+    private static void logStats(Party party) {
+        RelayStats.Counts total = null;
+        List<String> lossy = new ArrayList<>();
+
+        for (Session member : party.getMembers()) {
+            RelayStats.Counts counts = member.getStats().take();
+
+            total = total == null ? counts : total.plus(counts);
+
+            // Members that lost nothing need no line of their own.
+            if (counts.getDropped() > 0) lossy.add(describe(member) + " in party " + party.getCode() + ": " + counts.describe() + ".");
+        }
+
+        // A quiet party has nothing to report.
+        if (total == null || total.isEmpty()) return;
+
+        Log.info("Party " + party.getCode() + " (" + party.getFamily() + ", " + party.getMembers().size() + " members): " + total.describe() + ".");
+
+        for (String line : lossy) Log.info(line);
     }
 
     /**

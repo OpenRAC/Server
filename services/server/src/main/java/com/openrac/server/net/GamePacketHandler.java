@@ -1,6 +1,7 @@
 package com.openrac.server.net;
 
 import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.WriteBufferWaterMark;
 
 import com.openrac.net.limits.ConnectionLimit;
 import com.openrac.net.limits.RateLimit;
@@ -27,16 +28,33 @@ import java.util.concurrent.TimeUnit;
 
 public class GamePacketHandler extends PacketHandler {
     private Connection connection;
-    private boolean warned; // Whether this connection's first dropped packet was logged.
 
     /**
-     * Wraps the connection as soon as the handler joins its pipeline, which can be after it is active.
+     * Wraps the connection as soon as the handler joins its pipeline, which can be after it is
+     * active, and sets where its outbound buffer stops taking replaceable state.
      * @param ctx The channel handler context.
      */
 
     @Override
     public void handlerAdded(ChannelHandlerContext ctx) {
         connection = new Connection(ctx);
+
+        ctx.channel().config().setWriteBufferWaterMark(new WriteBufferWaterMark(Constants.WRITE_LOW_WATER, Constants.WRITE_HIGH_WATER));
+    }
+
+    /**
+     * Sends the relayed state held for a receiver once it reads again.
+     * @param ctx The channel handler context.
+     */
+
+    @Override
+    public void channelWritabilityChanged(ChannelHandlerContext ctx) {
+        Session session = connection.getSession();
+
+        // Only a session still on this connection has state held for it.
+        if (session != null && session.isOn(ctx.channel()) && ctx.channel().isWritable()) session.getOutbox().drain();
+
+        ctx.fireChannelWritabilityChanged();
     }
 
     /**
@@ -123,30 +141,10 @@ public class GamePacketHandler extends PacketHandler {
 
         // Over its rate, a packet is dropped and counts as a strike.
         if (limit != null && !limit.take()) {
-            strike(ctx, packet);
+            connection.strike(packet.name());
             return;
         }
 
         incoming.handle(connection, payload);
-    }
-
-    /**
-     * Counts a dropped packet, closing a connection that keeps flooding.
-     * @param ctx The channel handler context.
-     * @param packet The packet that was over its rate.
-     */
-
-    private void strike(ChannelHandlerContext ctx, Packets packet) {
-        // Strikes are forgiven over time, so only a sustained flood is closed.
-        if (!connection.getStrikeLimit().take()) {
-            reject(ctx, "kept flooding " + packet + " packets");
-            return;
-        }
-
-        // One line per connection, not one per dropped packet.
-        if (warned) return;
-
-        warned = true;
-        Log.warning("Session " + connection.getSession().getId() + " (" + connection.getSession().getName() + ") is over its " + packet + " rate; dropping packets.");
     }
 }

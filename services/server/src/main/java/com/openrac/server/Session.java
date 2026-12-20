@@ -9,6 +9,10 @@ import com.openrac.net.packets.model.OutgoingPacket;
 import com.openrac.net.packets.model.OutputBuffer;
 import com.openrac.net.packets.out.DataPacket;
 import com.openrac.server.party.Party;
+import com.openrac.server.relay.DropReason;
+import com.openrac.server.relay.Outbox;
+import com.openrac.server.relay.RelayFrame;
+import com.openrac.server.relay.RelayStats;
 import com.openrac.utils.Clock;
 
 import java.net.InetSocketAddress;
@@ -52,6 +56,9 @@ public class Session {
 
     private volatile String uiFamily; // The family whose screens it last asked for.
 
+    private final RelayStats stats = new RelayStats();
+    private volatile Outbox outbox; // Replaced with the channel.
+
     /**
      * Creates a session with the next free id.
      * @param channel The connection's channel.
@@ -68,6 +75,7 @@ public class Session {
         this.resumes = resumes;
         this.readsSlots = readsSlots;
         this.keepsAlive = keepsAlive;
+        this.outbox = new Outbox(channel, this);
     }
 
     /**
@@ -80,6 +88,22 @@ public class Session {
         if (away) return;
 
         channel.writeAndFlush(packet);
+    }
+
+    /**
+     * Relays a member's frame to this session, holding stale movement while its connection does
+     * not read.
+     * @param frame The frame.
+     */
+
+    public void relay(RelayFrame frame) {
+        // Nothing reaches a connection that has gone.
+        if (away) {
+            stats.drop(DropReason.AWAY, frame, this);
+            return;
+        }
+
+        outbox.submit(frame);
     }
 
     /**
@@ -121,6 +145,7 @@ public class Session {
         Channel old = this.channel;
 
         this.channel = channel;
+        outbox = new Outbox(channel, this);
         udpAddress = null;
         away = false;
         heardAt = Clock.now();
@@ -271,6 +296,22 @@ public class Session {
 
     public InetSocketAddress getUdpAddress() {
         return udpAddress;
+    }
+
+    /**
+     * @return This session's relay counters.
+     */
+
+    public RelayStats getStats() {
+        return stats;
+    }
+
+    /**
+     * @return The relay queue of the connection this session is on.
+     */
+
+    public Outbox getOutbox() {
+        return outbox;
     }
 
     /**
