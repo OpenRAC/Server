@@ -1,7 +1,8 @@
 # The hub and the game server in one image: built with the JDK, run on the JRE alone.
 #   docker build -t openrac-server .
-#   docker run --rm -p 7770:7770/tcp -p 7770:7770/udp -p 7771:7771/tcp openrac-server          # a game server
-#   docker run --rm -p 7177:7177/tcp openrac-server hub.jar                                     # the hub
+# Keep each service's data volume for its TLS and signing keys.
+#   docker run --rm -v openrac-modsets:/app/data -p 7770:7770/tcp -p 7770:7770/udp -p 7771:7771/tcp openrac-server
+#   docker run --rm -v openrac-hub:/app/data -p 7177:7177/tcp openrac-server hub.jar
 # Settings: .env.defaults is built in; mount a .env at /app/.env, pass -e KEY=value or --key value.
 
 FROM eclipse-temurin:25-jdk AS build

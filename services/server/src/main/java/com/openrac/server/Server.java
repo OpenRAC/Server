@@ -193,7 +193,7 @@ public class Server {
 
         saver.scheduleWithFixedDelay(this::saveModSets, Constants.MODSET_SAVE_MINUTES, Constants.MODSET_SAVE_MINUTES, TimeUnit.MINUTES);
 
-        Log.notice("Mod sets are on " + host + ":" + port + " (HTTP), " + modSets.getSize() + " stored.");
+        Log.notice("Mod sets are on " + host + ":" + port + " (HTTPS), " + modSets.getSize() + " stored.");
     }
 
     /**

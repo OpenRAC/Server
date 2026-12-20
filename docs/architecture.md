@@ -22,9 +22,9 @@ flowchart LR
         C2[Game]
     end
 
-    H[Hub<br/>TCP 7177]
+    H[Hub<br/>TLS 7177]
     DB[(PostgreSQL<br/>optional)]
-    S1[Game server<br/>TCP and UDP 7770<br/>HTTP 7771]
+    S1[Game server<br/>TLS and UDP 7770<br/>HTTPS 7771]
     S2[Game server<br/>region B]
 
     C1 -- "HELLO, ACCOUNT LOGIN,<br/>REGIONS or SERVERS WATCH, STATS" --> H
@@ -37,7 +37,10 @@ flowchart LR
 
 ## Connection flow
 
-1. **A game server registers.** It connects to `HUB_ADDRESS` and sends `REGISTER`. The hub answers
+Each TCP link starts with [TLS 1.3](protocol.md#transport). Only legacy clients can opt out
+when the listener allows clear text. UDP is unchanged.
+
+1. **A game server registers.** It authenticates `HUB_ADDRESS` and sends `REGISTER`. The hub answers
    `HUB REGISTERED` with the server's id, or an `ERROR` and closes.
 2. **It keeps in step.** It sends `HUB STATUS` every `REGION_REPORT_SECONDS` with its player and
    party counts, and `HUB CLOSING` when it shuts down.
