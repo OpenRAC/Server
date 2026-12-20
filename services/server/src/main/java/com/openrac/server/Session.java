@@ -34,6 +34,7 @@ public class Session {
 
     private final int id;
     private volatile String name;
+    private boolean checksData;
     private volatile String playerKey = "";
     private volatile String installId = "";
     private volatile Channel channel; // Replaced when the player resumes.
@@ -88,6 +89,22 @@ public class Session {
         this.readsSlots = readsSlots;
         this.keepsAlive = keepsAlive;
         this.outbox = new Outbox(channel, this);
+    }
+
+    /**
+     * Enables integrity challenges when the client advertised them during HELLO.
+     */
+
+    public void enableDataChecks() {
+        checksData = true;
+    }
+
+    /**
+     * @return Whether the client understands the integrity exchange.
+     */
+
+    public boolean checksData() {
+        return checksData;
     }
 
     /**

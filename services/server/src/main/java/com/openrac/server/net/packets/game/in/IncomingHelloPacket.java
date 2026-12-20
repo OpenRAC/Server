@@ -86,6 +86,7 @@ public class IncomingHelloPacket extends IncomingPacket {
                 (features & NetworkConstants.CLIENT_SLOTS) != 0, (features & NetworkConstants.CLIENT_KEEPS_ALIVE) != 0);
 
         session.setClient(protocol, build, region, width);
+        if ((features & NetworkConstants.CLIENT_INTEGRITY) != 0) session.enableDataChecks();
         connection.setSession(session);
 
         Log.info("Session " + session.getId() + " (" + name + ", version " + version + ", protocol " + protocol + ", " + region + ", width " + width

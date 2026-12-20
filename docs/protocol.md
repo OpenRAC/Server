@@ -66,6 +66,7 @@ messages 1 to 256.
 | 12 | `SERVERS` | both | opcode byte, then as [below](#servers-opcodes): the live game server list |
 | 13 | `ACCOUNT` | both | opcode byte, then as [below](#account-opcodes): logins at the hub, and proving them to a game server |
 | 14 | `STATS` | both | opcode byte, then as [below](#stats-opcodes): totals and the game's own ladders, at the hub |
+| 15 | `INTEGRITY` | game client and server | opcode byte and [game data check](#game-data-check) |
 
 `DATA`, `RELAY`, `TIME` and `CHAT` routing is in [game-server.md](game-server.md#routing).
 
@@ -137,7 +138,7 @@ Between a client and the hub. Behaviour: [hub.md](hub.md#the-server-list).
 ## ACCOUNT opcodes
 
 See [player keys](player-keys.md) for the exact signed strings and [accounts](accounts.md) for legacy tokens.
-A game sends HELLO flags 14 (slots, keep-alive and keys), then the relay protocol, build, disc
+A game sends HELLO flags 30 (slots, keep-alive, keys and game data checks), then the relay protocol, build, disc
 and width on both links. The launcher can send just flag 8. Older clients can omit the flags
 and trailer. After the offer, each authenticated service runs its own BEGIN and CHALLENGE.
 Both PROOF and GUEST receive LOGGED_IN with an empty token and created byte 0. The game waits
@@ -206,6 +207,7 @@ closes the connection.
 | 15 | `INCOMPATIBLE` | the client cannot play in that party; a string follows: `protocol N` (the party plays relay protocol N), `width N` (the room has N slots, more than the client's game shows), or, answering `HELLO`, `update N` (the server takes relay protocol N or later; the connection closes) |
 | 16 | `ALREADY_PLAYING` | another game on this server needs consent to close. Retry with a fresh challenge and signed replacement consent |
 | 17 | `MODS` | Turn off mods to play online. The message string follows, then the connection closes |
+| 18 | `GAME_DATA` | Data mismatch or timeout, followed by a message string |
 
 ## Feature bits
 
@@ -239,6 +241,7 @@ The optional byte after the name in `HELLO`. What each promise changes is in
 | 1 | 2 | `CLIENT_SLOTS` | reads `SLOTS` |
 | 2 | 4 | `CLIENT_KEEPS_ALIVE` | sends `TIME` every few seconds |
 | 3 | 8 | `CLIENT_KEYS` | understands signed challenge and guest logins |
+| 4 | 16 | `CLIENT_INTEGRITY` | accepts game data challenges |
 
 ## HELLO client details
 
@@ -259,6 +262,48 @@ field fails before login on both links. A missing field is logged and accepted b
 default (`ALLOW_MISSING_MOD_STATE=true`). Old readers stop before the suffix.
 The game checks its loaded modules and mounts before connecting, so a modded
 launch shows their names locally and sends no HELLO.
+
+### Game data check
+
+Only members advertising client bit 4 (16) in family `rac3-60-1` receive packet 15.
+The server starts a match generation on the transition to STARTED, clears it on
+STAGING and sends an initial challenge while the map loads. The game replies on
+the game link when the map and heroes are ready. The first check holds the map
+release. Subsequent checks run every 30 seconds without pausing play.
+
+| Opcode | Direction | Payload after opcode (big endian) |
+|---|---|---|
+| 0 initial, 1 periodic | server to game | manifest u8 (1), sample u8 (0 through 4), match u32, round u32, random nonce (32 bytes) |
+| 2 answer | game to server | match u32, round u32, shared digest (16 bytes), disc digest (16 bytes) |
+| 3 release | server to game | match u32, round u32, after successful initial comparison |
+
+Each digest uses keyed BLAKE2b with output size 16, keyed with the nonce.
+The first ten challenge bytes after the opcode prefix both messages, then
+the loaded map byte. Game fields retain their little-endian representation.
+
+* Shared digest appends the fix byte (bit 0 enables simulation fixes, bit 1
+  enables the input delay fix), settings bytes 17C..17D, 180..19D and 19F
+  (hex), then fields 04..08, 0B, 1E..1F, 21, 24..2B and 30..37 of each
+  of 25 gadget and weapon records in order. Finish with class IDs (four
+  bytes each) starting at the sample index and stepping by five entries.
+* Disc digest appends the region byte (1 PAL, 2 NTSC-U) and the corresponding
+  four-byte weapon damage constant for that sample. A random starting sample
+  rotates through all five groups. Each round has a new nonce.
+
+One vote per participating session, regardless of controllers. Count the first
+complete reply for the pending match and round. A late join triggers a fresh
+initial check after the current vote. Departures discard that member's vote.
+Allow the configured load window plus 10 seconds initially, shortened to 10
+seconds when all participants have answered or finished loading. Periodic
+checks allow 10 seconds. Missing peers are removed. A missing host ends the
+match. Require strictly more than half the replies to agree, first across
+discs, then within each surviving disc group. A singleton has no comparison.
+A tie or plurality without a majority ends the match. An outlying host ends
+it without succession and logs a flag with its player key. Other outliers
+are removed. Affected participants receive error 18 before END or KICKED.
+Legacy members receive only the existing party packets and have no vote.
+The checks compare client reports. They cannot establish that a client ran
+unmodified code.
 
 ## Relay payloads
 

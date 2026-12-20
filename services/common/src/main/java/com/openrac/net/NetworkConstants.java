@@ -32,6 +32,7 @@ public class NetworkConstants {
     public static final int CLIENT_SLOTS = 2; // HELLO's client bit: this client reads SLOTS.
     public static final int CLIENT_KEEPS_ALIVE = 4; // HELLO's client bit: this client sends TIME every few seconds.
 
+    public static final int CLIENT_INTEGRITY = 16; // Understands map data challenges.
     public static final int CLIENT_KEYS = 8; // HELLO requests player keys.
 
     public static final int STATE_ADMITS_JOINS = 1; // STATE's flag bit: a started match still takes newcomers.

@@ -86,7 +86,8 @@ public final class Opcodes {
         MATCH_STARTED, // The party's match is running and takes nobody new.
         INCOMPATIBLE, // The client cannot play with that party; what differs follows.
         ALREADY_PLAYING, // Another session needs signed consent to close.
-        MODS; // Turn off mods before logging in.
+        MODS, // Turn off mods before logging in.
+        GAME_DATA; // Match data differs or the check timed out.
 
         /**
          * Resolves an error reason from its byte.

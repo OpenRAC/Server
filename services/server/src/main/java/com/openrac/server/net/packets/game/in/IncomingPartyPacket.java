@@ -218,6 +218,7 @@ public class IncomingPartyPacket extends IncomingPacket {
         Session session = connection.getSession();
         int seconds = Math.min(payload.readUnsignedShort(), Constants.LOAD_IDLE_SECONDS);
 
+        if (seconds == 0) PartyController.ready(session, Clock.now());
         session.setLoadingUntil(seconds == 0 ? 0 : Clock.now() + seconds * 1000L);
 
         Log.info("Session " + session.getId() + " (" + session.getName() + ") is " + (seconds == 0 ? "done loading." : "loading for up to " + seconds + " s."));

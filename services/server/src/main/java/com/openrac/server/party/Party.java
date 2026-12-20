@@ -30,6 +30,7 @@ public class Party {
     private volatile Session host; // Read from other members' threads, written under the party lock.
     private final String description;
     private final String family; // The host's game family: only its own family sees or joins it.
+    IntegrityRound integrity; // Under the controller lock for one started match.
     private int epoch; // One more at each change of host.
     private volatile byte[] advert = new byte[0]; // Opaque to the server, set by the host.
     private final int size; // Game slots it holds: what its host asked for, within its family's.
@@ -176,6 +177,7 @@ public class Party {
 
     void admit(Session session) {
         joining.remove(session);
+        if (integrity != null && session.checksData()) integrity.joined();
     }
 
     /**
@@ -184,12 +186,13 @@ public class Party {
      */
 
     void remove(Session session) {
+        if (integrity != null) integrity.left(session);
         members.remove(session);
         joining.remove(session);
 
         Integer slot = slots.remove(session);
 
-        // In a running match a slot is a player, kept until it ends.
+        // A running match reserves departed player slots.
         if (slot != null && state == MatchState.STARTED) retired.add(slot);
     }
 
@@ -460,7 +463,7 @@ public class Party {
             buffer.writeUnsignedByte(slots.getOrDefault(member, 0));
         }
 
-        // Readers that stop at the slots ignore it; newer ports learn the capacity from it.
+        // Newer readers learn the capacity here.
         buffer.writeUnsignedByte(getSize());
 
         return buffer;

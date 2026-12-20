@@ -9,6 +9,7 @@ import com.openrac.server.net.packets.game.in.IncomingDataPacket;
 import com.openrac.server.net.packets.game.in.IncomingHelloPacket;
 import com.openrac.server.net.packets.game.in.IncomingPartyPacket;
 import com.openrac.server.net.packets.game.in.IncomingRelayPacket;
+import com.openrac.server.net.packets.game.in.IncomingIntegrityPacket;
 import com.openrac.server.net.packets.game.in.IncomingTimePacket;
 import com.openrac.server.net.packets.game.in.IncomingUiPacket;
 import com.openrac.server.net.packets.hub.in.IncomingErrorPacket;
@@ -34,6 +35,7 @@ public class PacketRouter {
         game.put(Packets.DATA, new IncomingDataPacket());
         game.put(Packets.RELAY, new IncomingRelayPacket());
         game.put(Packets.ACCOUNT, new IncomingAccountPacket());
+        game.put(Packets.INTEGRITY, new IncomingIntegrityPacket());
         game.put(Packets.TIME, new IncomingTimePacket());
         game.put(Packets.UI, new IncomingUiPacket());
 
