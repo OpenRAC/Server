@@ -17,6 +17,7 @@ import com.openrac.hub.net.HubChannelInitializer;
 import com.openrac.hub.servers.ServerController;
 import com.openrac.hub.stats.PostgresStatsStore;
 import com.openrac.hub.stats.StatsController;
+import com.openrac.net.tls.ServerTls;
 import com.openrac.system.Environment;
 import com.openrac.utils.Clock;
 import com.openrac.utils.logger.Log;
@@ -35,6 +36,7 @@ public class Hub {
     private final EventLoopGroup bossGroup = new MultiThreadIoEventLoopGroup(1, NioIoHandler.newFactory());
     private final EventLoopGroup workerGroup = new MultiThreadIoEventLoopGroup(NioIoHandler.newFactory());
 
+    private final ServerTls tls;
     private Channel channel;
     private Database database; // Null while accounts live in memory.
 
@@ -46,6 +48,14 @@ public class Hub {
 
         return thread;
     });
+
+    /**
+     * @param tls The hub's TLS and signing keys.
+     */
+
+    public Hub(ServerTls tls) {
+        this.tls = tls;
+    }
 
     /**
      * Loads the environment, then starts the hub on its host and port.
@@ -60,7 +70,7 @@ public class Hub {
         Log.setLevel(Log.toLevel(Environment.getString("DEBUG_LEVEL", "all")));
         Log.setDebugging(Environment.getBoolean("DEBUGGING", false));
 
-        Hub hub = new Hub();
+        Hub hub = new Hub(ServerTls.load("hub"));
 
         hub.start(Constants.HOST, Constants.PORT);
 
@@ -92,7 +102,7 @@ public class Hub {
                 .group(bossGroup, workerGroup)
                 .channel(NioServerSocketChannel.class)
                 .childOption(ChannelOption.TCP_NODELAY, true)
-                .childHandler(new HubChannelInitializer())
+                .childHandler(tls.secure(new HubChannelInitializer(), false))
                 .bind(host, port)
                 .sync()
                 .channel();
@@ -126,5 +136,13 @@ public class Hub {
         if (database != null) database.close();
 
         Log.notice(Constants.NAME + " stopped.");
+    }
+
+    /**
+     * @return The credentials for an in-process region's registration link.
+     */
+
+    public ServerTls getTls() {
+        return tls;
     }
 }

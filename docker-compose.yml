@@ -32,6 +32,13 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    volumes:
+      - hub-data:/app/data
+      - hub-public:/app/data/tls/hub/public
+    healthcheck:
+      test: ["CMD-SHELL", "test -s \"$${TLS_CERT:-/app/data/tls/hub/public/cert.pem}\""]
+      interval: 5s
+      retries: 12
     ports:
       - "7177:7177/tcp"
 
@@ -45,16 +52,22 @@ services:
     environment:
       MODE: region
       HUB_ADDRESS: hub:7177
+      HUB_TLS_CERT: ${TLS_CERT:-/app/hub-public/cert.pem}
     depends_on:
-      - hub
+      hub:
+        condition: service_healthy
     ports:
       - "7770:7770/tcp"
       - "7770:7770/udp"
       - "7771:7771/tcp"
     volumes:
       - modsets:/app/data
+      - hub-public:/app/hub-public:ro
 
 volumes:
+  # Only the certificate crosses from the hub to the game server.
+  hub-data:
+  hub-public:
   # The accounts, kept across rebuilds.
   postgres:
   # The launcher's mod sets, kept across rebuilds.

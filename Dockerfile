@@ -23,7 +23,7 @@ FROM eclipse-temurin:25-jre
 WORKDIR /app
 
 # Neither needs privileges: they listen on their ports and write only the data folder.
-RUN useradd --system --no-create-home openrac && mkdir data && chown openrac data
+RUN useradd --system --no-create-home openrac && mkdir -p data/tls/hub/public && chown -R openrac data
 
 COPY --from=build /src/services/hub/build/libs/openrac-hub-1.0.0.jar hub.jar
 COPY --from=build /src/services/server/build/libs/openrac-server-1.0.0.jar server.jar

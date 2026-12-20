@@ -13,6 +13,23 @@ clients keep working. Both ends close the connection on a packet or opcode they 
 server announces the requests it takes with [feature bits](#feature-bits), and a client announces
 what it reads with [client bits](#hello-client-bits).
 
+## Transport
+
+Start TLS 1.3 on the existing hub, game and mod-set TCP ports. A listener peeks at the first two
+bytes (`16 03` in hex), including across separate reads. The full ClientHello goes to Netty's
+`SslHandler`. Failure closes the link. A different prefix reaches the legacy decoder only with
+`ALLOW_PLAIN=true`. Otherwise the listener sends an unframed ASCII refusal beginning
+`TLS 1.3 required` (HTTP 426 on the mod-set port) and closes.
+
+Packet framing, HTTP requests and UDP datagrams are unchanged. The game queues frames by tick
+and sends them together with Nagle disabled. A large tick can span multiple TLS records. The
+current list carries no transport flags. Clients default to TLS and never retry a failed TLS
+connection in clear text. The game server authenticates the hub before sending `REGISTER`.
+
+The certificate pin is SHA-256 of the DER leaf. Each service also has a separate Ed25519 key
+for future challenges and server lists. Its fingerprint is SHA-256 of the DER SubjectPublicKeyInfo
+in `identity.pub`. Both fingerprints use lower-case hex. The current login has no challenge field.
+
 ## Framing
 
 Every packet is a frame: a 4-byte big-endian length, then the packet id byte, then an opcode byte

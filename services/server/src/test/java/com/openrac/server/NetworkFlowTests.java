@@ -12,6 +12,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import com.openrac.hub.Hub;
 import com.openrac.hub.accounts.AccountController;
@@ -21,12 +22,14 @@ import com.openrac.net.packets.model.InputBuffer;
 import com.openrac.net.packets.out.AccountPacket;
 import com.openrac.net.packets.out.RegionsPacket;
 import com.openrac.net.packets.out.ServersPacket;
+import com.openrac.net.tls.ServerTls;
 import com.openrac.server.hub.HubController;
 import com.openrac.server.net.ServerChannelInitializer;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.ServerSocket;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -43,7 +46,7 @@ public class NetworkFlowTests {
 
     private final List<SocketClient> clients = new ArrayList<>();
     private final EventLoopGroup group = new MultiThreadIoEventLoopGroup(2, NioIoHandler.newFactory());
-    private final Hub hub = new Hub();
+    private Hub hub;
 
     private int hubPort;
     private int gamePort;
@@ -51,11 +54,13 @@ public class NetworkFlowTests {
 
     /**
      * Starts the hub, then the game server and its link to the hub.
+     * @param data Temporary keys for this test.
      * @throws InterruptedException If binding a port is interrupted.
      */
 
     @BeforeEach
-    public void start() throws InterruptedException {
+    public void start(@TempDir Path data) throws InterruptedException {
+        hub = new Hub(ServerTls.load(data.resolve("hub")));
         hubPort = findFreePort();
         gamePort = findFreePort();
 
@@ -64,12 +69,12 @@ public class NetworkFlowTests {
         gameChannel = new ServerBootstrap()
                 .group(group)
                 .channel(NioServerSocketChannel.class)
-                .childHandler(new ServerChannelInitializer())
+                .childHandler(ServerTls.load(data.resolve("server")).secure(new ServerChannelInitializer(), false))
                 .bind("127.0.0.1", gamePort)
                 .sync()
                 .channel();
 
-        HubController.start(group, "127.0.0.1:" + hubPort);
+        HubController.start(group, "127.0.0.1:" + hubPort, ServerTls.hubClient(hub.getTls()));
     }
 
     /**
