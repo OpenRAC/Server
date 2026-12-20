@@ -117,6 +117,23 @@ public final class NameLog implements AutoCloseable {
     }
 
     /**
+     * @param requested Guest name from the disc.
+     * @param install Scoped public identifier.
+     * @return A label with a guest mark, outside the claimable namespace.
+     */
+
+    public synchronized String guest(String requested, String install) {
+        String label = Names.guest(requested);
+        long now = java.time.Instant.now().getEpochSecond();
+
+        // Check the original spelling and the shorter displayed form.
+        if (!"free".equals(check(requested, "", now)) || !"free".equals(check(label.substring(6), "", now)))
+            return "Guest #" + install.substring(0, 4).toUpperCase(java.util.Locale.ROOT);
+
+        return label;
+    }
+
+    /**
      * @param name Proposed spelling.
      * @param root Claimant, empty for an old client.
      * @param now Ordering time in seconds.

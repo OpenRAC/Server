@@ -107,7 +107,12 @@ public final class Directory {
         String value = parts[1];
 
         return switch (parts[0]) {
-            case "check" -> check(new String(HexFormat.of().parseHex(value), StandardCharsets.US_ASCII), "", now);
+            case "check" -> {
+                String[] fields = value.split(":", -1);
+
+                Change.require(fields.length == 1 || fields.length == 2 && PlayerKeys.valid(fields[1]), "invalid");
+                yield check(new String(HexFormat.of().parseHex(fields[0]), StandardCharsets.US_ASCII), fields.length == 2 ? fields[1] : "", now);
+            }
             case "status" -> status(log.profile(value));
             case "apply" -> status(apply(Change.read(value), password, now));
             case "pair" -> invite(value, now);

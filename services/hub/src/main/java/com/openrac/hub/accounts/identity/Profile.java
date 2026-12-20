@@ -11,7 +11,7 @@ import java.util.Set;
  * The public account state after replaying its signed changes.
  */
 
-public record Profile(String root, long version, long id, Set<String> devices, String name, String claim,
+public record Profile(String root, long version, long id, Set<String> devices, String name, String claim, String previous,
                       long renamed, long recovered, boolean deleted, RecoveryWait waitState) {
     /**
      * @param change First device certificate.
@@ -22,7 +22,7 @@ public record Profile(String root, long version, long id, Set<String> devices, S
         Change.require(change.action().equals("start") && change.version() == 1 && change.root().equals(change.author()), "owner");
         Change.require(PlayerKeys.valid(change.value()) && !change.root().equals(change.value()), "invalid");
 
-        return new Profile(change.root(), 1, 0, Set.of(change.value()), "", "", 0, 0, false, RecoveryWait.empty);
+        return new Profile(change.root(), 1, 0, Set.of(change.value()), "", "", "", 0, 0, false, RecoveryWait.empty);
     }
 
     /**
@@ -40,6 +40,7 @@ public record Profile(String root, long version, long id, Set<String> devices, S
         Set<String> keys = new LinkedHashSet<>(devices);
         String display = name;
         String latest = claim;
+        String undo = previous;
         long lastRename = renamed;
         long lastRecovery = recovered;
         RecoveryWait pending = waitState;
@@ -57,6 +58,7 @@ public record Profile(String root, long version, long id, Set<String> devices, S
             Change.require(admins.contains(change.author()) && !name.isEmpty() && change.text().matches("[ -~]{1,128}") && !change.text().isBlank(), "owner");
             display = "";
             latest = "";
+            undo = "";
             lastRename = 0;
         } else {
             // The paper key also works as an emergency veto.
@@ -65,11 +67,14 @@ public record Profile(String root, long version, long id, Set<String> devices, S
                 case "claim", "migrate" -> {
                     String next = change.text();
 
-                    // Initial claims leave the first rename available.
-                    Change.require(!next.equals(name) && (renamed == 0 || now >= renamed + NameLog.HOLD), "cooldown");
+                    boolean returning = renamed > 0 && now < renamed + NameLog.HOLD && next.equals(previous);
+
+                    // Allow one undo without reopening the ordinary rename window.
+                    Change.require(!next.equals(name) && (returning || renamed == 0 || now >= renamed + NameLog.HOLD), "cooldown");
                     Change.require(!change.action().equals("migrate") || id == 0, "linked");
-                    // A forced rename resets the ordinary change limit.
-                    if (!name.isEmpty()) lastRename = now;
+                    undo = returning ? "" : name;
+                    // Initial claims leave the first rename available.
+                    if (!name.isEmpty() && !returning) lastRename = now;
 
                     display = next;
                     latest = change.signed();
@@ -81,13 +86,14 @@ public record Profile(String root, long version, long id, Set<String> devices, S
                     removed = true;
                     display = "";
                     latest = "";
+                    undo = "";
                     keys.clear();
                 }
                 default -> throw new IllegalArgumentException("invalid");
             }
         }
 
-        return new Profile(root, change.version(), account, Set.copyOf(keys), display, latest, lastRename, lastRecovery, removed, pending);
+        return new Profile(root, change.version(), account, Set.copyOf(keys), display, latest, undo, lastRename, lastRecovery, removed, pending);
     }
 
     /**

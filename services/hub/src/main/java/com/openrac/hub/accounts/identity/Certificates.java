@@ -98,7 +98,7 @@ final class Certificates {
             device = grant.value();
         }
 
-        return new Profile(start.root(), version, 0, Set.of(device), "", "", 0, 0, false, RecoveryWait.empty);
+        return new Profile(start.root(), version, 0, Set.of(device), "", "", "", 0, 0, false, RecoveryWait.empty);
     }
 
     /**

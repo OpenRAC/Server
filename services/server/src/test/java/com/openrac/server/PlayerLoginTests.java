@@ -165,7 +165,7 @@ class PlayerLoginTests {
 
                 Assertions.assertEquals(Opcodes.Account.LOGGED_IN, Opcodes.Account.get(reply.readUnsignedByte()));
                 Assertions.assertEquals(0, reply.readLong());
-                Assertions.assertEquals("Guest Nick", reply.readString());
+                Assertions.assertEquals("Guest #EEEE", reply.readString());
             }
 
             Assertions.assertEquals("e".repeat(64), SessionRegistry.get(game.id).getInstallId());

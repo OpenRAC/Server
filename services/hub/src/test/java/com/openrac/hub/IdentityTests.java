@@ -81,11 +81,41 @@ class IdentityTests {
             Assertions.assertEquals("close", directory.check("N1ck", "", 4));
             Assertions.assertThrows(IllegalArgumentException.class, () -> submit(6, 4));
             submit(3, 5);
-            Assertions.assertThrows(IllegalArgumentException.class, () -> submit(4, 6));
+            Assertions.assertEquals("free", directory.check("Nick", root, 6));
             Assertions.assertEquals("taken", directory.check("Nick", "", 6));
             Assertions.assertEquals("free", directory.check("Nick", "", 2592005));
             submit(4, 2592005);
             Assertions.assertEquals("Nick", log.profile(root).name());
+        }
+
+        @Test
+        @DisplayName("The previous owner may undo a rename during the hold")
+        void testUndo() {
+            submit(0, 1);
+            submit(1, 2);
+            submit(3, 3);
+            Assertions.assertEquals("free", directory.request("check:4e69636b:" + root, "", 4));
+            submit(4, 4);
+            Assertions.assertEquals("Nick", log.profile(root).name());
+            Assertions.assertEquals("", log.profile(root).previous());
+            Assertions.assertEquals(3, log.profile(root).renamed());
+            Assertions.assertEquals("taken", directory.check("Newnick", "", 5));
+            Assertions.assertEquals("Guest #ABCD", log.guest("N1ck", "abcd".repeat(16)));
+            Assertions.assertEquals("Guest Ratchet", log.guest("Ratchet", "abcd".repeat(16)));
+        }
+
+        @Test
+        @DisplayName("A signed deletion retains the name for thirty days")
+        void testDeletion() {
+            submit(0, 1);
+            submit(1, 2);
+            String deletion = "openrac-id-v1:" + root + ":3:delete:" + device.publicKey() + "::0";
+
+            Assertions.assertEquals("deleted", directory.request("apply:" + TestKeys.sign(deletion, device), "", 3));
+            Assertions.assertEquals("taken", directory.check("Nick", "", 2592002));
+            Assertions.assertEquals("free", directory.check("Nick", "", 2592003));
+            Assertions.assertNull(store.find("Nick"));
+            Assertions.assertThrows(IllegalArgumentException.class, () -> submit(0, 2592004));
         }
 
         @Test

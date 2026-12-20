@@ -1,6 +1,5 @@
 package com.openrac.server;
 
-import com.openrac.hub.accounts.identity.Names;
 import com.openrac.hub.accounts.identity.Profile;
 import com.openrac.identity.Login;
 import com.openrac.identity.PlayerKeys;
@@ -66,7 +65,7 @@ public final class PlayerLogin {
             return;
         }
 
-        session.identify(Names.guest(name), "", install, 0);
+        session.identify(NameReplica.current().guest(name, install), "", install, 0);
         session.send(new AccountPacket(0, session.getName(), "", false));
     }
 

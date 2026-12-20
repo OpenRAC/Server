@@ -7,7 +7,6 @@ import io.netty.util.AttributeKey;
 import com.openrac.hub.Background;
 import com.openrac.hub.Constants;
 import com.openrac.hub.accounts.identity.Directory;
-import com.openrac.hub.accounts.identity.Names;
 import com.openrac.hub.accounts.identity.Profile;
 import com.openrac.identity.Login;
 import com.openrac.identity.PlayerKeys;
@@ -164,12 +163,12 @@ public class AccountController {
     public static void guest(Channel channel, String name, String install) {
         // A guest cannot retain a previous account's stats rights.
         channel.attr(accountKey).set(null);
-        if (!Login.guest(channel) || !PlayerKeys.valid(install)) {
+        if (!Login.guest(channel) || directory == null || !PlayerKeys.valid(install)) {
             Login.refuse(channel);
             return;
         }
 
-        channel.writeAndFlush(new AccountPacket(0, Names.guest(name), "", false));
+        channel.writeAndFlush(new AccountPacket(0, directory.getLog().guest(name, install), "", false));
     }
 
     /**
