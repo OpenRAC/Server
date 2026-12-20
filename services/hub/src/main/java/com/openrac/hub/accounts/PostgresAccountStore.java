@@ -1,5 +1,6 @@
 package com.openrac.hub.accounts;
 
+import com.openrac.hub.accounts.identity.NameLog;
 import com.openrac.hub.accounts.identity.Profile;
 import com.openrac.hub.database.Sql;
 
@@ -17,6 +18,33 @@ public class PostgresAccountStore implements AccountStore {
     private static final String ACCOUNT_COLUMNS = "a.id, a.name, a.password_hash";
 
     private final Sql sql;
+
+    /**
+     * @param verified Fully replayed public log for an empty account store.
+     */
+
+    @Override
+    public void restore(NameLog verified) {
+        sql.transaction(tx -> {
+            tx.update("LOCK TABLE accounts, identity_log IN ACCESS EXCLUSIVE MODE");
+
+            // Never merge a public archive into an existing database.
+            if (tx.queryOne("SELECT EXISTS (SELECT FROM accounts) OR EXISTS (SELECT FROM identity_log)", row -> row.getBoolean(1)))
+                throw new IllegalStateException("Occupied account store.");
+
+            long largest = verified.rebuild(profile -> {
+                // Deleted and unnamed accounts retain only their public history.
+                if (!profile.deleted() && profile.id() > 0)
+                    tx.update("INSERT INTO accounts (id, name, player_key) OVERRIDING SYSTEM VALUE VALUES (?, ?, ?)",
+                            profile.id(), profile.display(), profile.root());
+            });
+
+            for (long index = 1; index <= verified.size(); index++)
+                tx.update("INSERT INTO identity_log (sequence_number, entry) VALUES (?, ?)", index, verified.entry(index));
+
+            tx.queryOne("SELECT setval(pg_get_serial_sequence('accounts', 'id'), ?, false)", row -> row.getLong(1), largest + 1);
+        });
+    }
 
     /**
      * @return A fresh account id for the first name claim.

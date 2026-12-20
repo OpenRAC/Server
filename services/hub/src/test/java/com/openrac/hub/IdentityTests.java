@@ -112,13 +112,26 @@ class IdentityTests {
         void testArchive(@TempDir Path folder) throws IOException {
             submit(0, 1);
             NameArchive.write(log, hub, folder, Instant.ofEpochSecond(2));
-            submit(1, 3000000);
+            submit(1, 3);
+            submit(3, 3000000);
             NameArchive.write(log, hub, folder, Instant.ofEpochSecond(3000001));
             String[] args = {folder.toString(), hub.publicKey()};
 
             NameArchive.main(args);
+            MemoryAccountStore empty = new MemoryAccountStore();
+            Directory replacement = new Directory(empty, hub);
+
+            replacement.restore(folder);
+            Assertions.assertEquals(log.hash(), replacement.getLog().hash());
+            Assertions.assertEquals(log.profile(root), new Directory(empty, hub).getLog().profile(root));
+            Assertions.assertEquals(log.profile(root).id() + 1, empty.allocate());
+            Assertions.assertThrows(IllegalArgumentException.class, () -> replacement.restore(folder));
             java.nio.file.Files.writeString(folder.resolve("1970-01.log"), log.entry(2));
             Assertions.assertThrows(IllegalArgumentException.class, () -> NameArchive.main(args));
+            MemoryAccountStore untouched = new MemoryAccountStore();
+
+            Assertions.assertThrows(IllegalArgumentException.class, () -> new Directory(untouched, hub).restore(folder));
+            Assertions.assertTrue(untouched.history().isEmpty());
         }
 
         @Test

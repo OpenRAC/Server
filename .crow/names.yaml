@@ -9,6 +9,8 @@ steps:
     environment:
       NAMES_GIT_TARGET:
         from_secret: names_git_target
+      NAMES_ARCHIVE_TARGET:
+        from_secret: names_archive_target
       NAMES_HUB_KEY:
         from_secret: names_hub_key
       NAMES_ADMINS:

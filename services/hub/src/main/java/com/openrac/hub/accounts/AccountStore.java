@@ -1,5 +1,6 @@
 package com.openrac.hub.accounts;
 
+import com.openrac.hub.accounts.identity.NameLog;
 import com.openrac.hub.accounts.identity.Profile;
 
 import java.time.Instant;
@@ -11,6 +12,12 @@ import java.util.List;
  */
 
 public interface AccountStore {
+    /**
+     * @param verified Fully replayed public log for an empty account store.
+     */
+
+    void restore(NameLog verified);
+
     /**
      * @return A fresh account id for the first name claim.
      */

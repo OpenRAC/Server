@@ -10,7 +10,9 @@ import com.openrac.identity.PlayerKeys;
 import com.openrac.identity.ServerKey;
 import com.openrac.system.Environment;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.Map;
@@ -40,6 +42,23 @@ public final class Directory {
 
         for (String entry : store.history()) log.accept(entry);
         for (String name : store.legacyNames()) reserve(name);
+    }
+
+    /**
+     * @param folder Complete public archive including older months.
+     * @throws IOException If the public archive cannot be read.
+     */
+
+    public synchronized void restore(Path folder) throws IOException {
+        Change.require(log.size() == 0 && legacy.isEmpty(), "occupied");
+
+        // Finish checking every record before touching the hub's database.
+        try (NameLog verified = new NameLog(key.publicKey(), admins(), null)) {
+            NameArchive.replay(verified, folder, key.publicKey());
+            Change.require(verified.size() > 0, "empty");
+            store.restore(verified);
+            for (long index = 1; index <= verified.size(); index++) log.accept(verified.entry(index));
+        }
     }
 
     /**

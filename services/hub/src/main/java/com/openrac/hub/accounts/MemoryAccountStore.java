@@ -1,5 +1,6 @@
 package com.openrac.hub.accounts;
 
+import com.openrac.hub.accounts.identity.NameLog;
 import com.openrac.hub.accounts.identity.Profile;
 
 import java.time.Instant;
@@ -21,6 +22,27 @@ public class MemoryAccountStore implements AccountStore {
 
     private final List<String> log = new ArrayList<>();
     private long nextId = 1;
+
+    /**
+     * @param verified Fully replayed public log for an empty account store.
+     */
+
+    @Override
+    public synchronized void restore(NameLog verified) {
+        // Never merge a public archive into a password database.
+        if (!log.isEmpty() || !byId.isEmpty()) throw new IllegalStateException("Occupied account store.");
+
+        nextId = 1 + verified.rebuild(profile -> {
+            // Only named accounts received numeric ids.
+            if (profile.id() == 0 || profile.deleted()) return;
+
+            Account account = new Account(profile.id(), profile.display(), null);
+
+            byName.put(fold(account.name()), account);
+            byId.put(account.id(), account);
+        });
+        for (long index = 1; index <= verified.size(); index++) log.add(verified.entry(index));
+    }
 
     /**
      * @return A fresh account id for the first name claim.

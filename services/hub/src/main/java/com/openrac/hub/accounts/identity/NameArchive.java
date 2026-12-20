@@ -1,6 +1,7 @@
 package com.openrac.hub.accounts.identity;
 
 import com.openrac.hub.accounts.AccountController;
+import com.openrac.identity.PlayerKeys;
 import com.openrac.identity.ServerKey;
 import com.openrac.identity.ServerKeys;
 import com.openrac.system.Environment;
@@ -69,11 +70,11 @@ public final class NameArchive {
             String entry = log.entry(index);
             String next = month(Instant.ofEpochSecond(Long.parseLong(entry.split(":", 5)[3])));
 
-            // Closed months never need another rewrite.
+            // Include entries between the final hourly run and midnight.
             if (!part.equals(next)) {
                 Path previous = folder.resolve(part + ".log");
 
-                if (!lines.isEmpty() && !Files.exists(previous)) publish(previous, lines);
+                if (!lines.isEmpty() && (!Files.exists(previous) || !Files.readAllLines(previous).equals(lines))) publish(previous, lines);
                 lines.clear();
                 part = next;
             }
@@ -120,9 +121,21 @@ public final class NameArchive {
 
     public static void main(String[] args) throws IOException {
         Environment.load(new String[] {"--names-admins", args.length > 2 ? args[2] : ""});
-        Path folder = Path.of(args[0]);
+        try (NameLog verified = new NameLog(args[1], Directory.admins(), null)) {
+            replay(verified, Path.of(args[0]), args[1]);
+        }
+    }
 
-        try (NameLog verified = new NameLog(args[1], Directory.admins(), null); Stream<Path> files = Files.list(folder)) {
+    /**
+     * @param verified Empty index receiving the entire archive in order.
+     * @param folder Restored public monthly files.
+     * @param pin Expected hub public key.
+     * @throws IOException If any file is unreadable.
+     */
+
+    static void replay(NameLog verified, Path folder, String pin) throws IOException {
+        Change.require(PlayerKeys.valid(pin), "hub");
+        try (Stream<Path> files = Files.list(folder)) {
             List<Path> parts = files.sorted().toList();
 
             for (Path part : parts) {
@@ -132,7 +145,12 @@ public final class NameArchive {
                 try (BufferedReader reader = Files.newBufferedReader(part)) {
                     String line;
 
-                    while ((line = reader.readLine()) != null) verified.accept(line);
+                    while ((line = reader.readLine()) != null) {
+                        verified.accept(line);
+                        String expected = month(Instant.ofEpochSecond(Long.parseLong(line.split(":", 5)[3]))) + ".log";
+
+                        Change.require(expected.equals(part.getFileName().toString()), "month");
+                    }
                 }
             }
 
@@ -140,10 +158,10 @@ public final class NameArchive {
                 // A signed checkpoint must also match the replayed prefix.
                 if (!part.getFileName().toString().endsWith(".snapshot")) continue;
 
-                try (NameLog checkpoint = new NameLog(args[1], Directory.admins(), null)) {
+                try (NameLog checkpoint = new NameLog(pin, Directory.admins(), null)) {
                     checkpoint.restore(Files.readAllLines(part));
                     if (checkpoint.size() > 0) Change.require(checkpoint.size() <= verified.size()
-                            && com.openrac.identity.PlayerKeys.hash(verified.entry(checkpoint.size())).equals(checkpoint.hash()), "checkpoint");
+                            && PlayerKeys.hash(verified.entry(checkpoint.size())).equals(checkpoint.hash()), "checkpoint");
                 }
             }
         }

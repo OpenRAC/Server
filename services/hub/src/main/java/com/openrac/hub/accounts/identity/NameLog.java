@@ -14,6 +14,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Set;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 
 /**
  * The same state machine checks local instructions, replicas and the public archive.
@@ -255,6 +256,16 @@ public final class NameLog implements AutoCloseable {
         head.put("hash", digest);
         head.put("time", Long.toString(time));
         storage.commit();
+    }
+
+    /**
+     * @param save Receives each final profile when rebuilding an empty database.
+     * @return Highest allocated stats id, including deleted accounts.
+     */
+
+    public synchronized long rebuild(Consumer<Profile> save) {
+        for (String root : profiles.keySet()) save.accept(profile(root));
+        return accounts.isEmpty() ? 0 : accounts.lastKey();
     }
 
     /**

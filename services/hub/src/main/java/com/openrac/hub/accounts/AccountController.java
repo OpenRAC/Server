@@ -18,10 +18,13 @@ import com.openrac.net.packets.model.OutputBuffer;
 import com.openrac.net.packets.out.AccountPacket;
 import com.openrac.net.packets.out.ErrorPacket;
 import com.openrac.net.packets.out.HubPacket;
+import com.openrac.system.Environment;
 import com.openrac.utils.logger.Log;
 
+import java.io.IOException;
 import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
@@ -60,7 +63,21 @@ public class AccountController {
         ServerKey key = ServerKeys.current();
 
         // An old hub remains usable during the transport rollout.
-        if (key != null) directory = new Directory(store, key);
+        if (key == null) return;
+
+        Directory loaded = new Directory(store, key);
+        String archive = Environment.getString("NAMES_IMPORT", "");
+
+        // Only an explicitly configured empty hub imports public records.
+        if (loaded.getLog().size() == 0 && !archive.isBlank()) {
+            try {
+                loaded.restore(Path.of(archive));
+            } catch (IOException exception) {
+                throw new IllegalStateException("Cannot import the name archive.", exception);
+            }
+        }
+
+        directory = loaded;
     }
 
     /**
