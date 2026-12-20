@@ -82,7 +82,9 @@ Each service keeps its network code in the same shape (see [protocol.md](protoco
 | Mode | Runs |
 | --- | --- |
 | `region` (default) | lobbies and game rooms, registered with the hub at `HUB_ADDRESS` (`hub.openrac.dev:7177`) |
-| `all` | the same, plus a hub on `HUB_PORT` (7177) in the same process, which the server registers with over loopback: one box for a LAN party or a group of friends |
+| `standalone` | game only, no hub registration or heartbeat |
+| `private` | standalone, hidden from automatic discovery, still reachable by typed address |
+| `all` | the same as region, plus a hub on `HUB_PORT` (7177) in the same process, which the server registers with over loopback: one box for a LAN party or a group of friends |
 
 The hub alone runs from its own jar (`./scripts/run_hub.sh`, or `hub.jar` in the image). Ctrl+C
 (or SIGTERM) closes the ports and shuts the event loops down. A game server tells its hub it is

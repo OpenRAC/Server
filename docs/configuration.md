@@ -35,7 +35,11 @@ The hub and game server each log their certificate and Ed25519 public key finger
 
 | Setting | Default | Read by | Meaning |
 |---|---|---|---|
-| `MODE` | `region` | game server | `region`: register with the hub at `HUB_ADDRESS`. `all`: also run that hub in the same process. See [architecture.md](architecture.md#modes) |
+| `MODE` | `region` | game server | `region`: register with the hub at `HUB_ADDRESS`. `all`: also run that hub in the same process. Use `standalone` to run without a hub or `private` to also hide from automatic lists. See [architecture.md](architecture.md#modes) |
+| `SERVER_RULES` | as in .env.defaults | game server | short rules shown before joining, 1 to 1024 printable UTF-8 bytes |
+| `SERVER_PRIVACY` | as in .env.defaults | game server | privacy and retention notice under the same limit |
+| `SERVER_RECOMMENDS` | empty | game server | up to eight comma-separated host:port or [IPv6]:port recommendations. Private servers return none |
+| `SERVER_LOCKED` | false | game server | answer discovery but refuse all new logins |
 | `HUB_ADDRESS` | `hub.openrac.dev:7177` | game server | The hub to register with |
 | `REGION` | `LOCAL` | game server | The region's code, from the [list below](#region-codes). An unknown code stops the server with an error. Clients turn it into a name ("United States") |
 | `SERVER_NAME` | empty | game server | The name clients show with the region, such as `Thyrannosis USA`: up to 32 printable ASCII characters (spaces allowed). Empty: clients show the region alone. Anything else stops the server with an error |
@@ -152,3 +156,18 @@ What these limits do is in [limits.md](limits.md).
 | `LOAD_IDLE_SECONDS` | `120` | game server | The longest silence a `LOADING` may ask for |
 | `MIN_CLIENT_PROTOCOL` | `0` | game server | The oldest relay protocol a `HELLO` may name; older ones are told `INCOMPATIBLE` `update N` |
 | `ALLOW_MISSING_MOD_STATE` | `true` | both | Admit and log legacy clients that omit the mod state, including older launcher connections |
+
+### Independent game servers
+
+Set `MODE=standalone` or `MODE=private` before starting the game service. Neither starts a
+hub, reads a registration pin, registers, sends heartbeats or subscribes to a hub directory.
+Existing local identity records, key logins and guests still work. Publish the **TLS public key
+SHA-256** printed at startup with the endpoint. The certificate and login key have different
+fingerprints. Back up the server keys before moving the service.
+
+For DNS, publish an SRV record such as `_openrac._tcp.example.org. 300 IN SRV 0 0 7770
+game.example.org.` or `_openrac.example.org. 300 IN TXT "openrac=game.example.org:7770"`.
+On a LAN, advertise the service with a DNS-SD responder, for example
+`dns-sd -R "My game" _openrac._tcp local 7770` on the game host. These records are hints.
+The launcher verifies the actual peer over TLS. A private server should share its address
+directly. Hiding it from discovery provides no access control.

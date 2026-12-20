@@ -37,7 +37,8 @@ Every packet is a frame: a 4-byte big-endian length, then the packet id byte, th
 for packets that have one, then the payload. Frames are at most 65,536 bytes, length included.
 Integers are big-endian; a string is a 2-byte length then UTF-8 bytes (-1 for empty).
 
-The first packet must be `HELLO` (or `REGISTER`, from a game server to the hub). Anything malformed,
+The first packet is `HELLO`, a game server’s `REGISTER` to the hub or a launcher’s TLS `STATUS`
+request to a game server. Anything malformed,
 unknown or oversized closes the connection. Names and versions are 1 to 32 characters, chat
 messages 1 to 256.
 
@@ -55,7 +56,7 @@ messages 1 to 256.
 | 4 | `ERROR` | server or hub → client, hub → game server | reason byte ([reasons](#error-reasons)) |
 | 5 | `TIME` | client → server or hub | client time long (ms) |
 | | | server or hub → client | the client time echoed, server time long (ms since the server started) |
-| 6 | `UDP` | server or hub → client | UDP token long, UDP port int, [feature bits](#feature-bits) byte, resume token long; sent right after the `HELLO` answer |
+| 6 | `UDP` | server or hub → client | UDP token long, UDP port int, [feature bits](#feature-bits) byte, resume token long and, for game clients requesting `CLIENT_POLICY`, the [policy hash string](#launcher-discovery-version-1). Sent right after the `HELLO` answer |
 | 7 | `RELAY` | client → server | target id int (0 every other member), opaque bytes to the end of the frame |
 | | | server → client | sender id int, opaque bytes |
 | 8 | `REGIONS` | client → hub | the game family string |
@@ -67,8 +68,33 @@ messages 1 to 256.
 | 13 | `ACCOUNT` | both | opcode byte, then as [below](#account-opcodes): logins at the hub, and proving them to a game server |
 | 14 | `STATS` | both | opcode byte, then as [below](#stats-opcodes): totals and the game's own ladders, at the hub |
 | 15 | `INTEGRITY` | game client and server | opcode byte and [game data check](#game-data-check) |
+| 16 | `STATUS` | launcher and game server | [TLS discovery](#launcher-discovery-version-1) |
 
 `DATA`, `RELAY`, `TIME` and `CHAT` routing is in [game-server.md](game-server.md#routing).
+
+## Launcher discovery (version 1)
+
+STATUS is packet 16 on a fresh game connection after TLS 1.3 authentication. The launcher sends
+a normal big-endian frame with body `10 01` (hex, id and version) instead of HELLO. The server
+answers once and closes. No session, player identity, login proof or UDP datagram is involved.
+Plaintext, other versions, extra bytes and requests after HELLO are refused. Older servers may
+close on this separate connection. Their existing login and city-list packets stay usable.
+
+The reply body is `u8 16, u8 1, u8 flags, i32 players, string name, string region, string rules,
+string privacy, u8 count, string[count] recommendations`. Integers are big-endian, strings have
+signed 16-bit UTF-8 byte lengths (-1 for empty). Bit 0 hides a server except by typed address.
+Bit 1 locks admission. Other bits are reserved. The name is printable ASCII up to 32 bytes, the
+region an existing region code. Both policy fields are required, up to 1024 bytes each. At most
+eight endpoints use host:port or [IPv6]:port. Recommendations stop at one hop. Hidden servers
+provide none. A status frame is bounded to 8192 bytes by the browser.
+
+Discovery identifies the peer by lowercase SHA-256 of the leaf TLS SubjectPublicKeyInfo DER
+obtained from the handshake. The separate Ed25519 player-login key and the certificate file
+hash used for private endpoint pins retain their existing purposes. For clients advertising
+HELLO bit 5 (`CLIENT_POLICY = 32`), the game service appends one string to the TCP-carried UDP
+offer after the 8-byte resume token. It contains lowercase hex SHA-256 of UTF-8 rules, a zero
+byte, then UTF-8 privacy. This lets the client reject a policy change before sending ACCOUNT.
+The hub offer is unchanged. Old clients receive the old offer.
 
 ## PARTY opcodes
 
@@ -242,6 +268,7 @@ The optional byte after the name in `HELLO`. What each promise changes is in
 | 2 | 4 | `CLIENT_KEEPS_ALIVE` | sends `TIME` every few seconds |
 | 3 | 8 | `CLIENT_KEYS` | understands signed challenge and guest logins |
 | 4 | 16 | `CLIENT_INTEGRITY` | accepts game data challenges |
+| 5 | 32 | `CLIENT_POLICY` | requests the policy hash in the game offer |
 
 ## HELLO client details
 

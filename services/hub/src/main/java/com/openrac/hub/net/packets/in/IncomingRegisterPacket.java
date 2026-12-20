@@ -63,7 +63,7 @@ public class IncomingRegisterPacket extends IncomingPacket {
         }
 
         // Games must draw the name, and players need a real port.
-        if (!Utils.isPrintable(name, NetworkConstants.MAX_SERVER_NAME_LENGTH) || port < 1 || port > 65_535) {
+        if (host.length() > 253 || !Utils.isPrintable(host, 253) || !Utils.isPrintable(name, NetworkConstants.MAX_SERVER_NAME_LENGTH) || port < 1 || port > 65_535) {
             connection.reject("sent an invalid registration");
             return;
         }

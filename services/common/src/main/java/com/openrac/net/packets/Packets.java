@@ -21,7 +21,8 @@ public enum Packets {
     SERVERS,
     ACCOUNT,
     STATS,
-    INTEGRITY;
+    INTEGRITY,
+    STATUS;
 
     /**
      * Resolves a packet from its id.
