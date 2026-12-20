@@ -11,7 +11,8 @@ One topic per file. Each fact lives in one file, and the others link to it.
 ## The services
 
 - [Hub](hub.md): registration, heartbeats and the live server list.
-- [Accounts](accounts.md): logins and session tokens.
+- [Player keys](player-keys.md) covers recovery, signed login, name replication and the public archive.
+- [Accounts](accounts.md) covers legacy logins and session tokens.
 - [Stats](stats.md): game results, totals, ladders and career bytes.
 - [Database](database.md): PostgreSQL, migrations, the schema and the in-memory mode.
 - [Game server](game-server.md): parties, game families, routing, resuming, host handover and UDP.

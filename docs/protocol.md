@@ -99,6 +99,9 @@ Between a game server and the hub. Behaviour: [hub.md](hub.md).
 | 3 | `VERIFY` | game server → hub | request int, session token string; whose login a player's token is |
 | 4 | `VERIFIED` | hub → game server | request int, account id long (0: no such session), account name string |
 | 5 | `RESULT` | game server → hub | a finished game: family string, game name string, mode int, map int, duration int (seconds), winning team int (-1 none), count byte (at most 32), then per player: account id long (0 a guest), name string, team int (-1 none), kills int, deaths int, score int, won byte; no answer |
+| 6 | `NAMES` | game server → hub | last verified sequence long |
+| | | hub → game server | last available sequence long followed by up to 30 signed log strings |
+| 7 | `NAMES_CHANGED` | hub → game server | no payload, request new entries |
 
 ## SERVERS opcodes
 
@@ -113,15 +116,21 @@ Between a client and the hub. Behaviour: [hub.md](hub.md#the-server-list).
 
 ## ACCOUNT opcodes
 
-Behaviour: [accounts.md](accounts.md).
+See [player keys](player-keys.md) for the exact signed strings and [accounts](accounts.md) for legacy tokens.
 
 | Opcode | Name | Direction | Payload |
 |---|---|---|---|
-| 0 | `LOGIN` | client → hub | name string, password string; a name nobody has registers with this password |
+| 0 | `LOGIN` | client → hub | name string, password string. Only legacy hubs register new names by password. |
 | 1 | `LOGGED_IN` | hub → client | account id long, name string (as registered), session token string, created byte (1: this login registered it) |
 | | | game server → client | account id long, name string, empty token, 0; the answer to `TOKEN` |
 | 2 | `TOKEN` | client → game server | the session token from the hub's `LOGGED_IN` |
 | 3 | `LOGOUT` | client → hub | the session token; it stops working |
+| 4 | `BEGIN` | client → service | request one challenge |
+| 5 | `CHALLENGE` | service → client | signed challenge string |
+| 6 | `PROOF` | client → service | signed proof string, answered with `LOGGED_IN` and an empty token |
+| 7 | `GUEST` | client → service | guest name string, scoped install id string |
+| 8 | `IDENTITY` | launcher → hub | public request string, old password string (empty except during migration) |
+| 9 | `REPLY` | hub → launcher | public response string |
 
 ## STATS opcodes
 
@@ -168,6 +177,7 @@ closes the connection.
 | 11 | `SESSION_INVALID` | an unknown, expired or ended token |
 | 12 | `TRY_LATER` | too many wrong passwords from the address, the hub unreachable, its database down, or a request over the hub's rate |
 | 13 | `NOT_LOGGED_IN` | a stats write on a hub connection with no account login |
+| 14 | `ALREADY_PLAYING` | another game on this server needs consent to close |
 
 ## Feature bits
 
@@ -183,6 +193,7 @@ connection. A client from before them stops reading at the port.
 | 4 | 16 | `FEATURE_REGIONS` | `REGIONS` |
 | 5 | 32 | `FEATURE_UI` | `UI` |
 | 6 | 64 | `FEATURE_SERVERS` | `SERVERS` |
+| 7 | 128 | `FEATURE_KEYS` | signed logins over TLS for `CLIENT_KEYS` clients |
 
 A game server offers bits 0 to 3 and 5 (47). The hub sends a `UDP` offer too, with token and port
 0 (it takes no datagrams) and bits 4 and 6 (80); a game server sends neither, since the list is the
@@ -198,6 +209,7 @@ The optional byte after the name in `HELLO`. What each promise changes is in
 | 0 | 1 | `CLIENT_RESUMES` | comes back with `RESUME` after a drop |
 | 1 | 2 | `CLIENT_SLOTS` | reads `SLOTS` |
 | 2 | 4 | `CLIENT_KEEPS_ALIVE` | sends `TIME` every few seconds |
+| 3 | 8 | `CLIENT_KEYS` | understands signed challenge and guest logins |
 
 ## Datagrams
 
