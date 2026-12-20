@@ -113,6 +113,7 @@ public final class Directory {
             case "pair" -> invite(value, now);
             case "find" -> lookup(value, now);
             case "owner" -> log.owner(value);
+            case "certificate" -> log.certificate(value);
             default -> throw new IllegalArgumentException("invalid");
         };
     }

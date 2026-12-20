@@ -29,6 +29,7 @@ public final class NameLog implements AutoCloseable {
     private final String hub;
     private final Set<String> admins;
     private final MVStore storage;
+    private final Certificates certificates;
     private final MVMap<String, String> profiles;
     private final MVMap<Long, String> accounts;
     private final MVMap<String, String> names;
@@ -51,6 +52,7 @@ public final class NameLog implements AutoCloseable {
         if (path != null) builder.fileName(path.toString()).cacheSize(4);
 
         storage = builder.open();
+        certificates = new Certificates(storage);
         profiles = storage.openMap("profiles");
         accounts = storage.openMap("accounts");
         names = storage.openMap("names");
@@ -92,6 +94,15 @@ public final class NameLog implements AutoCloseable {
     }
 
     /**
+     * @param device Public signing key.
+     * @return Its portable public certificate.
+     */
+
+    public synchronized String certificate(String device) {
+        return certificates.path(device);
+    }
+
+    /**
      * @param proof A verified challenge answer.
      * @return The authorized player or null for a revoked or unknown device.
      */
@@ -99,8 +110,8 @@ public final class NameLog implements AutoCloseable {
     public synchronized Profile authorize(Login.Proof proof) {
         Profile profile = profile(proof.root());
 
-        // An offline first device can prove its key but never a name.
-        if (profile == null && !proof.certificate().isEmpty()) profile = Profile.start(Change.read(proof.certificate()));
+        // An unknown account can prove only its key tag.
+        if (profile == null && !proof.certificate().isEmpty()) profile = Certificates.offline(proof.certificate());
 
         return profile != null && profile.accepts(proof) ? profile : null;
     }
@@ -136,6 +147,8 @@ public final class NameLog implements AutoCloseable {
         // A root first appears through its recovery signature.
         Profile after = before == null ? Profile.start(change) : before.next(change, now, id, admins);
         long previous = before == null ? 0 : before.id();
+
+        certificates.checkLength(change);
 
         Change.require(now >= Long.parseLong(head.getOrDefault("time", "0")), "time");
         // A claim binds an id once. Renames cannot redirect stats.
@@ -173,7 +186,7 @@ public final class NameLog implements AutoCloseable {
         String entry = body + ":" + signer.sign(body.getBytes(StandardCharsets.UTF_8));
 
         commit.accept(after, entry);
-        publish(after, now, entry);
+        publish(after, now, entry, change);
 
         return after;
     }
@@ -191,19 +204,23 @@ public final class NameLog implements AutoCloseable {
         Change.require(fields.length == 6 && fields[0].equals("openrac-log-v1") && fields[1].equals(Long.toString(size() + 1))
                 && hash().equals(fields[2]) && PlayerKeys.verify(hub, body, entry.substring(body.length() + 1)), "chain");
         long now = Long.parseLong(fields[3]);
-        Profile after = preview(Change.read(fields[5]), Long.parseLong(fields[4]), now);
+        Change change = Change.read(fields[5]);
+        Profile after = preview(change, Long.parseLong(fields[4]), now);
 
-        publish(after, now, entry);
+        publish(after, now, entry, change);
     }
 
     /**
      * @param after Checked next revision.
      * @param now Entry time.
      * @param entry Immutable log line.
+     * @param change Verified device instruction.
      */
 
-    private void publish(Profile after, long now, String entry) {
+    private void publish(Profile after, long now, String entry, Change change) {
         Profile before = profile(after.root());
+
+        certificates.publish(before, after, change);
 
         // A rename or deletion leaves a temporary reservation behind.
         if (before != null) {
@@ -303,7 +320,7 @@ public final class NameLog implements AutoCloseable {
     public synchronized List<String> snapshot(ServerKey key, long now) {
         List<String> lines = new java.util.ArrayList<>();
 
-        for (String value : profiles.values()) lines.add("profile " + value);
+        for (String root : profiles.keySet()) lines.add("profile " + json.toJson(certificates.save(profile(root))));
         for (String value : names.values()) {
             Hold hold = json.fromJson(value, Hold.class);
 
@@ -341,7 +358,8 @@ public final class NameLog implements AutoCloseable {
                 }
 
                 Change.require(row.startsWith("profile "), "snapshot");
-                Profile profile = json.fromJson(row.substring(8), Profile.class);
+                Certificates.Saved saved = json.fromJson(row.substring(8), Certificates.Saved.class);
+                Profile profile = saved.profile();
 
                 Change.require(PlayerKeys.valid(profile.root()) && !profiles.containsKey(profile.root()) && profile.version() > 0
                         && profile.id() >= 0 && profile.id() <= Integer.MAX_VALUE && !accounts.containsKey(profile.id())
@@ -358,6 +376,7 @@ public final class NameLog implements AutoCloseable {
                             && (claim.action().equals("claim") || claim.action().equals("migrate")), "snapshot");
                 }
 
+                certificates.restore(saved);
                 index(profile);
             }
 

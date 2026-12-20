@@ -17,6 +17,7 @@ import com.openrac.hub.accounts.identity.NameArchive;
 import com.openrac.hub.accounts.identity.NameLog;
 import com.openrac.hub.accounts.identity.Profile;
 import com.openrac.hub.accounts.identity.RecoveryWait;
+import com.openrac.identity.Login;
 import com.openrac.identity.ServerKey;
 
 import java.io.IOException;
@@ -180,6 +181,14 @@ class IdentityTests {
 
             directory.request("apply:" + TestKeys.sign(link, device), "", 3);
             Assertions.assertEquals(root, log.owner(phone.publicKey()));
+            String path = directory.request("certificate:" + phone.publicKey(), "", 3);
+            Login.Proof linked = new Login.Proof(root, phone.publicKey(), "", false, path);
+
+            try (NameLog offline = new NameLog("", Set.of(), null)) {
+                Assertions.assertEquals(root, offline.authorize(linked).root());
+                Assertions.assertEquals(0, offline.authorize(linked).id());
+                Assertions.assertThrows(IllegalArgumentException.class, () -> offline.authorize(new Login.Proof(root, phone.publicKey(), "", false, path + "a")));
+            }
             String revoke = prefix + ":3:revoke:" + phone.publicKey() + ":" + device.publicKey() + ":0";
 
             directory.request("apply:" + TestKeys.sign(revoke, phone), "", 4);
@@ -192,6 +201,13 @@ class IdentityTests {
 
             Assertions.assertEquals(Set.of(device.publicKey()), restored.devices());
             Assertions.assertEquals(5, restored.recovered());
+            Assertions.assertNull(log.authorize(linked));
+
+            try (NameLog replica = new NameLog(hub.publicKey(), Set.of(), null)) {
+                replica.restore(log.snapshot(hub, 6));
+                Assertions.assertNull(replica.authorize(linked));
+                Assertions.assertEquals(log.certificate(device.publicKey()), replica.certificate(device.publicKey()));
+            }
         }
 
         @Test

@@ -80,7 +80,7 @@ public final class Login {
         Login login = take(channel);
 
         // Check the frame before splitting the signed fields.
-        if (login == null || answer.length() > 1024) return null;
+        if (login == null || answer.length() > 8192) return null;
 
         String[] fields = answer.split(":", 6);
 

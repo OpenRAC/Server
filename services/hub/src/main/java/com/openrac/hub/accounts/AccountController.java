@@ -112,7 +112,7 @@ public class AccountController {
                 if (address != null && "password".equals(code)) failures.merge(address, 1, Integer::sum);
 
                 reply = switch (String.valueOf(code)) {
-                    case "password", "busy", "taken", "close", "owner", "stale", "linked", "expired", "cooldown", "missing" -> code;
+                    case "password", "busy", "taken", "close", "owner", "stale", "linked", "expired", "cooldown", "missing", "depth" -> code;
                     default -> "invalid";
                 };
             }
