@@ -40,7 +40,7 @@ Integers are big-endian; a string is a 2-byte length then UTF-8 bytes (-1 for em
 The first packet is `HELLO`, a game server’s `REGISTER` to the hub or a launcher’s TLS `STATUS`
 request to a game server. Anything malformed,
 unknown or oversized closes the connection. Names and versions are 1 to 32 characters, chat
-messages 1 to 256.
+messages 1 to 128 encoded bytes.
 
 ## Packets
 
@@ -56,7 +56,7 @@ messages 1 to 256.
 | 4 | `ERROR` | server or hub → client, hub → game server | reason byte ([reasons](#error-reasons)) |
 | 5 | `TIME` | client → server or hub | client time long (ms) |
 | | | server or hub → client | the client time echoed, server time long (ms since the server started) |
-| 6 | `UDP` | server or hub → client | UDP token long, UDP port int, [feature bits](#feature-bits) byte, resume token long and, for game clients requesting `CLIENT_POLICY`, the [policy hash string](#launcher-discovery-version-1). Sent right after the `HELLO` answer |
+| 6 | `UDP` | server or hub → client | UDP token long, UDP port int, [feature bits](#feature-bits) byte, resume token long, optional [policy hash string](#launcher-discovery-version-1), optional [chat flags](#text-chat-and-player-cards) byte. Sent right after the `HELLO` answer |
 | 7 | `RELAY` | client → server | target id int (0 every other member), opaque bytes to the end of the frame |
 | | | server → client | sender id int, opaque bytes |
 | 8 | `REGIONS` | client → hub | the game family string |
@@ -69,6 +69,7 @@ messages 1 to 256.
 | 14 | `STATS` | both | opcode byte, then as [below](#stats-opcodes): totals and the game's own ladders, at the hub |
 | 15 | `INTEGRITY` | game client and server | opcode byte and [game data check](#game-data-check) |
 | 16 | `STATUS` | launcher and game server | [TLS discovery](#launcher-discovery-version-1) |
+| 17–19 | `CHAT2`, `CARD`, `ROSTER` | game link | [text chat and player cards](#text-chat-and-player-cards) |
 
 `DATA`, `RELAY`, `TIME` and `CHAT` routing is in [game-server.md](game-server.md#routing).
 
@@ -164,7 +165,7 @@ Between a client and the hub. Behaviour: [hub.md](hub.md#the-server-list).
 ## ACCOUNT opcodes
 
 See [player keys](player-keys.md) for the exact signed strings and [accounts](accounts.md) for legacy tokens.
-A game sends HELLO flags 30 (slots, keep-alive, keys and game data checks), then the relay protocol, build, disc
+A game sends HELLO flags 126 (slots, keep-alive, keys, game data checks, policy and chat), then the relay protocol, build, disc
 and width on both links. The launcher can send just flag 8. Older clients can omit the flags
 and trailer. After the offer, each authenticated service runs its own BEGIN and CHALLENGE.
 Both PROOF and GUEST receive LOGGED_IN with an empty token and created byte 0. The game waits
@@ -269,6 +270,7 @@ The optional byte after the name in `HELLO`. What each promise changes is in
 | 3 | 8 | `CLIENT_KEYS` | understands signed challenge and guest logins |
 | 4 | 16 | `CLIENT_INTEGRITY` | accepts game data challenges |
 | 5 | 32 | `CLIENT_POLICY` | requests the policy hash in the game offer |
+| 6 | 64 | `CLIENT_CHAT` | accepts chat, cards and roster snapshots |
 
 ## HELLO client details
 
@@ -413,3 +415,50 @@ Integers are big-endian. Behaviour: [game-server.md](game-server.md#udp).
 |---|---|---|
 | 0 | `BIND` | client → server: none |
 | 1 | `STATE` | client → server: target id int, opaque bytes to the end; server → client: sender id int, opaque bytes |
+
+## Text chat and player cards
+
+HELLO client bit 64 requests this extension. A game server that accepts it appends one byte
+at the end of the UDP offer, after the resume token and any requested discovery policy
+string, with bit 0 set. A missing byte or clear bit means legacy
+party CHAT only. The hub does not participate. The first CARD after login subscribes the
+connection. A client without this extension never receives packets 17 through 19.
+
+All integers below are big endian. A string has a two-byte byte count followed by strict UTF-8
+(0xffff for empty). Every message and roster occupies one TCP frame.
+
+| Id | Name | Direction | Body |
+|---|---|---|---|
+| 17 | CHAT2 | client to server | channel u8, format u8, message id u32, body to end |
+| 17 | CHAT2 | server to client | sender session u32 followed by the same fields |
+| 18 | CARD | client to server | fields below, then visibility u8 (0 hidden, 1 visible) |
+| 18 | CARD | server to client | session u32, public card |
+| 19 | ROSTER | server to client | host session u32 (0 lobby), member count u8, members, seat count u8, seats |
+
+Channels are lobby 0, party 1 and team 2. Only non-party sessions share a lobby, up to 32 on
+the same server across discs. Party and team delivery includes the sender. Team delivery
+requires all local players on a console to have the same validated team. Incomplete, mixed
+or individual teams get no team messages. There is no fallback to a wider audience.
+
+Format 0 is 1 to 128 UTF-8 bytes, without a length prefix, control codes or line breaks. Format 1
+is one byte, localized by the recipient. IDs 0 to 7 mean Good game, Help, Attacking the base,
+Defend the base, Thanks, Sorry, Follow me and On my way. Message ids are nonzero and scoped
+to the sending session. Zero denotes a legacy CHAT translated to a party line. Party text
+alone also translates back to packet 2 for older recipients. Both encodings share a bucket
+of five sends and one refill per second. The server neither stores history nor logs message bodies.
+
+Card fields in order are platform u8 (Windows 0, Linux 1, macOS 2, Android 3, other 4),
+other-platform string (1 to 16 printable ASCII bytes for other, empty otherwise), input u8
+(Xbox 0, PlayStation 1, Switch 2, other pad 3, keyboard and mouse 4, touch 5), version
+and build strings (1 to 32 printable ASCII bytes each), official u8 (0 or 1), and mod-state
+string (currently only `none` passes admission). These are self-reported. Send changes only,
+at least two seconds apart. A public card is one byte (0 unavailable, 1 hidden, 2 visible)
+followed by the card fields only for 2. The server retains the full declaration for policy.
+
+Each member is session u32, roster name string, account u64 (0 guest), DME client u8
+(255 lobby), public card. Each seat is session u32, local ordinal u8, game slot u8, team
+u8 (255 unassigned or individual). The server derives seats from accepted host settings
+including the paired wide extension, in ascending slot order within a console. A full
+snapshot replaces the previous one on membership, host or seat changes. The receiver
+derives system events from these changes. No player packet can supply a system line,
+sender name or team assignment.

@@ -9,6 +9,7 @@ import com.openrac.net.packets.DiscRegion;
 import com.openrac.net.packets.model.OutgoingPacket;
 import com.openrac.net.packets.model.OutputBuffer;
 import com.openrac.net.packets.out.DataPacket;
+import com.openrac.server.chat.PlayerCard;
 import com.openrac.server.party.Party;
 import com.openrac.server.relay.DropReason;
 import com.openrac.server.relay.Outbox;
@@ -35,6 +36,9 @@ public class Session {
     private final int id;
     private volatile String name;
     private boolean checksData;
+    private boolean chat;
+    private boolean loginRequired;
+    private volatile PlayerCard card;
     private volatile String playerKey = "";
     private volatile String installId = "";
     private volatile Channel channel; // Replaced when the player resumes.
@@ -89,6 +93,31 @@ public class Session {
         this.readsSlots = readsSlots;
         this.keepsAlive = keepsAlive;
         this.outbox = new Outbox(channel, this);
+    }
+
+    /** @param loginRequired Whether the negotiated challenge must finish before chat. */
+
+    public void enableChat(boolean loginRequired) {
+        chat = true;
+        this.loginRequired = loginRequired;
+    }
+
+    /** @return Whether this client negotiated chat and completed login. */
+
+    public boolean canChat() {
+        return chat && (!loginRequired || !installId.isEmpty());
+    }
+
+    /** @return Full card for local policy, including hidden fields. */
+
+    public PlayerCard card() {
+        return card;
+    }
+
+    /** @param card Last validated declaration. */
+
+    public void setCard(PlayerCard card) {
+        this.card = card;
     }
 
     /**

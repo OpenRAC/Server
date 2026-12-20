@@ -98,7 +98,10 @@ other reason.
 - **`RELAY`**: any member may send to any other. Target 0 sends it to every other member, a session
   id to that member only. It is for games whose players all talk to each other (Up Your Arsenal's
   game rooms), never goes over UDP, and is delivered as [below](#relay-delivery).
-- **`CHAT`**: goes to the members with the sender's id.
+- **`CHAT` and `CHAT2`** use the connection's session id. Party text reaches legacy
+  clients through CHAT. The [chat extension](protocol.md#text-chat-and-player-cards)
+  also routes lobby and team lines, publishes validated seats and projects each
+  player's card according to their privacy setting.
 - **`TIME`** lets each game stamp its data against one clock: from its send time, the echo and the
   server's time, a client estimates the round trip and its offset to the server's clock.
 

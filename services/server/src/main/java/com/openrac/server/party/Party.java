@@ -8,6 +8,7 @@ import com.openrac.net.packets.model.OutputBuffer;
 import com.openrac.net.packets.out.ErrorPacket;
 import com.openrac.server.Constants;
 import com.openrac.server.Session;
+import com.openrac.server.chat.ChatRouter;
 import com.openrac.server.relay.RelayFrame;
 
 import java.util.HashSet;
@@ -69,6 +70,33 @@ public class Party {
 
         members.add(host);
         slots.put(host, 0);
+    }
+
+    /** One local player in the host settings accepted by the game relay. Team -1 means individual play. */
+
+    public record Seat(int session, int local, int slot, int team) {
+    }
+
+    /** @return A snapshot suitable for chat, voice and ping routing. */
+
+    public synchronized List<Seat> seats() {
+        return gameRelay == null ? List.of() : gameRelay.seats();
+    }
+
+    /**
+     * A shared display cannot deliver a private message to only one of its players.
+     * @param member Sending or receiving console.
+     * @return Its team, or -1 until every local player is placed on the same team.
+     */
+
+    public synchronized int team(Session member) {
+        return gameRelay == null ? -1 : gameRelay.team(member);
+    }
+
+    /** Send membership and settings together, after INFO and SLOTS. */
+
+    public synchronized void publishRoster() {
+        if (joining.isEmpty()) ChatRouter.roster(this, members);
     }
 
     /**

@@ -59,7 +59,7 @@ public class IncomingHelloPacket extends IncomingPacket {
         }
 
         String version = payload.readString();
-        String name = payload.readString().strip();
+        String name = payload.readStrictString(128).strip();
         HelloDetails details = HelloDetails.read(payload);
         if (!AdmissionPolicy.admit(connection.getChannel(), payload)) return;
         int features = details.features();
@@ -69,7 +69,7 @@ public class IncomingHelloPacket extends IncomingPacket {
         int width = details.width();
 
         // Blank, oversized or control-laden fields only come from a broken client.
-        if (!Utils.isValid(version, Constants.MAX_VERSION_LENGTH) || !Utils.isValid(name, Constants.MAX_NAME_LENGTH) || hasControl(name)
+        if (!Utils.isValid(version, Constants.MAX_VERSION_LENGTH) || !Utils.isValid(name, Constants.MAX_NAME_LENGTH) || !IncomingChatPacket.displayable(name)
                 || build.length() > Constants.MAX_BUILD_LENGTH || hasControl(build)) {
             connection.reject("sent an invalid hello");
             return;
@@ -105,10 +105,12 @@ public class IncomingHelloPacket extends IncomingPacket {
 
         // Shipped clients read hello as it was, so UDP comes separately.
         UdpPacket offer = new UdpPacket(session.getToken(), Constants.PORT, Constants.FEATURES | keyFeature, session.getResumeToken());
-
-        // Detect changed policies between discovery and login.
+        // The client removes the final chat byte before checking the policy from discovery.
         if ((features & NetworkConstants.CLIENT_POLICY) != 0) offer.writeString(Status.settings().policy());
-
+        if ((features & NetworkConstants.CLIENT_CHAT) != 0) {
+            session.enableChat(keyFeature != 0);
+            offer.writeUnsignedByte(NetworkConstants.OFFER_CHAT);
+        }
         session.send(offer);
     }
 

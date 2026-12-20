@@ -4,8 +4,10 @@ import com.openrac.net.packets.MatchState;
 import com.openrac.server.Session;
 import com.openrac.utils.logger.Log;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -18,6 +20,7 @@ final class Rac3Relay {
     private final Party party;
     private final Session[] slots;
     private final int[] players;
+    private final int[] teams;
     private final Map<Integer, Integer> units = new HashMap<>();
     private int settings;
     private long revision;
@@ -33,6 +36,30 @@ final class Rac3Relay {
         this.party = party;
         slots = new Session[party.getSize()];
         players = new int[slots.length];
+        teams = new int[slots.length];
+        Arrays.fill(teams, -1);
+    }
+
+    List<Party.Seat> seats() {
+        List<Party.Seat> seats = new ArrayList<>();
+        int[] local = new int[slots.length];
+        for (int slot = 0; slot < slots.length; slot++) {
+            Session member = slots[slot];
+            if (member != null) seats.add(new Party.Seat(member.getId(), local[party.getSlot(member)]++, slot, teams[slot]));
+        }
+        return List.copyOf(seats);
+    }
+
+    int team(Session member) {
+        int count = 0;
+        int team = -1;
+        for (int slot = 0; slot < slots.length; slot++) {
+            if (slots[slot] != member) continue;
+            if (teams[slot] < 0 || team != -1 && team != teams[slot]) return -1;
+            team = teams[slot];
+            count++;
+        }
+        return count == member.getPlayers() ? team : -1;
     }
 
     void leave(Session member) {
@@ -40,6 +67,7 @@ final class Rac3Relay {
             if (slots[slot] != member) continue;
 
             slots[slot] = null;
+            teams[slot] = -1;
             players[slot] = 0;
         }
 
@@ -216,6 +244,8 @@ final class Rac3Relay {
 
         Session[] roster = new Session[slots.length];
         int[] count = new int[slots.length];
+        int[] sides = new int[slots.length];
+        Arrays.fill(sides, -1);
 
         for (int slot = 0; slot < Math.max(8, slots.length); slot++) {
             Rac3Message source = slot < 8 ? m : extra;
@@ -234,14 +264,24 @@ final class Rac3Relay {
                     || source.half(at + 26 * stride + 2 * i) >= 24 || !source.terminated(at + 16 * i, 16)
                     || !source.terminated(at + 16 * stride + 8 * i, 5)) return false;
 
+            // Settings + 0xD0 is the team array. Deathmatch without +0x19D is individual.
+            int side = source.half(at + 26 * stride + 2 * i);
+            if ((game != 2 || m.u(16 + 0x19D) != 0) && side < (game == 2 ? 8 : 2)) sides[slot] = side;
             roster[slot] = member;
         }
 
+        boolean changed = false;
         for (int i = 0; i < slots.length; i++) {
+            if (slots[i] == roster[i] && teams[i] == sides[i]) continue;
             if (slots[i] != roster[i]) players[i] = 0;
 
             slots[i] = roster[i];
+            teams[i] = sides[i];
+            changed = true;
+            Log.debug("Roster party=" + party.getCode() + " session=" + (slots[i] == null ? 0 : slots[i].getId())
+                    + " slot=" + i + " team=" + sides[i]);
         }
+        if (changed) party.publishRoster();
 
         revision = next;
         if (settings == 0) objectLog("create", party.getHost(), id, -1);
@@ -273,6 +313,8 @@ final class Rac3Relay {
             settings = map = 0;
             revision = 0;
             Arrays.fill(slots, null);
+            Arrays.fill(teams, -1);
+            party.publishRoster();
             staging();
             return true;
         }

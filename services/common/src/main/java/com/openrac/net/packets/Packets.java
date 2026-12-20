@@ -22,7 +22,10 @@ public enum Packets {
     ACCOUNT,
     STATS,
     INTEGRITY,
-    STATUS;
+    STATUS,
+    CHAT2,
+    CARD,
+    ROSTER;
 
     /**
      * Resolves a packet from its id.
