@@ -1,0 +1,216 @@
+package com.openrac.hub.accounts.identity;
+
+import at.favre.lib.crypto.bcrypt.BCrypt;
+
+import com.openrac.hub.Constants;
+import com.openrac.hub.accounts.Account;
+import com.openrac.hub.accounts.AccountController;
+import com.openrac.hub.accounts.AccountStore;
+import com.openrac.identity.PlayerKeys;
+import com.openrac.identity.ServerKey;
+import com.openrac.system.Environment;
+
+import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.HexFormat;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Serializes name reservations, legacy conversion and device changes at one hub.
+ * Only the ordering key and public player records reach the name log.
+ */
+
+public final class Directory {
+    private final AccountStore store;
+    private final ServerKey key;
+    private final NameLog log;
+    private final Map<String, Integer> legacy = new HashMap<>();
+    private final Map<String, Invitation> invitations = new HashMap<>();
+
+    /**
+     * @param store Account database, including the signed journal.
+     * @param key Hub identity installed by TLS.
+     */
+
+    public Directory(AccountStore store, ServerKey key) {
+        this.store = store;
+        this.key = key;
+        this.log = new NameLog(key.publicKey(), admins(), null);
+
+        for (String entry : store.history()) log.accept(entry);
+        for (String name : store.legacyNames()) reserve(name);
+    }
+
+    /**
+     * @return Moderator public keys configured by the list maintainers.
+     */
+
+    public static Set<String> admins() {
+        return Set.of(Environment.getString("NAMES_ADMINS", "").split(","));
+    }
+
+    /**
+     * @param name An unmigrated password account, possibly older than skeleton checks.
+     */
+
+    public synchronized void reserve(String name) {
+        legacy.merge(Names.skeleton(name), 1, Integer::sum);
+    }
+
+    /**
+     * @param name Proposed name.
+     * @param root Player public key.
+     * @param now Epoch second.
+     * @return Availability, including unmigrated accounts.
+     */
+
+    public synchronized String check(String name, String root, long now) {
+        // Password accounts stay reserved until the one-time migration.
+        if (legacy.containsKey(Names.skeleton(name))) return store.find(name) == null ? "close" : "taken";
+
+        return log.check(name, root, now);
+    }
+
+    /**
+     * Processes one bounded TLS launcher request.
+     * @param request Operation and public argument.
+     * @param password Only supplied for an old account.
+     * @param now Epoch second.
+     * @return Public reply for the launcher.
+     */
+
+    public synchronized String request(String request, String password, long now) {
+        Change.require(request.length() <= 1100 && password.length() <= Constants.MAX_PASSWORD_LENGTH, "invalid");
+        String[] parts = request.split(":", 2);
+
+        Change.require(parts.length == 2, "invalid");
+        String value = parts[1];
+
+        return switch (parts[0]) {
+            case "check" -> check(new String(HexFormat.of().parseHex(value), StandardCharsets.US_ASCII), "", now);
+            case "status" -> status(log.profile(value));
+            case "apply" -> status(apply(Change.read(value), password, now));
+            case "pair" -> invite(value, now);
+            case "find" -> lookup(value, now);
+            case "owner" -> log.owner(value);
+            default -> throw new IllegalArgumentException("invalid");
+        };
+    }
+
+    /**
+     * @param value New device key, request time and proof of possession.
+     * @param now Epoch second.
+     * @return A short commitment to the new device key.
+     */
+
+    private String invite(String value, long now) {
+        String[] fields = value.split(":");
+
+        invitations.values().removeIf(invite -> invite.expires() <= now);
+        Change.require(fields.length == 3 && fields[1].matches("[0-9]{1,12}") && Math.abs(now - Long.parseLong(fields[1])) <= 60, "invalid");
+        String body = "openrac-pair-v1:" + fields[0];
+
+        Change.require(PlayerKeys.verify(fields[0], body + ":" + fields[1], fields[2]) && log.owner(fields[0]).isEmpty(), "invalid");
+        Change.require(invitations.size() < 4096, "busy");
+        String code = PlayerKeys.hash(body).substring(0, 12);
+
+        invitations.put(code, new Invitation(fields[0], now + 300));
+
+        return code;
+    }
+
+    /**
+     * @param code Code shown on the new device.
+     * @param now Epoch second.
+     * @return The device key an existing device may approve.
+     */
+
+    private String lookup(String code, long now) {
+        Invitation invite = invitations.get(code);
+
+        Change.require(invite != null && invite.expires() > now, "expired");
+
+        return invite.device();
+    }
+
+    /**
+     * @param change Verified public instruction.
+     * @param password Old password or empty.
+     * @param now Epoch second.
+     * @return The committed account state.
+     */
+
+    private Profile apply(Change change, String password, long now) {
+        Profile before = log.profile(change.root());
+        long id = before == null ? 0 : before.id();
+        String action = change.action();
+        String code = PlayerKeys.hash("openrac-pair-v1:" + change.value()).substring(0, 12);
+
+        // An approval must match a recent request from that exact device.
+        if (action.equals("link")) Change.require(lookup(code, now).equals(change.value()), "expired");
+
+        // A password grants only the existing account with the same name.
+        if (action.equals("migrate")) {
+            Change.require(before != null && before.devices().contains(change.author()) && before.id() == 0, "owner");
+            Account old = store.find(change.text());
+
+            Change.require(old != null && old.passwordHash() != null && change.text().equals(old.name())
+                    && BCrypt.verifyer().verify(password.toCharArray(), old.passwordHash()).verified, "password");
+            id = old.id();
+        } else if (action.equals("claim")) {
+            String result = check(change.text(), change.root(), now);
+
+            Change.require(result.equals("free"), result);
+            // Renames keep the original ladder and career.
+            if (id == 0) id = store.allocate();
+        }
+
+        Profile after;
+
+        // A legacy login cannot issue another token during conversion.
+        synchronized (store) {
+            after = log.append(change, id, now, key, (profile, entry) -> store.commit(profile, log.size() + 1, entry));
+            // Any previous stats grants were for an older revision.
+            if (id != 0 && !action.equals("link") && !action.equals("claim")) AccountController.invalidate(id);
+        }
+
+        // Only committed changes consume the invitation or legacy reservation.
+        if (action.equals("link")) invitations.remove(code);
+        if (action.equals("migrate")) legacy.computeIfPresent(Names.skeleton(change.text()), (name, count) -> count == 1 ? null : count - 1);
+
+        return after;
+    }
+
+    /**
+     * @param profile Latest public account.
+     * @return Bounded fields for the account and device screens.
+     */
+
+    private String status(Profile profile) {
+        // Missing accounts may still have a local first device certificate.
+        if (profile == null) return "missing";
+
+        // Deletion is final even when an old device still has its key.
+        if (profile.deleted()) return "deleted";
+
+        String name = HexFormat.of().formatHex(profile.name().getBytes(StandardCharsets.US_ASCII));
+
+        return "ok:" + profile.version() + ":" + name + ":" + String.join(",", profile.devices()) + ":" + profile.recovered()
+                + ":" + profile.waitState().ready() + ":" + profile.waitState().blocked();
+    }
+
+    /**
+     * @return The public log for lookup and replication.
+     */
+
+    public NameLog getLog() {
+        return log;
+    }
+
+    /**
+     * A pending device's proof expires five minutes after registration.
+     */
+
+    private record Invitation(String device, long expires) {}
+}

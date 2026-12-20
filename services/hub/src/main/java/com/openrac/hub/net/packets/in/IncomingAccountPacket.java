@@ -3,6 +3,8 @@ package com.openrac.hub.net.packets.in;
 import com.openrac.hub.accounts.AccountController;
 import com.openrac.hub.net.Connection;
 import com.openrac.hub.net.packets.model.IncomingPacket;
+import com.openrac.identity.Login;
+import com.openrac.identity.ServerKeys;
 import com.openrac.net.packets.Opcodes;
 import com.openrac.net.packets.Packets;
 import com.openrac.net.packets.model.InputBuffer;
@@ -33,6 +35,10 @@ public class IncomingAccountPacket extends IncomingPacket {
 
         switch (Opcodes.Account.get(payload.readUnsignedByte())) {
             case LOGIN -> AccountController.login(connection.getChannel(), connection.getAddress(), payload.readString(), payload.readString());
+            case BEGIN -> Login.begin(connection.getChannel(), ServerKeys.current(), Login.Role.HUB);
+            case PROOF -> AccountController.proof(connection.getChannel(), payload.readString());
+            case GUEST -> AccountController.guest(connection.getChannel(), payload.readString(), payload.readString());
+            case IDENTITY -> AccountController.identity(connection.getChannel(), connection.getAddress(), payload.readString(), payload.readString());
             case LOGOUT -> handleLogout(connection, payload);
 
             // TOKEN belongs to game servers, LOGGED_IN to the hub.

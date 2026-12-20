@@ -19,6 +19,7 @@ dependencies {
     implementation(libs.flyway.postgresql)
     implementation(libs.bcrypt)
     implementation(libs.icu)
+    implementation(libs.gson)
     implementation(libs.mvstore)
 
     testImplementation(testFixtures(project(":common")))

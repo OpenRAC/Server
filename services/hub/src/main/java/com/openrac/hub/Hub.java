@@ -88,6 +88,8 @@ public class Hub {
             StatsController.setStore(new PostgresStatsStore(sql));
         }
 
+        AccountController.loadKeys();
+
         channel = new ServerBootstrap()
                 .group(bossGroup, workerGroup)
                 .channel(NioServerSocketChannel.class)

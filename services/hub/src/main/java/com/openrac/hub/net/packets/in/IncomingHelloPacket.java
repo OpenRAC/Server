@@ -3,6 +3,8 @@ package com.openrac.hub.net.packets.in;
 import com.openrac.hub.Constants;
 import com.openrac.hub.net.Connection;
 import com.openrac.hub.net.packets.model.IncomingPacket;
+import com.openrac.identity.Login;
+import com.openrac.identity.ServerKeys;
 import com.openrac.net.NetworkConstants;
 import com.openrac.net.packets.model.InputBuffer;
 import com.openrac.net.packets.out.HelloPacket;
@@ -50,6 +52,10 @@ public class IncomingHelloPacket extends IncomingPacket {
             return;
         }
 
+        // Pre-key clients may omit the flags altogether.
+        int features = payload.size() == 0 ? 0 : payload.readUnsignedByte();
+        int keys = Login.feature(connection.getChannel(), ServerKeys.current(), features);
+
         connection.setGuest(true);
 
         int id = nextGuestId.getAndIncrement();
@@ -59,6 +65,6 @@ public class IncomingHelloPacket extends IncomingPacket {
         connection.getContext().write(new HelloPacket(id));
 
         // The hub takes no datagrams, so token and port are 0.
-        connection.getContext().writeAndFlush(new UdpPacket(0, 0, NetworkConstants.FEATURE_REGIONS | NetworkConstants.FEATURE_SERVERS, 0));
+        connection.getContext().writeAndFlush(new UdpPacket(0, 0, NetworkConstants.FEATURE_REGIONS | NetworkConstants.FEATURE_SERVERS | keys, 0));
     }
 }

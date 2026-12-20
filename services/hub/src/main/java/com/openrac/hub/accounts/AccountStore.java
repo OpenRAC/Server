@@ -1,6 +1,9 @@
 package com.openrac.hub.accounts;
 
+import com.openrac.hub.accounts.identity.Profile;
+
 import java.time.Instant;
+import java.util.List;
 
 /**
  * Where the hub keeps accounts and their sessions. Every call may block, so the hub only makes them
@@ -8,6 +11,33 @@ import java.time.Instant;
  */
 
 public interface AccountStore {
+    /**
+     * @return A fresh account id for the first name claim.
+     */
+
+    long allocate();
+
+    /**
+     * @return Names reserved for password accounts.
+     */
+
+    List<String> legacyNames();
+
+    /**
+     * @return Verified on replay, in the original hub order.
+     */
+
+    List<String> history();
+
+    /**
+     * Stores a public revision and updates the owning account together.
+     * @param profile The next verified revision.
+     * @param sequence The log position.
+     * @param entry The exact signed entry.
+     */
+
+    void commit(Profile profile, long sequence, String entry);
+
     /**
      * @param name An account name, in any case.
      * @return The account, or null when nobody has registered the name.
