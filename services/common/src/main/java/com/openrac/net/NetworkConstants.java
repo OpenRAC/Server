@@ -19,6 +19,8 @@ public class NetworkConstants {
     public static final int FEATURE_REGIONS = 16; // UDP offer's feature bit: the server answers REGIONS.
     public static final int FEATURE_UI = 32; // UDP offer's feature bit: the server answers UI.
     public static final int FEATURE_SERVERS = 64; // UDP offer's feature bit: the hub streams SERVERS.
+    public static final int FEATURE_KEYS = 128; // ACCOUNT supports signed logins.
+    public static final int CLIENT_KEYS = 8; // HELLO requests player keys.
 
     public static final int MAX_SERVER_NAME_LENGTH = 32; // A game server's name in REGISTER and the lists.
 

@@ -145,7 +145,13 @@ public final class Opcodes {
         LOGIN, // Client logs in by name and password, registering a new name.
         LOGGED_IN, // Hub or server says who the client is now.
         TOKEN, // Client proves its hub login to a server.
-        LOGOUT; // Client ends its session at the hub.
+        LOGOUT, // Client ends its session at the hub.
+        BEGIN,
+        CHALLENGE,
+        PROOF,
+        GUEST,
+        IDENTITY,
+        REPLY;
 
         /**
          * Resolves an account opcode from its byte.

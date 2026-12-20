@@ -9,6 +9,7 @@ plugins {
 dependencies {
     // Exposed so consumers compile against the pipeline's Netty types.
     api(libs.netty.codec.base)
+    implementation(libs.netty.handler)
 
     // Reads .env.defaults and .env for the environment.
     implementation(libs.dotenv.java)
