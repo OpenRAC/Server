@@ -13,17 +13,39 @@ Each connection has a rate per packet kind: a short burst, then a steady rate.
 | Chat | 5 | 1 | `CHAT_BURST`, `CHAT_PER_SECOND` |
 | Party requests (including `LIST` and `ADVERT`) | 5 | 1 | `PARTY_BURST`, `PARTY_PER_SECOND` |
 | Game data (`DATA`) | 120 | 60 | `DATA_BURST`, `DATA_PER_SECOND` |
-| Relayed data (`RELAY`) | 240 | 120 | `RELAY_BURST`, `RELAY_PER_SECOND` |
+| Relayed movement (`RELAY`, [replaceable](protocol.md#relay-payloads)) | 600 | 300 | `RELAY_BURST`, `RELAY_PER_SECOND` |
 | Clock requests (`TIME`) | 5 | 2 | `TIME_BURST`, `TIME_PER_SECOND` |
 | Lobby screen requests (`UI`) | 5 | 1 | `UI_BURST`, `UI_PER_SECOND` |
 
 A packet over its rate is dropped and counts as a strike. A connection may run up `STRIKE_BURST`
 (20) strikes, forgiven at `STRIKES_FORGIVEN_PER_SECOND` (1); one that keeps flooding is closed.
 
+### Relayed frames
+
+A game sends far less than these: Up Your Arsenal's channel 9 is about 15 frames a second per
+local player, two per console at most, plus events and objects, in rooms of up to 24.
+
+- **Movement** (replaceable frames) over `RELAY_BURST` (600) and `RELAY_PER_SECOND` (300) is
+  dropped and counted, never struck: the sender's next frame replaces it anyway.
+- **Events, objects and frames without a kind** are never dropped by that rate.
+- **Every frame** draws from flood limits no game reaches: `RELAY_FLOOD_BURST` (4,000) and
+  `RELAY_FLOOD_PER_SECOND` (2,000) frames, `RELAY_BYTES_BURST` (1 MiB) and `RELAY_BYTES_PER_SECOND`
+  (512 KiB) of payload. Past them a frame is dropped and struck, so a flood is closed.
+- **Size**: a room packet may carry 0x600 bytes after its kind, any other frame
+  `MAX_RELAY_LENGTH` (2,048) bytes. A larger one is dropped, never struck.
+- **Host kinds** from a member are counted and logged (`RELAY_AUTHORITY=log`), dropped with
+  `enforce`, or let through unread with `off`.
+- **Slow receivers**: a connection whose outbound buffer passes `WRITE_HIGH_WATER` (256 KiB) gets
+  only the newest movement per sender until it is under `WRITE_LOW_WATER` (64 KiB) again; past
+  `RELAY_BACKLOG_BYTES` (8 MiB) queued, it is closed.
+
+Every drop is counted per session and logged, one line per `DROP_LOG_SECONDS` (5) per session with
+the drops held back since the last; see [game-server.md](game-server.md#statistics).
+
 UDP `STATE` has the same rate per session as `DATA`. Over it, a datagram is dropped, never struck:
 UDP never closes a session.
 
-One address may hold `MAX_CONNECTIONS_PER_ADDRESS` (8) connections, and a connection that has not
+One address may hold `MAX_CONNECTIONS_PER_ADDRESS` (16) connections, and a connection that has not
 said hello within `HELLO_TIMEOUT_SECONDS` (10) is closed.
 
 ## The hub

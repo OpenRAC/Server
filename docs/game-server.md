@@ -9,7 +9,8 @@ it forwards. It registers with a hub (see [hub.md](hub.md)) and also serves
 ## Sessions
 
 A client says `HELLO` with its version, its display name and optionally its
-[client bits](protocol.md#hello-client-bits). The server answers `HELLO` with its session id, then
+[client bits](protocol.md#hello-client-bits) and [what it plays](protocol.md#hello-client-details).
+A name or build with a control character closes the connection. The server answers `HELLO` with its session id, then
 `UDP` with the UDP token, the port, the [feature bits](protocol.md#feature-bits) and a resume token.
 Session ids start at 1. A player can then prove a hub login with `ACCOUNT TOKEN` (see
 [accounts.md](accounts.md#proving-a-login-to-a-game-server)).
@@ -18,15 +19,20 @@ Session ids start at 1. A player can then prove a hub login with `ACCOUNT TOKEN`
 
 A session belongs to one party at a time. Parties hold `MAX_PARTY_SIZE` (4) players, the host
 included, or what `FAMILY_PARTY_SIZES` gives their family, up to 24 (Up Your Arsenal's: 8, what the
-unmodified game shows).
+unmodified game shows). A host may ask `CREATE` for fewer, never more, and never more than its own
+game's width. Players are game slots: a console with two local players says so in its `CREATE`,
+`JOIN` or `FIND` and fills two, so a full room is counted in players, not connections.
 
 - `CREATE` makes the creator the host of a new party, answered with `INFO`. Match finding can fill
   it, and its code invites.
-- `JOIN` enters a party by its 6-character code, in any case.
+- `JOIN` enters a party by its 6-character code, in any case. It is refused with `PARTY_FULL`
+  without room for the asker's players, `MATCH_STARTED` while its match runs, and `INCOMPATIBLE`
+  when the asker [cannot play](#compatibility) with its host.
 - `FIND` joins the oldest party of the asker's family with room, else hosts a new one with no
   description; answered with `INFO`.
 - `LIST` names the parties of the requester's game family with room (members below the party size),
-  oldest first, without the requester's own party and without parties waiting for a dropped host.
+  oldest first, without the requester's own party, parties waiting for a dropped host, and parties
+  that would refuse the requester (a running match, another protocol, a room wider than its game).
   Created and match-found parties both appear. One answer carries at most 32 parties
   (`MAX_LISTED_PARTIES`). `LIST` is allowed in or out of a party.
 - `LEAVE` leaves. When the host leaves on purpose, the next in its `HOST_CHANGED` list follows at
@@ -38,6 +44,24 @@ unmodified game shows).
 A party description is sanitised on the server: only printable ASCII (0x20 to 0x7E) is kept, the
 ends are trimmed and it is cut to `MAX_DESCRIPTION_LENGTH` (48) characters.
 
+### Joining
+
+A join is atomic for the newcomer: it is added with its slot, gets `INFO` and `SLOTS` (its member
+list), and only then do other members' relayed frames reach it and the others hear `JOINED` (with
+its slot, for clients that read `SLOTS`) and `SLOTS`. Nothing a newcomer receives comes from a
+member it does not know yet. Frames members sent before then are not delivered to it, since they
+were sent to the party it had not joined.
+
+### Match state
+
+The host says where its match stands with `STATE`: `STAGING` (players gather; the default for a
+party whose host never says) or `STARTED`. A started match takes nobody: `JOIN` is answered with
+`MATCH_STARTED`, and `LIST` and `FIND` skip the party, because a newcomer changes the game's client
+count mid-match. A host that can seat newcomers between rounds sends `STARTED` with the
+`STATE_ADMITS_JOINS` flag, or `STAGING` again. While a match runs, a slot whose member leaves is
+retired: no newcomer takes it until the host says `STAGING`, so a late frame from the leaver is never
+taken for someone else's.
+
 ### Adverts
 
 An advert is what a host lists its party with, beside the description: game settings a lobby
@@ -48,8 +72,8 @@ adverts (flag bit 0).
 ### Slots
 
 A client that sets client bit 1 gets `SLOTS` after `INFO` and whenever a member joins or leaves. A
-member keeps its slot while it is in the party; a newcomer takes the lowest free one, and the host
-starts at 0.
+member keeps its slot while it is in the party; a newcomer takes the lowest free one below the
+room's size that is not retired, and the host starts at 0.
 
 ## Game families
 
@@ -73,10 +97,47 @@ other reason.
   target 0 sends it to every other member, and a session id sends it to that member only.
 - **`RELAY`**: any member may send to any other. Target 0 sends it to every other member, a session
   id to that member only. It is for games whose players all talk to each other (Up Your Arsenal's
-  game rooms), has its own rate and never goes over UDP.
+  game rooms), never goes over UDP, and is delivered as [below](#relay-delivery).
 - **`CHAT`**: goes to the members with the sender's id.
 - **`TIME`** lets each game stamp its data against one clock: from its send time, the echo and the
   server's time, a client estimates the round trip and its offset to the server's clock.
+
+## Relay delivery
+
+The server stamps each relayed frame with its sender's id, keeps one sender's frames in order to
+each receiver and never sends them outside the party. It reads only the first bytes of a payload
+([relay payloads](protocol.md#relay-payloads)) to sort a frame as reliable (events, spawns,
+objects, room state) or replaceable (movement):
+
+- **Rates.** Only replaceable frames are dropped over the sender's relay rate. Reliable ones are
+  limited only against floods no game reaches ([limits.md](limits.md#relayed-frames)).
+- **Slow receivers.** A receiver whose connection stops taking writes (a map load, a stalled
+  socket) gets replaceable state held for it, the newest per sender, channel and local player; an
+  older one held is dropped as replaced. Reliable frames still go out, each after the held state of
+  its own sender, so no sender's order changes. When the receiver reads again the held state follows,
+  in the order it was last replaced. A receiver that lets `RELAY_BACKLOG_BYTES` pile up is closed.
+- **Authority.** Kinds only a host sends (room state, the wide settings and match end) are counted
+  and logged when a member sends them, or dropped with `RELAY_AUTHORITY=enforce`.
+
+## Compatibility
+
+A client that ends `HELLO` with [its details](protocol.md#hello-client-details) is matched against
+the host of the party it asks for: a different relay protocol, or a room with more slots than its
+game shows, is refused with `INCOMPATIBLE` and what differs. A client that says nothing is protocol
+0, so older clients keep playing with each other, and not with newer builds that relay differently.
+Up Your Arsenal's PAL and NTSC-U discs share one family; an NTSC-U game, which shows 8 players, says
+width 8 and is kept out of wider rooms. Each party's family, size and the protocol, disc and build
+of each member are logged at create and join.
+
+## Statistics
+
+Every session counts the relayed frames and bytes it sent and was sent, the frames dropped on its
+way by reason (`rate`, `flood`, `size`, `authority`, `outside` a party, `away`, `replaced` for a
+slow receiver, `closed`), and the deepest queue it had. Every `STATS_LOG_SECONDS` (10) each party
+that relayed anything logs one line with its totals since the last, then one line per member that
+lost frames. Each drop is also logged as it happens, one line per `DROP_LOG_SECONDS` (5) per session
+with the sender, receiver, party, kind, channel and size, and the drops held back since the last
+line. There is no statistics endpoint; the log is where a test run counts them.
 
 ## Resuming
 
@@ -94,19 +155,29 @@ A client that sets client bit 2 promises `TIME` every few seconds: silent for
 `KEEP_ALIVE_IDLE_SECONDS` (30, long enough for a map load), it is closed and leaves its party as on
 a disconnect (a host's party then goes on as a host's leaving decides).
 
+Any packet counts as hearing from a client. One that cannot keep talking through a load says
+`LOADING` with the seconds it may be silent (at most `LOAD_IDLE_SECONDS`, 120); until then neither
+silence rule applies to it, and `LOADING` 0 ends the window early.
+
 ## Host handover
 
 The host sends `HOST_CHANGED` with the members that may follow it, the first choice first,
 replacing its last list (decline byte 0). A new host that cannot take over says so with decline
 byte 1, and the next one is asked.
 
+A host that leaves on purpose, or whose connection drops without client bit 0, is followed at once:
+everyone hears `HOST_CHANGED`, then `LEFT` with the old host's id and `SLOTS`.
+
 A host's connection dropping makes the party wait for `HOST_GRACE_SECONDS` (15): it can come back
 as above, nobody can join or find the party meanwhile, and nothing is forwarded to it. Then the first
 of the host's last `HOST_CHANGED` list who is there hosts, everyone is told with `HOST_CHANGED` (the
 epoch grows by one at each change), and the old host stays as a member whose slot waits out the
 rest of its time: if it comes back, `INFO` tells it the host and epoch of the party it finds. A host
-that leaves on purpose is followed at once. A party whose host named nobody, or with nobody left to
-follow, ends with `END`.
+that leaves on purpose is followed at once. When nobody on the host's list can follow, a party of
+a family in `HOST_ELECTION_FAMILIES` (Up Your Arsenal's, whose games can host again) goes to the
+member in the lowest slot that is connected, not declining and not joining, the same choice on
+every console. A party of another family whose host named nobody, or with nobody left to follow,
+ends with `END`.
 
 ## UDP
 

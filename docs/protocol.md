@@ -27,7 +27,7 @@ messages 1 to 256.
 
 | Id | Packet | Direction | Payload |
 |---|---|---|---|
-| 0 | `HELLO` | client → server or hub | version string, display name string, then the [client bits](#hello-client-bits) byte, optional |
+| 0 | `HELLO` | client → server or hub | version string, display name string, then the [client bits](#hello-client-bits) byte, optional, then [what the client plays](#hello-client-details), optional |
 | | | server or hub → client | session id int |
 | 1 | `PARTY` | both | opcode byte, then as [below](#party-opcodes) |
 | 2 | `CHAT` | client → server | message string |
@@ -57,16 +57,16 @@ Behaviour: [game-server.md](game-server.md#parties).
 
 | Opcode | Name | Direction | Payload |
 |---|---|---|---|
-| 0 | `CREATE` | client → server | description string, optional (an empty body means none), then the game family string, optional; answered with `INFO` |
-| 1 | `JOIN` | client → server | join code string (6 characters, any case), then the game family string, optional |
+| 0 | `CREATE` | client → server | description string, optional (an empty body means none), then the game family string, optional, then the players byte (game slots the console fills, 1 to 4, default 1), optional, then the size byte (game slots the room holds, 0 or absent: the family's), optional; answered with `INFO` |
+| 1 | `JOIN` | client → server | join code string (6 characters, any case), then the game family string, optional, then the players byte, optional |
 | 2 | `LEAVE` | client → server | none |
 | 3 | `INFO` | server → client | code string, host id int, member count byte, then id int + name string per member, then description string; once either means something, the host's epoch int, then the count byte and ids int of the members away |
-| 4 | `JOINED` | server → members | id int, name string |
+| 4 | `JOINED` | server → members | id int, name string, then, to clients that read `SLOTS`, the newcomer's slot byte |
 | 5 | `LEFT` | server → members | id int |
 | 6 | `END` | server → members | none; the host left, so the party is gone |
-| 7 | `FIND` | client → server | the game family string, optional; answered with `INFO` |
+| 7 | `FIND` | client → server | the game family string, optional, then the players byte, optional; answered with `INFO` |
 | 8 | `LIST` | client → server | the game family string, optional, then a flags byte, optional (bit 0: with adverts); allowed in or out of a party |
-| | | server → client | count byte (at most `MAX_LISTED_PARTIES`, 32), then per party: code string, host name string, member count byte, max party size byte, description string; with adverts, the advert's length short and its bytes |
+| | | server → client | count byte (at most `MAX_LISTED_PARTIES`, 32), then per party: code string, host name string, players byte (game slots filled: the member count for clients that never say), size byte (game slots), description string; with adverts, the advert's length short and its bytes |
 | 9 | `HOST_CHANGED` | client → server | decline byte, count byte, then id int per member; from the host only (else `NOT_HOST`) |
 | | | server → members | new host id int, epoch int (one more at each change) |
 | 10 | `RESUME` | client → server | party code string, session id int, resume token long; asked after `HELLO` on a new connection |
@@ -75,6 +75,8 @@ Behaviour: [game-server.md](game-server.md#parties).
 | 12 | `KICKED` | server → member | none; the host removed it from the party |
 | 13 | `ADVERT` | client → server | opaque bytes to the end of the frame, at most `MAX_ADVERT_LENGTH` (512); from the host only (else `NOT_HOST`, or `NOT_IN_PARTY` outside a party) |
 | 14 | `SLOTS` | server → members that read it | count byte, then id int + slot byte per member; only to clients that set [client bit](#hello-client-bits) 1 (2) |
+| 15 | `STATE` | client → server | state byte (0 `STAGING`, 1 `STARTED`), then a flags byte, optional (bit 0, `STATE_ADMITS_JOINS`: a started match still takes newcomers); from the host only (else `NOT_HOST`); no answer. An unknown state closes the connection |
+| 16 | `LOADING` | client → server | seconds short: the client may be silent that long (at most `LOAD_IDLE_SECONDS`, 120), as while it loads a map; 0 ends it; no answer |
 
 ## UI opcodes
 
@@ -168,6 +170,8 @@ closes the connection.
 | 11 | `SESSION_INVALID` | an unknown, expired or ended token |
 | 12 | `TRY_LATER` | too many wrong passwords from the address, the hub unreachable, its database down, or a request over the hub's rate |
 | 13 | `NOT_LOGGED_IN` | a stats write on a hub connection with no account login |
+| 14 | `MATCH_STARTED` | the party's match is running and its host takes no newcomers |
+| 15 | `INCOMPATIBLE` | the client cannot play in that party; a string follows: `protocol N` (the party plays relay protocol N), `width N` (the room has N slots, more than the client's game shows), or, answering `HELLO`, `update N` (the server takes relay protocol N or later; the connection closes) |
 
 ## Feature bits
 
@@ -198,6 +202,38 @@ The optional byte after the name in `HELLO`. What each promise changes is in
 | 0 | 1 | `CLIENT_RESUMES` | comes back with `RESUME` after a drop |
 | 1 | 2 | `CLIENT_SLOTS` | reads `SLOTS` |
 | 2 | 4 | `CLIENT_KEEPS_ALIVE` | sends `TIME` every few seconds |
+
+## HELLO client details
+
+Newer clients end `HELLO`, after the client bits, with what they play. Each field is optional, in
+this order, and a client that stops before one gets the default.
+
+| Field | Default | Meaning |
+|---|---|---|
+| relay protocol, unsigned short | 0 | The `RELAY` payloads the client speaks. Every member of a party speaks the host's: a different one is refused with `INCOMPATIBLE`. Below `MIN_CLIENT_PROTOCOL` the hello is refused |
+| build string | empty | Up to 32 characters, logged only |
+| disc region byte | 0 | `DiscRegion`: 0 unknown, 1 PAL, 2 NTSC-U, 3 NTSC-J; logged |
+| width byte | 0 | The most players a room of the client's game shows; a room with more slots refuses it with `INCOMPATIBLE`, and its own room is no wider. 0: not said |
+
+## Relay payloads
+
+The server relays `RELAY` payloads unread past their first bytes. Up Your Arsenal's port, the one
+game that relays, starts each with a kind byte (`RelayKind`, the port's `mp_protocol.h`); the server
+reads it, and for a room packet its class and channel, to decide what a frame may suffer:
+
+| Kind | Name | Delivery |
+|---|---|---|
+| 1 | `ROOM_PACKET` | class byte, channel byte, then the game's message. Class 2 channel 9 (four pad samples of one local player; bit 25 of the message's word at +0x14 names which) and channel 0 (a player's command; its first byte is the player's slot) are **replaceable**: the newest per sender, channel and player is enough. Every other room packet is reliable. At most 0x600 bytes after the kind, what the game's inbox takes |
+| 2 | `OBJECT` | reliable |
+| 3 | `OBJECT_RELEASE` | reliable |
+| 4 | `OBJECT_WIDE` | reliable, host only |
+| 5 | `MATCH_END_WIDE` | reliable, host only |
+| 6 | `ROOM_STATE` | reliable, host only |
+| 7 | `ROOM_REQUEST` | reliable |
+| other | | no kind: delivered like a reliable frame |
+
+What each delivery means for limits and slow receivers is in
+[game-server.md](game-server.md#relay-delivery) and [limits.md](limits.md#the-game-server).
 
 ## Datagrams
 
