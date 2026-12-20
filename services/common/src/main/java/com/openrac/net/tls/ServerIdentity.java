@@ -1,5 +1,7 @@
 package com.openrac.net.tls;
 
+import com.openrac.identity.ServerKey;
+
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -20,7 +22,7 @@ import java.util.HexFormat;
  * A service's signing key. Replacing a TLS certificate leaves this identity alone.
  */
 
-public final class ServerIdentity {
+public final class ServerIdentity implements ServerKey {
     private static final String ALGORITHM = "Ed25519";
 
     private final KeyPair keys;
@@ -95,6 +97,31 @@ public final class ServerIdentity {
         signer.update(challenge);
 
         return signer.sign();
+    }
+
+    /**
+     * @return The raw Ed25519 public key for player logins and the name directory.
+     */
+
+    @Override
+    public String publicKey() {
+        byte[] encoded = getPublicKey().getEncoded();
+
+        return HexFormat.of().formatHex(encoded, encoded.length - 32, encoded.length);
+    }
+
+    /**
+     * @param bytes The challenge or directory record.
+     * @return The service's signature in wire format.
+     */
+
+    @Override
+    public String sign(byte[] bytes) {
+        try {
+            return HexFormat.of().formatHex(signChallenge(bytes));
+        } catch (GeneralSecurityException exception) {
+            throw new IllegalStateException(exception);
+        }
     }
 
     /**

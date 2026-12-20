@@ -11,6 +11,12 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import com.openrac.identity.Login;
+import com.openrac.identity.PlayerKeys;
+import com.openrac.identity.ServerKey;
+import com.openrac.identity.ServerKeys;
+import com.openrac.net.NetworkConstants;
+
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -88,6 +94,35 @@ public class ServerTlsTests {
             Assertions.assertEquals(1, slots.availablePermits());
         }
 
+        @Test
+        @DisplayName("Player challenges use separate authenticated hub and game identities")
+        void testLoginIdentities() {
+            ServerTls hub = ServerTls.load(data.resolve("hub"));
+            ServerTls game = ServerTls.load(data.resolve("game"));
+
+            Assertions.assertNotEquals(hub.getIdentity().publicKey(), game.getIdentity().publicKey());
+            for (ServerTls tls : new ServerTls[] { hub, game }) {
+                EmbeddedChannel server = new EmbeddedChannel(tls.secure(new ChannelInboundHandlerAdapter(), false));
+                EmbeddedChannel client = new EmbeddedChannel(ServerTls.hubClient(tls).newHandler(server.alloc(), "localhost", 7177));
+
+                try {
+                    ServerKey key = ServerKeys.forChannel(server);
+
+                    Assertions.assertSame(tls.getIdentity(), key);
+                    Assertions.assertEquals(0, Login.feature(server, key, NetworkConstants.CLIENT_KEYS));
+                    transfer(client, server);
+                    transfer(server, client);
+                    transfer(client, server);
+                    Assertions.assertEquals(0, Login.feature(server, key, NetworkConstants.CLIENT_SLOTS));
+                    Assertions.assertEquals(NetworkConstants.FEATURE_KEYS, Login.feature(server, key, NetworkConstants.CLIENT_KEYS));
+                    Assertions.assertTrue(PlayerKeys.verify(key.publicKey(), "record", key.sign("record".getBytes(StandardCharsets.UTF_8))));
+                } finally {
+                    client.finishAndReleaseAll();
+                    server.finishAndReleaseAll();
+                }
+            }
+        }
+
         /**
          * Checks that the frame length survives detection intact.
          */
@@ -98,6 +133,7 @@ public class ServerTlsTests {
             EmbeddedChannel server = new EmbeddedChannel(ServerTls.load(data).secure(new ChannelInboundHandlerAdapter(), false));
 
             Assertions.assertTrue(server.writeInbound(Unpooled.copyInt(42)));
+            Assertions.assertEquals(0, Login.feature(server, ServerKeys.forChannel(server), NetworkConstants.CLIENT_KEYS));
 
             ByteBuf frame = server.readInbound();
 

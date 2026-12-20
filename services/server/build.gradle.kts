@@ -16,6 +16,7 @@ dependencies {
     implementation(libs.gson)
 
     testImplementation(testFixtures(project(":common")))
+    testImplementation(libs.bcrypt) // Pre-migration account for the TLS login tests.
 }
 
 tasks {

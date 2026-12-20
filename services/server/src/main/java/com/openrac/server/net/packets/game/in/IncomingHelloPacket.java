@@ -2,9 +2,14 @@ package com.openrac.server.net.packets.game.in;
 
 import io.netty.channel.ChannelFutureListener;
 
+import com.openrac.hub.accounts.identity.Names;
+import com.openrac.identity.Login;
+import com.openrac.identity.ServerKey;
+import com.openrac.identity.ServerKeys;
 import com.openrac.net.NetworkConstants;
 import com.openrac.net.packets.DiscRegion;
 import com.openrac.net.packets.Opcodes;
+import com.openrac.net.packets.model.HelloDetails;
 import com.openrac.net.packets.model.InputBuffer;
 import com.openrac.net.packets.out.ErrorPacket;
 import com.openrac.net.packets.out.HelloPacket;
@@ -47,13 +52,12 @@ public class IncomingHelloPacket extends IncomingPacket {
 
         String version = payload.readString();
         String name = payload.readString().strip();
-        // Older clients send none.
-        int features = payload.size() > 0 ? payload.readUnsignedByte() : 0;
-        // Every field after the client bits is optional; older clients send none.
-        int protocol = payload.size() > 0 ? payload.readUnsignedShort() : 0;
-        String build = payload.size() > 0 ? payload.readString() : "";
-        DiscRegion region = payload.size() > 0 ? DiscRegion.get(payload.readUnsignedByte()) : DiscRegion.UNKNOWN;
-        int width = payload.size() > 0 ? payload.readUnsignedByte() : 0;
+        HelloDetails details = HelloDetails.read(payload);
+        int features = details.features();
+        int protocol = details.protocol();
+        String build = details.build();
+        DiscRegion region = details.region();
+        int width = details.width();
 
         // Blank, oversized or control-laden fields only come from a broken client.
         if (!Utils.isValid(version, Constants.MAX_VERSION_LENGTH) || !Utils.isValid(name, Constants.MAX_NAME_LENGTH) || hasControl(name)
@@ -70,6 +74,12 @@ public class IncomingHelloPacket extends IncomingPacket {
             return;
         }
 
+        ServerKey key = ServerKeys.forChannel(connection.getChannel());
+        int keyFeature = Login.feature(connection.getChannel(), key, features);
+
+        // Key servers never display an unauthenticated HELLO as a claimed name.
+        if (key != null) name = Names.guest(name);
+
         Session session = new Session(connection.getChannel(), name, (features & NetworkConstants.CLIENT_RESUMES) != 0,
                 (features & NetworkConstants.CLIENT_SLOTS) != 0, (features & NetworkConstants.CLIENT_KEEPS_ALIVE) != 0);
 
@@ -84,7 +94,7 @@ public class IncomingHelloPacket extends IncomingPacket {
         session.send(new HelloPacket(session.getId()));
 
         // Shipped clients read hello as it was, so UDP comes separately.
-        session.send(new UdpPacket(session.getToken(), Constants.PORT, Constants.FEATURES, session.getResumeToken()));
+        session.send(new UdpPacket(session.getToken(), Constants.PORT, Constants.FEATURES | keyFeature, session.getResumeToken()));
     }
 
     /**

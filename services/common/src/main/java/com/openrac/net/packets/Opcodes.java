@@ -84,7 +84,8 @@ public final class Opcodes {
         TRY_LATER, // Too many attempts, or the hub cannot answer now.
         NOT_LOGGED_IN, // Writing stats needs an account login on this connection.
         MATCH_STARTED, // The party's match is running and takes nobody new.
-        INCOMPATIBLE; // The client cannot play with that party; what differs follows.
+        INCOMPATIBLE, // The client cannot play with that party; what differs follows.
+        ALREADY_PLAYING; // Another session needs signed consent to close.
 
         /**
          * Resolves an error reason from its byte.
@@ -107,7 +108,10 @@ public final class Opcodes {
         CLOSING, // Server is shutting down, so the hub stops listing it.
         VERIFY, // Server asks who a player's session token belongs to.
         VERIFIED, // Hub answers VERIFY with the account, or none.
-        RESULT; // Server reports a finished game for the history and stats.
+        RESULT, // Server reports a finished game for the history and stats.
+
+        NAMES,
+        NAMES_CHANGED;
 
         /**
          * Resolves a hub opcode from its byte.
@@ -149,7 +153,13 @@ public final class Opcodes {
         LOGIN, // Client logs in by name and password, registering a new name.
         LOGGED_IN, // Hub or server says who the client is now.
         TOKEN, // Client proves its hub login to a server.
-        LOGOUT; // Client ends its session at the hub.
+        LOGOUT, // Client ends its session at the hub.
+        BEGIN,
+        CHALLENGE,
+        PROOF,
+        GUEST,
+        IDENTITY,
+        REPLY;
 
         /**
          * Resolves an account opcode from its byte.

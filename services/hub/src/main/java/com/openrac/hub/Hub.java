@@ -11,17 +11,20 @@ import io.netty.util.concurrent.Future;
 
 import com.openrac.hub.accounts.AccountController;
 import com.openrac.hub.accounts.PostgresAccountStore;
+import com.openrac.hub.accounts.identity.NameArchive;
 import com.openrac.hub.database.Database;
 import com.openrac.hub.database.Sql;
 import com.openrac.hub.net.HubChannelInitializer;
 import com.openrac.hub.servers.ServerController;
 import com.openrac.hub.stats.PostgresStatsStore;
 import com.openrac.hub.stats.StatsController;
+import com.openrac.identity.ServerKeys;
 import com.openrac.net.tls.ServerTls;
 import com.openrac.system.Environment;
 import com.openrac.utils.Clock;
 import com.openrac.utils.logger.Log;
 
+import java.nio.file.Path;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -37,6 +40,7 @@ public class Hub {
     private final EventLoopGroup workerGroup = new MultiThreadIoEventLoopGroup(NioIoHandler.newFactory());
 
     private final ServerTls tls;
+    private final Path names;
     private Channel channel;
     private Database database; // Null while accounts live in memory.
 
@@ -54,7 +58,17 @@ public class Hub {
      */
 
     public Hub(ServerTls tls) {
+        this(tls, Path.of(Environment.getString("NAMES_EXPORT", "data/names")));
+    }
+
+    /**
+     * @param tls The hub's TLS and signing keys.
+     * @param names Directory for this hub's public name archive.
+     */
+
+    public Hub(ServerTls tls, Path names) {
         this.tls = tls;
+        this.names = names;
     }
 
     /**
@@ -98,6 +112,8 @@ public class Hub {
             StatsController.setStore(new PostgresStatsStore(sql));
         }
 
+        AccountController.loadKeys(ServerKeys.resolve(tls.getIdentity()));
+
         channel = new ServerBootstrap()
                 .group(bossGroup, workerGroup)
                 .channel(NioServerSocketChannel.class)
@@ -109,6 +125,7 @@ public class Hub {
 
         sweeper.scheduleWithFixedDelay(() -> ServerController.sweep(Clock.now()), 1, 1, TimeUnit.SECONDS);
         sweeper.scheduleWithFixedDelay(AccountController::sweep, Constants.LOGIN_WINDOW_SECONDS, Constants.LOGIN_WINDOW_SECONDS, TimeUnit.SECONDS);
+        sweeper.scheduleWithFixedDelay(() -> Background.run("export names", () -> NameArchive.export(names)), 0, 1, TimeUnit.HOURS);
 
         Log.notice(Constants.NAME + " is listening on " + host + ":" + port + ".");
     }

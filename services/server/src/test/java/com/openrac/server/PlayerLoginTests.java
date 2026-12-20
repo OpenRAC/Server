@@ -1,0 +1,235 @@
+package com.openrac.server;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+
+import com.openrac.TestKeys;
+import com.openrac.hub.accounts.AccountController;
+import com.openrac.hub.accounts.MemoryAccountStore;
+import com.openrac.hub.accounts.identity.Change;
+import com.openrac.hub.net.HubChannelInitializer;
+import com.openrac.identity.PlayerKeys;
+import com.openrac.identity.ServerKey;
+import com.openrac.identity.ServerKeys;
+import com.openrac.net.NetworkConstants;
+import com.openrac.net.packets.DiscRegion;
+import com.openrac.net.packets.Opcodes;
+import com.openrac.net.packets.Packets;
+import com.openrac.net.packets.model.InputBuffer;
+import com.openrac.net.packets.out.AccountPacket;
+import com.openrac.net.packets.out.HelloPacket;
+
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+
+/**
+ * Signed logins on the same embedded pipelines used by legacy clients.
+ */
+
+@DisplayName("Player key login")
+class PlayerLoginTests {
+    private final Client game = new Client();
+    private final Client hub = new Client(new HubChannelInitializer());
+    private ServerKey device;
+    private String root;
+
+    /**
+     * Loads the two public records produced by the launcher.
+     */
+
+    @BeforeEach
+    void setup() throws Exception {
+        ServerKeys.install(TestKeys.create());
+        AccountController.setStore(new MemoryAccountStore());
+        AccountController.loadKeys(ServerKeys.current());
+        List<String> records = new String(getClass().getResourceAsStream("/public-records.txt").readAllBytes(), StandardCharsets.UTF_8).lines().toList();
+        Change start = Change.read(records.getFirst());
+
+        root = start.root();
+        device = TestKeys.fixture(11, start.value());
+        for (String record : records.subList(0, 2)) AccountController.directory().request("apply:" + record, "", 100);
+
+        game.send(new HelloPacket("1", "Nick", NetworkConstants.CLIENT_KEYS));
+        game.readGreeting();
+        Assertions.assertNotEquals(0, game.features & NetworkConstants.FEATURE_KEYS);
+        hub.send(new HelloPacket("rac3-online-1", "Nick", 14, 1, "12345678", DiscRegion.PAL, 16));
+        hub.receive(Packets.HELLO);
+        InputBuffer offer = hub.receive(Packets.UDP);
+
+        offer.readLong();
+        offer.readInt();
+        Assertions.assertEquals(NetworkConstants.FEATURE_REGIONS | NetworkConstants.FEATURE_SERVERS | NetworkConstants.FEATURE_KEYS, offer.readUnsignedByte());
+    }
+
+    /**
+     * Releases global test configuration.
+     */
+
+    @AfterEach
+    void close() {
+        game.channel.close();
+        hub.channel.close();
+        ServerKeys.install(null);
+        AccountController.setStore(new MemoryAccountStore());
+    }
+
+    /**
+     * @param client Connection asking to sign in.
+     * @return Its signed server challenge.
+     */
+
+    private String challenge(Client client) {
+        client.send(new AccountPacket(Opcodes.Account.BEGIN));
+        InputBuffer reply = client.receive(Packets.ACCOUNT);
+
+        Assertions.assertEquals(Opcodes.Account.CHALLENGE, Opcodes.Account.get(reply.readUnsignedByte()));
+        String value = reply.readString();
+        int split = value.lastIndexOf(':');
+
+        Assertions.assertTrue(PlayerKeys.verify(ServerKeys.current().publicKey(), value.substring(0, split), value.substring(split + 1)));
+        return value;
+    }
+
+    @Test
+    @DisplayName("The two-disc HELLO keeps party capabilities alongside the key challenge")
+    void testHello() {
+        int flags = NetworkConstants.CLIENT_KEYS | NetworkConstants.CLIENT_KEEPS_ALIVE | NetworkConstants.CLIENT_SLOTS;
+
+        Assertions.assertEquals(14, flags);
+        Assertions.assertEquals(Opcodes.Error.MATCH_STARTED, Opcodes.Error.get(14));
+        Assertions.assertEquals(Opcodes.Error.INCOMPATIBLE, Opcodes.Error.get(15));
+        Assertions.assertEquals(Opcodes.Error.ALREADY_PLAYING, Opcodes.Error.get(16));
+        for (DiscRegion region : List.of(DiscRegion.PAL, DiscRegion.NTSC_U)) {
+            Client player = new Client();
+            int width = region == DiscRegion.PAL ? 16 : 8;
+
+            try {
+                player.send(new HelloPacket("rac3-online-1", "Nick", flags, 1, "12345678", region, width));
+                player.readGreeting();
+                Session session = SessionRegistry.get(player.id);
+
+                Assertions.assertEquals(Constants.FEATURES | NetworkConstants.FEATURE_KEYS, player.features);
+                Assertions.assertEquals(1, session.getProtocol());
+                Assertions.assertEquals("12345678", session.getBuild());
+                Assertions.assertEquals(region, session.getRegion());
+                Assertions.assertEquals(width, session.getWidth());
+                Assertions.assertTrue(session.canReadSlots());
+                Assertions.assertTrue(session.hasKeepAlive());
+                Assertions.assertFalse(session.resumes());
+                Assertions.assertTrue(challenge(player).startsWith("openrac-challenge-v1:GAME:"));
+            } finally {
+                player.channel.close();
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("Omitting HELLO flags keeps the legacy offer and relay defaults")
+    void testLegacyHello() {
+        Client legacy = new Client();
+
+        try {
+            legacy.hello("Nick");
+            Session session = SessionRegistry.get(legacy.id);
+
+            Assertions.assertEquals(Constants.FEATURES, legacy.features);
+            Assertions.assertEquals(0, session.getProtocol());
+            Assertions.assertEquals(0, session.getWidth());
+            Assertions.assertEquals(DiscRegion.UNKNOWN, session.getRegion());
+            Assertions.assertEquals("", session.getBuild());
+            Assertions.assertFalse(session.canReadSlots());
+            Assertions.assertFalse(session.hasKeepAlive());
+            Assertions.assertEquals("Guest Nick", session.getName());
+        } finally {
+            legacy.channel.close();
+        }
+    }
+
+    @Nested
+    @DisplayName("Proofs")
+    class ProofTests {
+        @Test
+        @DisplayName("The same account signs in at both services with independent nonces")
+        void testSignedLogin() {
+            for (Client client : List.of(game, hub)) {
+                String answer = TestKeys.answer(challenge(client), root, device, "", false);
+
+                client.send(new AccountPacket(Opcodes.Account.PROOF, answer));
+                InputBuffer result = client.receive(Packets.ACCOUNT);
+
+                Assertions.assertEquals(Opcodes.Account.LOGGED_IN, Opcodes.Account.get(result.readUnsignedByte()));
+                Assertions.assertEquals(1, result.readLong());
+                Assertions.assertEquals("Nick", result.readString());
+                Assertions.assertEquals("", result.readString());
+                client.send(new AccountPacket(Opcodes.Account.PROOF, answer));
+                Assertions.assertEquals(Opcodes.Error.SESSION_INVALID, client.receiveError());
+            }
+
+            Assertions.assertEquals(root, SessionRegistry.get(game.id).getPlayerKey());
+            Assertions.assertEquals("Nick #" + root.substring(0, 4).toUpperCase(java.util.Locale.ROOT), SessionRegistry.get(game.id).getName());
+            Assertions.assertEquals(1, AccountController.getAccount(hub.channel).id());
+        }
+
+        @Test
+        @DisplayName("Tampering consumes the challenge and cross-service replay fails")
+        void testBadSignature() {
+            String answer = TestKeys.answer(challenge(game), root, device, "", false);
+
+            challenge(hub);
+            hub.send(new AccountPacket(Opcodes.Account.PROOF, answer));
+            Assertions.assertEquals(Opcodes.Error.SESSION_INVALID, hub.receiveError());
+            game.send(new AccountPacket(Opcodes.Account.PROOF, answer.replace(":0:", ":1:")));
+            Assertions.assertEquals(Opcodes.Error.SESSION_INVALID, game.receiveError());
+            game.send(new AccountPacket(Opcodes.Account.PROOF, answer));
+            Assertions.assertEquals(Opcodes.Error.SESSION_INVALID, game.receiveError());
+            Assertions.assertEquals(0, SessionRegistry.get(game.id).getAccountId());
+        }
+
+        @Test
+        @DisplayName("The second connection needs signed consent to close the first")
+        void testSingleSession() {
+            Client second = new Client();
+
+            try {
+                second.hello("name");
+                game.send(new AccountPacket(Opcodes.Account.PROOF, TestKeys.answer(challenge(game), root, device, "", false)));
+                game.receive(Packets.ACCOUNT);
+                second.send(new AccountPacket(Opcodes.Account.PROOF, TestKeys.answer(challenge(second), root, device, "", false)));
+                Assertions.assertEquals(Opcodes.Error.ALREADY_PLAYING, second.receiveError());
+                second.send(new AccountPacket(Opcodes.Account.PROOF, TestKeys.answer(challenge(second), root, device, "", true)));
+                second.receive(Packets.ACCOUNT);
+                Assertions.assertFalse(game.channel.isActive());
+            } finally {
+                second.channel.close();
+            }
+        }
+    }
+
+    @Nested
+    @DisplayName("Guest identities")
+    class GuestTests {
+        @Test
+        @DisplayName("A guest has no stats grant and cannot use a claimed label")
+        void testGuest() {
+            for (Client client : List.of(game, hub)) {
+                challenge(client);
+                AccountPacket packet = new AccountPacket(Opcodes.Account.GUEST, "Nick");
+
+                packet.writeString("e".repeat(64));
+                client.send(packet);
+                InputBuffer reply = client.receive(Packets.ACCOUNT);
+
+                Assertions.assertEquals(Opcodes.Account.LOGGED_IN, Opcodes.Account.get(reply.readUnsignedByte()));
+                Assertions.assertEquals(0, reply.readLong());
+                Assertions.assertEquals("Guest #EEEE", reply.readString());
+            }
+
+            Assertions.assertEquals("e".repeat(64), SessionRegistry.get(game.id).getInstallId());
+            Assertions.assertNull(AccountController.getAccount(hub.channel));
+        }
+    }
+}

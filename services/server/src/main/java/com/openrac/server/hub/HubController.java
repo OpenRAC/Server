@@ -223,7 +223,10 @@ public class HubController {
             return;
         }
 
-        session.setAccountId(accountId);
+        // A delayed legacy token cannot replace an authenticated key.
+        if (!session.getPlayerKey().isEmpty()) return;
+
+        session.identify(name, "", session.getInstallId(), accountId);
         session.send(new AccountPacket(accountId, name, "", false));
 
         Log.info("Session " + session.getId() + " is account " + accountId + " (" + name + ").");

@@ -3,6 +3,11 @@
 The hub keeps the accounts, in PostgreSQL or in memory (see [database.md](database.md)). The
 packets are in [protocol.md](protocol.md#account-opcodes).
 
+See [player keys](player-keys.md) for signed logins, guests, migration and the
+public name directory. The password and token flows below describe legacy
+clients. Key-enabled hubs allow existing password accounts to migrate over TLS
+and disable new password registration.
+
 ## Logging in
 
 The game's flow is kept: a name nobody has registers on its first login (`ACCOUNT LOGIN`), and later

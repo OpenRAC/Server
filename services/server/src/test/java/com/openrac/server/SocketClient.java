@@ -10,6 +10,7 @@ import com.openrac.net.packets.model.InputBuffer;
 import com.openrac.net.packets.model.OutgoingPacket;
 import com.openrac.net.packets.out.HelloPacket;
 
+import javax.net.SocketFactory;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
@@ -31,11 +32,12 @@ class SocketClient implements AutoCloseable {
     /**
      * Connects to a port on the loopback address.
      * @param port The service's port.
+     * @param factory Plain TCP for old spectators or TLS for account operations.
      */
 
-    SocketClient(int port) {
+    SocketClient(int port, SocketFactory factory) {
         try {
-            socket = new Socket("127.0.0.1", port);
+            socket = factory.createSocket("127.0.0.1", port);
             socket.setSoTimeout(READ_TIMEOUT_MILLIS);
             input = new DataInputStream(socket.getInputStream());
             output = new DataOutputStream(socket.getOutputStream());

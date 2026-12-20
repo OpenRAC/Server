@@ -16,6 +16,8 @@ build/
 
 # The stored mod sets.
 /data/
+/names.mv
+/names.mv.*
 
 # macOS
 .DS_Store

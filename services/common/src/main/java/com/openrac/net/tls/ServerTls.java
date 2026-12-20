@@ -159,6 +159,14 @@ public final class ServerTls {
     }
 
     /**
+     * @return The service's persistent identity, available before the listener binds.
+     */
+
+    public ServerIdentity getIdentity() {
+        return identity;
+    }
+
+    /**
      * @param channel A player connection on this listener.
      * @return The identity for future login challenges and server list entries.
      */

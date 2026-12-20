@@ -33,7 +33,9 @@ public class Session {
     private static final SecureRandom random = new SecureRandom();
 
     private final int id;
-    private final String name;
+    private volatile String name;
+    private volatile String playerKey = "";
+    private volatile String installId = "";
     private volatile Channel channel; // Replaced when the player resumes.
 
     // Read from other members' threads, written under the party lock.
@@ -133,6 +135,21 @@ public class Session {
         }
 
         udp.writeAndFlush(new DatagramPacket(Unpooled.wrappedBuffer(datagram), address));
+    }
+
+    /**
+     * Binds the server-selected name and verified identity.
+     * @param name Public label.
+     * @param playerKey Stable account key or empty for guests.
+     * @param installId Scoped installation id.
+     * @param accountId Existing stats account or zero.
+     */
+
+    public void identify(String name, String playerKey, String installId, long accountId) {
+        this.name = name;
+        this.playerKey = playerKey;
+        this.installId = installId;
+        this.accountId = accountId;
     }
 
     /**
@@ -267,6 +284,22 @@ public class Session {
 
     public int getId() {
         return id;
+    }
+
+    /**
+     * @return Stable identity for account bans and sessions.
+     */
+
+    public String getPlayerKey() {
+        return playerKey;
+    }
+
+    /**
+     * @return Per-server device ban identifier.
+     */
+
+    public String getInstallId() {
+        return installId;
     }
 
     /**

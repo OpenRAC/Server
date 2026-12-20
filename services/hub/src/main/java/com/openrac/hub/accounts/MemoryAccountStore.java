@@ -1,7 +1,12 @@
 package com.openrac.hub.accounts;
 
+import com.openrac.hub.accounts.identity.NameLog;
+import com.openrac.hub.accounts.identity.Profile;
+
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
@@ -15,7 +20,86 @@ public class MemoryAccountStore implements AccountStore {
     private final Map<Long, Account> byId = new HashMap<>();
     private final Map<String, Held> sessions = new HashMap<>(); // Keyed by token hash.
 
+    private final List<String> log = new ArrayList<>();
     private long nextId = 1;
+
+    /**
+     * @param verified Fully replayed public log for an empty account store.
+     */
+
+    @Override
+    public synchronized void restore(NameLog verified) {
+        // Never merge a public archive into a password database.
+        if (!log.isEmpty() || !byId.isEmpty()) throw new IllegalStateException("Occupied account store.");
+
+        nextId = 1 + verified.rebuild(profile -> {
+            // Only named accounts received numeric ids.
+            if (profile.id() == 0 || profile.deleted()) return;
+
+            Account account = new Account(profile.id(), profile.display(), null);
+
+            byName.put(fold(account.name()), account);
+            byId.put(account.id(), account);
+        });
+        for (long index = 1; index <= verified.size(); index++) log.add(verified.entry(index));
+    }
+
+    /**
+     * @return A fresh account id for the first name claim.
+     */
+
+    @Override
+    public synchronized long allocate() {
+        return nextId++;
+    }
+
+    /**
+     * @return Names reserved for password accounts.
+     */
+
+    @Override
+    public synchronized List<String> legacyNames() {
+        return byId.values().stream().filter(account -> account.passwordHash() != null).map(Account::name).toList();
+    }
+
+    /**
+     * @return Verified on replay, in the original hub order.
+     */
+
+    @Override
+    public synchronized List<String> history() {
+        return List.copyOf(log);
+    }
+
+    /**
+     * Stores a public revision and updates the owning account together.
+     * @param profile The next verified revision.
+     * @param sequence The log position.
+     * @param entry The exact signed entry.
+     */
+
+    @Override
+    public synchronized void commit(Profile profile, long sequence, String entry) {
+        long id = profile.id();
+        Account old = byId.get(id);
+
+        // Migration ends every outstanding password session.
+        if (old != null) {
+            byName.remove(fold(old.name()));
+            byId.remove(id);
+            sessions.values().removeIf(held -> held.accountId() == id);
+        }
+
+        // An unnamed initial device has no ladder row yet.
+        if (id != 0 && !profile.deleted()) {
+            Account account = new Account(id, profile.display(), null);
+
+            byName.put(fold(account.name()), account);
+            byId.put(id, account);
+        }
+
+        log.add(entry);
+    }
 
     /**
      * @param name An account name, in any case.

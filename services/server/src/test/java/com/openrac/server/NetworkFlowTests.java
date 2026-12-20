@@ -1,5 +1,6 @@
 package com.openrac.server;
 
+import at.favre.lib.crypto.bcrypt.BCrypt;
 import io.netty.bootstrap.ServerBootstrap;
 import io.netty.channel.Channel;
 import io.netty.channel.EventLoopGroup;
@@ -16,6 +17,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import com.openrac.hub.Hub;
 import com.openrac.hub.accounts.AccountController;
+import com.openrac.hub.accounts.MemoryAccountStore;
 import com.openrac.net.packets.Opcodes;
 import com.openrac.net.packets.Packets;
 import com.openrac.net.packets.model.InputBuffer;
@@ -26,10 +28,17 @@ import com.openrac.net.tls.ServerTls;
 import com.openrac.server.hub.HubController;
 import com.openrac.server.net.ServerChannelInitializer;
 
+import javax.net.SocketFactory;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.TrustManagerFactory;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.net.ServerSocket;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.KeyStore;
+import java.security.cert.CertificateFactory;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -47,6 +56,11 @@ public class NetworkFlowTests {
     private final List<SocketClient> clients = new ArrayList<>();
     private final EventLoopGroup group = new MultiThreadIoEventLoopGroup(2, NioIoHandler.newFactory());
     private Hub hub;
+    private final String legacyName = "N" + UUID.randomUUID().toString().substring(0, 8);
+    private SocketFactory sockets = SocketFactory.getDefault();
+
+    @TempDir
+    Path data;
 
     private int hubPort;
     private int gamePort;
@@ -54,13 +68,17 @@ public class NetworkFlowTests {
 
     /**
      * Starts the hub, then the game server and its link to the hub.
-     * @param data Temporary keys for this test.
      * @throws InterruptedException If binding a port is interrupted.
      */
 
     @BeforeEach
-    public void start(@TempDir Path data) throws InterruptedException {
-        hub = new Hub(ServerTls.load(data.resolve("hub")));
+    public void start() throws InterruptedException {
+        // Key hubs only authenticate existing password accounts.
+        MemoryAccountStore store = new MemoryAccountStore();
+
+        store.create(legacyName, BCrypt.withDefaults().hashToString(4, "lombax".toCharArray()));
+        AccountController.setStore(store);
+        hub = new Hub(ServerTls.load(data.resolve("hub")), data.resolve("names"));
         hubPort = findFreePort();
         gamePort = findFreePort();
 
@@ -86,10 +104,12 @@ public class NetworkFlowTests {
         for (SocketClient client : clients) client.close();
 
         HubController.stop();
-        gameChannel.close().syncUninterruptibly();
+        // The loopback port may be unavailable during setup.
+        if (gameChannel != null) gameChannel.close().syncUninterruptibly();
         group.shutdownGracefully(0, 1, TimeUnit.SECONDS).syncUninterruptibly();
         hub.stop();
         AccountController.sweep();
+        AccountController.setStore(new MemoryAccountStore());
     }
 
     /**
@@ -110,7 +130,7 @@ public class NetworkFlowTests {
      */
 
     private SocketClient connect(int port) {
-        SocketClient client = new SocketClient(port);
+        SocketClient client = new SocketClient(port, sockets);
 
         clients.add(client);
 
@@ -161,7 +181,7 @@ public class NetworkFlowTests {
     }
 
     /**
-     * Logs in at the hub, registering the name.
+     * Logs in to an existing legacy account at the hub.
      * @param client A client that said hello to the hub.
      * @param name The account name.
      * @param password The password.
@@ -176,14 +196,6 @@ public class NetworkFlowTests {
         Assertions.assertEquals(Opcodes.Account.LOGGED_IN, Opcodes.Account.get(payload.readUnsignedByte()));
 
         return payload;
-    }
-
-    /**
-     * @return An account name no other test registered.
-     */
-
-    private static String newName() {
-        return "N" + UUID.randomUUID().toString().substring(0, 8);
     }
 
     @Nested
@@ -246,11 +258,34 @@ public class NetworkFlowTests {
     @Nested
     @DisplayName("Account Tests")
     class AccountTests {
+        /**
+         * Trust only the certificates generated for these two local listeners.
+         */
+
+        @BeforeEach
+        void secureClients() throws Exception {
+            KeyStore trust = KeyStore.getInstance(KeyStore.getDefaultType());
+
+            trust.load(null);
+            for (String service : List.of("hub", "server")) {
+                try (InputStream stream = Files.newInputStream(data.resolve(service).resolve("public/cert.pem"))) {
+                    trust.setCertificateEntry(service, CertificateFactory.getInstance("X.509").generateCertificate(stream));
+                }
+            }
+
+            TrustManagerFactory managers = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+
+            managers.init(trust);
+            SSLContext context = SSLContext.getInstance("TLSv1.3");
+
+            context.init(null, managers.getTrustManagers(), null);
+            sockets = context.getSocketFactory();
+        }
 
         @Test
         @DisplayName("A hub login is proven at the game server through the server's link")
         public void testToken() throws InterruptedException {
-            String name = newName();
+            String name = legacyName;
             SocketClient atHub = connect(hubPort);
 
             atHub.hello(name);
@@ -293,7 +328,7 @@ public class NetworkFlowTests {
         @Test
         @DisplayName("An address past its wrong passwords is told to try later, even with the right one")
         public void testLoginFailures() {
-            String name = newName();
+            String name = legacyName;
             SocketClient owner = connect(hubPort);
 
             owner.hello(name);

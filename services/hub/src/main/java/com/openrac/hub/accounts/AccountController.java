@@ -6,15 +6,23 @@ import io.netty.util.AttributeKey;
 
 import com.openrac.hub.Background;
 import com.openrac.hub.Constants;
+import com.openrac.hub.accounts.identity.Directory;
+import com.openrac.hub.accounts.identity.Profile;
+import com.openrac.identity.Login;
+import com.openrac.identity.PlayerKeys;
+import com.openrac.identity.ServerKey;
 import com.openrac.net.packets.Opcodes;
 import com.openrac.net.packets.model.OutputBuffer;
 import com.openrac.net.packets.out.AccountPacket;
 import com.openrac.net.packets.out.ErrorPacket;
 import com.openrac.net.packets.out.HubPacket;
+import com.openrac.system.Environment;
 import com.openrac.utils.logger.Log;
 
+import java.io.IOException;
 import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
@@ -42,6 +50,149 @@ public class AccountController {
     private static final Map<InetAddress, Integer> failures = new ConcurrentHashMap<>();
 
     private static volatile AccountStore store = new MemoryAccountStore();
+    private static volatile Directory directory;
+    private static final Map<Channel, Long> online = new ConcurrentHashMap<>();
+
+    /**
+     * Loads the signed log after the account store and TLS key.
+     * @param key The same signing identity that answers the hub's challenges.
+     */
+
+    public static void loadKeys(ServerKey key) {
+        Directory loaded = new Directory(store, key);
+        String archive = Environment.getString("NAMES_IMPORT", "");
+
+        // Only an explicitly configured empty hub imports public records.
+        if (loaded.getLog().size() == 0 && !archive.isBlank()) {
+            try {
+                loaded.restore(Path.of(archive));
+            } catch (IOException exception) {
+                throw new IllegalStateException("Cannot import the name archive.", exception);
+            }
+        }
+
+        directory = loaded;
+    }
+
+    /**
+     * @param channel Client requesting a name or device change.
+     * @param address The address charged for password failures.
+     * @param request Public operation.
+     * @param password Separate old password, never included in a signed record.
+     */
+
+    public static void identity(Channel channel, InetAddress address, String request, String password) {
+        // A migration password must never cross a legacy connection.
+        if (directory == null || !directory.getKey().secure(channel)) {
+            Login.refuse(channel);
+            return;
+        }
+
+        Background.run(channel, () -> {
+            String reply;
+
+            try {
+                // Recheck inside the worker to cover queued attempts.
+                if (address != null && !password.isEmpty() && failures.getOrDefault(address, 0) >= Constants.LOGIN_FAILURES)
+                    throw new IllegalArgumentException("busy");
+
+                reply = directory.request(request, password, Instant.now().getEpochSecond());
+            } catch (IllegalArgumentException exception) {
+                String code = exception.getMessage();
+
+                // Parse errors can contain client input. Only send known codes.
+                if (address != null && "password".equals(code)) failures.merge(address, 1, Integer::sum);
+
+                reply = switch (String.valueOf(code)) {
+                    case "password", "busy", "taken", "close", "owner", "stale", "linked", "expired", "cooldown", "missing", "depth" -> code;
+                    default -> "invalid";
+                };
+            }
+
+            channel.writeAndFlush(new AccountPacket(Opcodes.Account.REPLY, reply));
+        });
+    }
+
+    /**
+     * @param channel Connection answering its own challenge.
+     * @param answer Device proof.
+     */
+
+    public static void proof(Channel channel, String answer) {
+        Login.Proof proof = Login.consume(channel, answer);
+
+        // Bad answers consume their nonce before any account lookup.
+        if (proof == null || directory == null) {
+            Login.refuse(channel);
+            return;
+        }
+
+        try {
+            synchronized (directory.getLog()) {
+                Profile profile = directory.getLog().authorize(proof);
+
+                // A revoked device might still hold a valid signing key.
+                if (profile == null || getAccount(channel) != null) {
+                    Login.refuse(channel);
+                    return;
+                }
+
+                // An unnamed player has no ladder row to write yet.
+                if (profile.id() != 0) bind(channel, new Account(profile.id(), profile.display(), null));
+
+                channel.writeAndFlush(new AccountPacket(profile.id(), profile.display(), "", false));
+            }
+        } catch (IllegalArgumentException invalid) {
+            Login.refuse(channel);
+        }
+    }
+
+    /**
+     * @param channel Guest connection without an account or ladder access.
+     * @param name The requested guest label.
+     * @param install The server-scoped device id.
+     */
+
+    public static void guest(Channel channel, String name, String install) {
+        // A guest cannot retain a previous account's stats rights.
+        channel.attr(accountKey).set(null);
+        if (!Login.guest(channel) || directory == null || !PlayerKeys.valid(install)) {
+            Login.refuse(channel);
+            return;
+        }
+
+        channel.writeAndFlush(new AccountPacket(0, directory.getLog().guest(name, install), "", false));
+    }
+
+    /**
+     * @param channel The authenticated connection.
+     * @param account The account entitled to submit stats.
+     */
+
+    private static void bind(Channel channel, Account account) {
+        channel.attr(accountKey).set(account);
+        online.put(channel, account.id());
+        channel.closeFuture().addListener(ignored -> online.remove(channel));
+    }
+
+    /**
+     * @param id Account whose old connections must lose stats access.
+     */
+
+    public static void invalidate(long id) {
+        online.forEach((channel, bound) -> {
+            // Revocation applies to every device already logged in.
+            if (bound == id && online.remove(channel, bound)) channel.attr(accountKey).set(null);
+        });
+    }
+
+    /**
+     * @return The public directory or null on a legacy hub.
+     */
+
+    public static Directory directory() {
+        return directory;
+    }
 
     /**
      * Logs a client in, registering the name when it is new.
@@ -52,6 +203,12 @@ public class AccountController {
      */
 
     public static void login(Channel channel, InetAddress address, String name, String password) {
+        // Upgraded hubs accept the old password only over TLS.
+        if (directory != null && !directory.getKey().secure(channel)) {
+            Login.refuse(channel);
+            return;
+        }
+
         // Bad names and passwords never reach the store.
         if (!isValidName(name) || password.length() < Constants.MIN_PASSWORD_LENGTH || password.length() > Constants.MAX_PASSWORD_LENGTH) {
             channel.writeAndFlush(new ErrorPacket(Opcodes.Error.INVALID_ACCOUNT));
@@ -68,6 +225,12 @@ public class AccountController {
             Account account = store.find(name);
             boolean created = false;
 
+            // A key hub never creates password accounts without signed work.
+            if (directory != null && (account == null || account.passwordHash() == null)) {
+                channel.writeAndFlush(new ErrorPacket(Opcodes.Error.INVALID_ACCOUNT));
+                return;
+            }
+
             // A new name registers with this password.
             if (account == null) {
                 account = store.create(name, BCrypt.withDefaults().hashToString(Constants.PASSWORD_COST, password.toCharArray()));
@@ -78,7 +241,7 @@ public class AccountController {
             if (account == null) account = store.find(name);
 
             // The name's owner chose another password.
-            if (!created && !BCrypt.verifyer().verify(password.toCharArray(), account.passwordHash()).verified) {
+            if (!created && (account.passwordHash() == null || !BCrypt.verifyer().verify(password.toCharArray(), account.passwordHash()).verified)) {
                 // Test channels have no address to count against.
                 if (address != null) failures.merge(address, 1, Integer::sum);
 
@@ -89,9 +252,19 @@ public class AccountController {
 
             String token = createToken();
 
-            channel.attr(accountKey).set(account);
-            store.touch(account.id());
-            store.addSession(hash(token), account.id(), Instant.now().plus(Duration.ofDays(Constants.SESSION_DAYS)));
+            synchronized (store) {
+                // A migration may have committed during the bcrypt check.
+                Account current = store.find(name);
+
+                if (current == null || current.passwordHash() == null || account.id() != current.id()) {
+                    Login.refuse(channel);
+                    return;
+                }
+
+                bind(channel, account);
+                store.touch(account.id());
+                store.addSession(hash(token), account.id(), Instant.now().plus(Duration.ofDays(Constants.SESSION_DAYS)));
+            }
 
             // The log tells a registration from a login.
             Log.info((created ? "Registered" : "Logged in") + " account " + account.id() + " (" + account.name() + ").");
@@ -194,5 +367,6 @@ public class AccountController {
 
     public static void setStore(AccountStore store) {
         AccountController.store = store;
+        directory = null;
     }
 }

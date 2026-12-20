@@ -19,6 +19,7 @@ public class NetworkConstants {
     public static final int FEATURE_REGIONS = 16; // UDP offer's feature bit: the server answers REGIONS.
     public static final int FEATURE_UI = 32; // UDP offer's feature bit: the server answers UI.
     public static final int FEATURE_SERVERS = 64; // UDP offer's feature bit: the hub streams SERVERS.
+    public static final int FEATURE_KEYS = 128; // ACCOUNT supports signed logins.
 
     public static final int MAX_SERVER_NAME_LENGTH = 32; // A game server's name in REGISTER and the lists.
 
@@ -30,6 +31,8 @@ public class NetworkConstants {
     public static final int CLIENT_RESUMES = 1; // HELLO's client bit: this client comes back with RESUME.
     public static final int CLIENT_SLOTS = 2; // HELLO's client bit: this client reads SLOTS.
     public static final int CLIENT_KEEPS_ALIVE = 4; // HELLO's client bit: this client sends TIME every few seconds.
+
+    public static final int CLIENT_KEYS = 8; // HELLO requests player keys.
 
     public static final int STATE_ADMITS_JOINS = 1; // STATE's flag bit: a started match still takes newcomers.
 
