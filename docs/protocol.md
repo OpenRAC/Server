@@ -91,7 +91,7 @@ Behaviour: [game-server.md](game-server.md#parties).
 | 11 | `KICK` | client → server | member id int; from the host only (else `NOT_HOST`) |
 | 12 | `KICKED` | server → member | none; the host removed it from the party |
 | 13 | `ADVERT` | client → server | opaque bytes to the end of the frame, at most `MAX_ADVERT_LENGTH` (512); from the host only (else `NOT_HOST`, or `NOT_IN_PARTY` outside a party) |
-| 14 | `SLOTS` | server → members that read it | count byte, then id int + slot byte per member; only to clients that set [client bit](#hello-client-bits) 1 (2) |
+| 14 | `SLOTS` | server → members that read it | count byte, then id int + slot byte per member, then the party's size byte; only to clients that set [client bit](#hello-client-bits) 1 (2) |
 | 15 | `STATE` | client → server | state byte (0 `STAGING`, 1 `STARTED`), then a flags byte, optional (bit 0, `STATE_ADMITS_JOINS`: a started match still takes newcomers); from the host only (else `NOT_HOST`); no answer. An unknown state closes the connection |
 | 16 | `LOADING` | client → server | seconds short: the client may be silent that long (at most `LOAD_IDLE_SECONDS`, 120), as while it loads a map; 0 ends it; no answer |
 
@@ -247,6 +247,9 @@ reads it, and for a room packet its class and channel, to decide what a frame ma
 | 5 | `MATCH_END_WIDE` | reliable, host only |
 | 6 | `ROOM_STATE` | reliable, host only |
 | 7 | `ROOM_REQUEST` | reliable |
+| 8 | `REPLAY` | reliable: empty, asks the publisher for a directed copy of its objects |
+| 9 | `KINDS` | reliable: empty or one byte, the sender takes typed room packets |
+| 10 | `TYPED` | the game's send flags byte, then a `ROOM_PACKET`'s class, channel and message. Channels 9 and 0 are replaceable as for kind 1 unless a flag of 0x50 asks for reliable delivery; everything else is reliable. At most 0x600 bytes after the kind and flags |
 | other | | no kind: delivered like a reliable frame |
 
 What each delivery means for limits and slow receivers is in
