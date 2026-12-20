@@ -11,6 +11,7 @@ import io.netty.util.concurrent.Future;
 
 import com.openrac.hub.accounts.AccountController;
 import com.openrac.hub.accounts.PostgresAccountStore;
+import com.openrac.hub.accounts.identity.NameArchive;
 import com.openrac.hub.database.Database;
 import com.openrac.hub.database.Sql;
 import com.openrac.hub.net.HubChannelInitializer;
@@ -101,6 +102,7 @@ public class Hub {
 
         sweeper.scheduleWithFixedDelay(() -> ServerController.sweep(Clock.now()), 1, 1, TimeUnit.SECONDS);
         sweeper.scheduleWithFixedDelay(AccountController::sweep, Constants.LOGIN_WINDOW_SECONDS, Constants.LOGIN_WINDOW_SECONDS, TimeUnit.SECONDS);
+        sweeper.scheduleWithFixedDelay(() -> Background.run("export names", NameArchive::export), 0, 1, TimeUnit.HOURS);
 
         Log.notice(Constants.NAME + " is listening on " + host + ":" + port + ".");
     }

@@ -13,6 +13,7 @@ import com.openrac.hub.accounts.Account;
 import com.openrac.hub.accounts.MemoryAccountStore;
 import com.openrac.hub.accounts.identity.Change;
 import com.openrac.hub.accounts.identity.Directory;
+import com.openrac.hub.accounts.identity.NameArchive;
 import com.openrac.hub.accounts.identity.NameLog;
 import com.openrac.hub.accounts.identity.Profile;
 import com.openrac.hub.accounts.identity.RecoveryWait;
@@ -104,6 +105,20 @@ class IdentityTests {
             Assertions.assertNull(store.findSession("previous", Instant.now()));
             Assertions.assertEquals(old.id(), new Directory(store, hub).getLog().profile(root).id());
             Assertions.assertThrows(IllegalArgumentException.class, () -> directory.request(request, "old password", 5));
+        }
+
+        @Test
+        @DisplayName("The hourly copy checks monthly files before publication")
+        void testArchive(@TempDir Path folder) throws IOException {
+            submit(0, 1);
+            NameArchive.write(log, hub, folder, Instant.ofEpochSecond(2));
+            submit(1, 3000000);
+            NameArchive.write(log, hub, folder, Instant.ofEpochSecond(3000001));
+            String[] args = {folder.toString(), hub.publicKey()};
+
+            NameArchive.main(args);
+            java.nio.file.Files.writeString(folder.resolve("1970-01.log"), log.entry(2));
+            Assertions.assertThrows(IllegalArgumentException.class, () -> NameArchive.main(args));
         }
 
         @Test

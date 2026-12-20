@@ -1,0 +1,26 @@
+# Schedule names-hourly on the protected default branch at 0 * * * *.
+when:
+  - event: cron
+    cron: names-hourly
+
+steps:
+  - name: verify-and-copy
+    image: eclipse-temurin:25-jdk
+    environment:
+      NAMES_GIT_TARGET:
+        from_secret: names_git_target
+      NAMES_HUB_KEY:
+        from_secret: names_hub_key
+      NAMES_ADMINS:
+        from_secret: names_admins
+      NAMES_EXPORT: /export
+      GIT_AUTHOR_NAME: OpenRAC Names
+      GIT_AUTHOR_EMAIL: names@openrac.dev
+      GIT_COMMITTER_NAME: OpenRAC Names
+      GIT_COMMITTER_EMAIL: names@openrac.dev
+    volumes:
+      - /srv/openrac/data/names:/export:ro
+    commands:
+      - apt-get update && apt-get install -y git
+      - ./gradlew :hub:shadowJar
+      - bash scripts/copy_names.sh
