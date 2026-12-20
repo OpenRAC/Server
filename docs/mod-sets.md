@@ -1,10 +1,14 @@
 # Mod sets
 
-A small HTTP side-port on each game server (`HTTP_PORT`, 7771, TCP) stores the launcher's mod sets
+Each game server's HTTPS listener (`HTTP_PORT`, 7771, TCP) stores the launcher's mod sets
 behind short codes: what friends type to get the same mods at the same versions. It has nothing to
 do with game traffic and holds only public metadata. No login: a set names catalogue mods and their
 hashes, and the launcher checks everything again and shows it to the player before anything
 changes.
+
+The launcher uses TLS 1.3 and checks the same certificate as the game server on its own port.
+The two ports have separate pins. Legacy HTTP works only with [`ALLOW_PLAIN`](configuration.md#tls-and-signing-keys)
+enabled. Otherwise a plain request receives HTTP 426.
 
 ## Routes
 

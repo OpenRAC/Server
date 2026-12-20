@@ -15,6 +15,11 @@ shadow = "9.5.1"
 # Framing, codecs and the NIO transport.
 netty-codec-base = { module = "io.netty:netty-codec-base", version.ref = "netty" }
 
+# TLS and first-start certificate generation.
+netty-handler = { module = "io.netty:netty-handler", version.ref = "netty" }
+netty-native = { module = "io.netty:netty-tcnative-boringssl-static", version = "2.0.84.Final" }
+bcpkix = { module = "org.bouncycastle:bcpkix-jdk18on", version = "1.87" }
+
 # The HTTP side-port that stores mod sets.
 netty-codec-http = { module = "io.netty:netty-codec-http", version.ref = "netty" }
 

@@ -23,13 +23,28 @@ The server is open source, and anyone can run any part of it. Every setting name
 
 A game reaches a hub through the launcher's server setting (`OPENRAC_SERVER`, host and port).
 
+## Certificates and identity
+
+Private hosts can start with no certificate settings. Back up the `data/tls` directory and
+restrict access to the service user. Each service creates `public/cert.pem` and `key.pem` on
+first start and keeps its Ed25519 pair in `identity.pub` and `identity.pk8`. Never distribute
+the private files. Compare the certificate fingerprint in the startup log with players over
+a trusted channel on first use. A change blocks reconnects until the player verifies it and
+removes the old pin. Keep the signing files when renewing a certificate.
+
+For a public host, set `TLS_CERT` to the PEM chain and `TLS_KEY` to its PKCS#8 PEM key. Use a
+DNS name on the certificate as `REGION_HOST`. In a separate region process connecting to a
+self-signed hub, copy the hub's public certificate over a trusted channel and set `HUB_TLS_CERT`
+to that copy. In `MODE=all` this happens in memory. Legacy clients expose passwords and tokens
+on the network. Set `ALLOW_PLAIN=false` as soon as everyone has upgraded.
+
 ## Ports
 
 | Port | Protocol | Service | Setting |
 |---|---|---|---|
 | 7177 | TCP | the hub | `HUB_PORT` |
 | 7770 | TCP and UDP | a game server: lobbies, game data, UDP game state | `PORT` |
-| 7771 | TCP | a game server's mod set store (HTTP) | `HTTP_PORT` |
+| 7771 | TCP | a game server's mod set store (HTTPS, legacy HTTP optional) | `HTTP_PORT` |
 
 Both TCP and UDP must be open for a game server: game state uses UDP where it gets through, and
 falls back to TCP where it does not (see [game-server.md](game-server.md#udp)).
@@ -71,7 +86,10 @@ Put a `.env` beside `docker-compose.yml` before the first start, with at least
 `DATABASE_PASSWORD` (the PostgreSQL password, `openrac` otherwise) and, for players outside this
 machine's network, `REGION_HOST` (the address they reach the game server on), `REGION` and
 `SERVER_NAME`.
-It also overrides `.env.defaults` inside both containers.
+It also overrides `.env.defaults` inside both containers. Compose persists both identities
+and mounts the hub's public certificate read-only in the game server. Leave the default
+`TLS_DIRECTORY` with these mounts. To use your own pair, bind-mount the certificate directory
+read-only in both services and set `TLS_CERT` and `TLS_KEY` to their container paths.
 
 ### One container per service
 
@@ -81,9 +99,9 @@ Without Compose, the default command runs `server.jar`:
 docker build -t openrac-server .
 docker run -d --name openrac-server -p 7770:7770/tcp -p 7770:7770/udp -p 7771:7771/tcp \
     -v openrac-modsets:/app/data openrac-server
-docker run -d --name openrac-hub -p 7177:7177/tcp openrac-server hub.jar
+docker run -d --name openrac-hub -p 7177:7177/tcp -v openrac-hub:/app/data openrac-server hub.jar
 ```
 
-The `/app/data` volume keeps the mod sets across rebuilds. To listen on another port, set `PORT` and
+The `/app/data` volume keeps keys and any mod sets across rebuilds. To listen on another port, set `PORT` and
 publish the same number on both sides (`-e PORT=9000 -p 9000:9000/tcp -p 9000:9000/udp`): a game
 server tells the hub its port, so the two must match.

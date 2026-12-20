@@ -1,8 +1,17 @@
 # Limits
 
-Every limit below is a setting in `.env.defaults`; see [configuration.md](configuration.md#limits).
+The configurable limits below have settings in `.env.defaults`; see [configuration.md](configuration.md#limits).
 The mod set store has its own, in [mod-sets.md](mod-sets.md#rules). Account login limits are in
 [accounts.md](accounts.md#limits).
+
+## TCP admission
+
+All three listeners share a pool of `MAX_HANDSHAKES` (128) slots in one process. A new connection
+takes a slot before the first byte. The server closes it if TLS has not finished within five seconds
+of acceptance. Partial input never extends the deadline. A completed handshake, admission of a legacy
+client or closure releases the slot. With no free slot the server closes new connections immediately.
+The per-address limit of eight includes pending connections. The hello and HTTP timers run from
+acceptance too.
 
 ## The game server
 

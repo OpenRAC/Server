@@ -9,10 +9,12 @@ import io.netty.channel.MultiThreadIoEventLoopGroup;
 import io.netty.channel.nio.NioIoHandler;
 import io.netty.channel.socket.nio.NioDatagramChannel;
 import io.netty.channel.socket.nio.NioServerSocketChannel;
+import io.netty.handler.ssl.SslContext;
 import io.netty.util.concurrent.Future;
 
 import com.openrac.hub.Hub;
 import com.openrac.net.NetworkConstants;
+import com.openrac.net.tls.ServerTls;
 import com.openrac.server.http.HttpChannelInitializer;
 import com.openrac.server.http.ModSetStore;
 import com.openrac.server.hub.HubController;
@@ -41,6 +43,8 @@ public class Server {
     // One thread accepts connections, the workers run their pipelines.
     private final EventLoopGroup bossGroup = new MultiThreadIoEventLoopGroup(1, NioIoHandler.newFactory());
     private final EventLoopGroup workerGroup = new MultiThreadIoEventLoopGroup(NioIoHandler.newFactory());
+
+    private final ServerTls tls = ServerTls.load("server");
 
     private Channel channel;
     private Channel udpChannel; // The one datagram socket every session shares.
@@ -130,16 +134,19 @@ public class Server {
 
         // One process may run the hub its region registers with, started first.
         if (Constants.MODE == Mode.ALL) {
-            hub = new Hub();
+            hub = new Hub(ServerTls.load("hub"));
             hub.start(host, com.openrac.hub.Constants.PORT);
         }
+
+        // Validate the hub pin before opening the game listener.
+        SslContext hubClient = ServerTls.hubClient(hub == null ? null : hub.getTls());
 
         // Game traffic is small and frequent, so never wait to batch it.
         channel = new ServerBootstrap()
                 .group(bossGroup, workerGroup)
                 .channel(NioServerSocketChannel.class)
                 .childOption(ChannelOption.TCP_NODELAY, true)
-                .childHandler(new ServerChannelInitializer())
+                .childHandler(tls.secure(new ServerChannelInitializer(), false))
                 .bind(host, port)
                 .sync()
                 .channel();
@@ -155,7 +162,7 @@ public class Server {
 
         sweeper.scheduleWithFixedDelay(() -> PartyController.sweep(Clock.now()), 1, 1, TimeUnit.SECONDS);
 
-        HubController.start(workerGroup, HubController.getAddress(Constants.MODE));
+        HubController.start(workerGroup, HubController.getAddress(Constants.MODE), hubClient);
 
         Log.notice(Constants.NAME + " is listening on " + host + ":" + port + " (TCP and UDP), as " + Constants.MODE.getName() + ".");
     }
@@ -178,14 +185,15 @@ public class Server {
         httpChannel = new ServerBootstrap()
                 .group(bossGroup, workerGroup)
                 .channel(NioServerSocketChannel.class)
-                .childHandler(new HttpChannelInitializer(modSets))
+                .childOption(ChannelOption.TCP_NODELAY, true)
+                .childHandler(tls.secure(new HttpChannelInitializer(modSets), true))
                 .bind(host, port)
                 .sync()
                 .channel();
 
         saver.scheduleWithFixedDelay(this::saveModSets, Constants.MODSET_SAVE_MINUTES, Constants.MODSET_SAVE_MINUTES, TimeUnit.MINUTES);
 
-        Log.notice("Mod sets are on " + host + ":" + port + " (HTTP), " + modSets.getSize() + " stored.");
+        Log.notice("Mod sets are on " + host + ":" + port + " (HTTPS), " + modSets.getSize() + " stored.");
     }
 
     /**

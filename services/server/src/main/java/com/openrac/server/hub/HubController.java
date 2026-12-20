@@ -4,10 +4,13 @@ import io.netty.bootstrap.Bootstrap;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelFutureListener;
 import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.ChannelInitializer;
 import io.netty.channel.ChannelOption;
 import io.netty.channel.ChannelPipeline;
 import io.netty.channel.EventLoopGroup;
 import io.netty.channel.socket.nio.NioSocketChannel;
+import io.netty.handler.ssl.SslContext;
+import io.netty.handler.ssl.SslHandler;
 
 import com.openrac.net.netty.PacketChannelInitializer;
 import com.openrac.net.netty.handlers.PacketHandler;
@@ -20,6 +23,7 @@ import com.openrac.net.packets.out.AccountPacket;
 import com.openrac.net.packets.out.ErrorPacket;
 import com.openrac.net.packets.out.HubPacket;
 import com.openrac.net.packets.out.RegisterPacket;
+import com.openrac.net.tls.ServerTls;
 import com.openrac.server.Constants;
 import com.openrac.server.Session;
 import com.openrac.server.SessionRegistry;
@@ -44,6 +48,7 @@ public class HubController {
     private static final AtomicInteger nextRequest = new AtomicInteger(1);
 
     private static EventLoopGroup group;
+    private static SslContext tls;
     private static String host;
     private static int port;
 
@@ -56,12 +61,14 @@ public class HubController {
      * Starts connecting, and reports on a schedule from then on.
      * @param loops The event loops the link runs on.
      * @param address The hub's host:port.
+     * @param client The authenticated TLS configuration for this hub.
      */
 
-    public static void start(EventLoopGroup loops, String address) {
+    public static void start(EventLoopGroup loops, String address, SslContext client) {
         int colon = address.lastIndexOf(':');
 
         group = loops;
+        tls = client;
 
         // IPv6 addresses come in brackets.
         host = address.substring(0, colon).replace("[", "").replace("]", "");
@@ -137,21 +144,43 @@ public class HubController {
                 .group(group)
                 .channel(NioSocketChannel.class)
                 .option(ChannelOption.TCP_NODELAY, true)
-                .handler(getInitializer())
+                .handler(new ChannelInitializer<Channel>() {
+                    /**
+                     * @param link The outbound connection, before TCP connects.
+                     */
+
+                    @Override
+                    protected void initChannel(Channel link) {
+                        SslHandler handler = tls.newHandler(link.alloc(), host, port);
+
+                        handler.setHandshakeTimeout(ServerTls.HANDSHAKE_SECONDS, TimeUnit.SECONDS);
+                        link.pipeline().addLast(handler, getInitializer());
+                    }
+                })
                 .connect(host, port)
                 .addListener((ChannelFutureListener) future -> {
-                    connecting = false;
-
                     // The hub is not up: the next report tries again.
                     if (!future.isSuccess()) {
                         // One line per outage, not one per attempt.
                         if (!warned) Log.warning("Could not reach the hub at " + host + ":" + port + ", retrying.");
 
                         warned = true;
+                        connecting = false;
                         return;
                     }
 
-                    attach(future.channel());
+                    Channel link = future.channel();
+
+                    link.pipeline().get(SslHandler.class).handshakeFuture().addListener(result -> {
+                        // Registration carries a secret and must wait for authentication.
+                        if (result.isSuccess()) attach(link);
+                        else {
+                            Log.warning("TLS to hub " + host + ":" + port + " failed: " + result.cause().getMessage() + ".");
+                            link.close();
+                        }
+
+                        connecting = false;
+                    });
                 });
     }
 
