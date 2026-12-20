@@ -3,6 +3,7 @@ package com.openrac.server.net.packets;
 import io.netty.channel.ChannelHandlerContext;
 
 import com.openrac.net.packets.Packets;
+import com.openrac.server.discovery.Status;
 import com.openrac.server.net.packets.game.in.IncomingAccountPacket;
 import com.openrac.server.net.packets.game.in.IncomingChatPacket;
 import com.openrac.server.net.packets.game.in.IncomingDataPacket;
@@ -29,6 +30,7 @@ public class PacketRouter {
     private static final Map<Packets, com.openrac.net.packets.model.IncomingPacket<ChannelHandlerContext>> hub = new EnumMap<>(Packets.class);
 
     static {
+        game.put(Packets.STATUS, new Status());
         game.put(Packets.HELLO, new IncomingHelloPacket());
         game.put(Packets.PARTY, new IncomingPartyPacket());
         game.put(Packets.CHAT, new IncomingChatPacket());

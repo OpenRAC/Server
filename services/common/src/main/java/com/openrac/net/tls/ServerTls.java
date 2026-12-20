@@ -56,6 +56,8 @@ public final class ServerTls {
         if (context.sessionContext() instanceof OpenSslSessionContext nativeSessions) nativeSessions.setTicketKeys();
 
         Log.notice(directory + " uses " + PROTOCOL + " (" + getProvider() + "), certificate SHA-256 " + fingerprint(certificate) + ".");
+        Log.notice(directory + " TLS public key SHA-256 " + HexFormat.of().formatHex(
+                MessageDigest.getInstance("SHA-256").digest(certificate.getPublicKey().getEncoded())) + ".");
         Log.notice(directory + " Ed25519 public key SHA-256 " + identity.getFingerprint() + ".");
         // Operators need to know when old clients can expose passwords.
         if (allowPlain) Log.warning("ALLOW_PLAIN is enabled. Legacy connections have no encryption.");

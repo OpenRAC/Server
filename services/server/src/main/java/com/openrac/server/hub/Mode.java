@@ -3,12 +3,22 @@ package com.openrac.server.hub;
 import java.util.Locale;
 
 /**
- * What a server process runs: a region that registers with a hub, or a region and its own hub.
+ * What a server process runs: a registered region, a local hub and region, or just the game service.
  */
 
 public enum Mode {
     ALL, // A region and the hub it registers with, in one process.
-    REGION; // Lobbies and game rooms, registered with the hub at HUB_ADDRESS.
+    REGION, // Lobbies and game rooms, registered with the hub at HUB_ADDRESS.
+    STANDALONE, // Listed independently.
+    PRIVATE; // Invite by address only.
+
+    /**
+     * @return Whether to initialize a client, resolve a hub address and register.
+     */
+
+    public boolean registers() {
+        return this == ALL || this == REGION;
+    }
 
     /**
      * Reads a mode from the setting.

@@ -24,7 +24,7 @@ import java.util.Set;
 
 public class PacketRouterTests {
     private static final Set<Packets> FROM_PLAYERS = EnumSet.of(Packets.HELLO, Packets.PARTY, Packets.CHAT, Packets.DATA, Packets.RELAY,
-            Packets.ACCOUNT, Packets.TIME, Packets.UI, Packets.INTEGRITY);
+            Packets.ACCOUNT, Packets.TIME, Packets.UI, Packets.INTEGRITY, Packets.STATUS);
     private static final Set<Packets> FROM_HUB = EnumSet.of(Packets.HUB, Packets.ERROR);
 
     @Nested
@@ -47,9 +47,9 @@ public class PacketRouterTests {
     @DisplayName("Strict Tests")
     class StrictTests {
         @Test
-        @DisplayName("Only the greeting is taken before login")
+        @DisplayName("Only the greeting and discovery are taken before login")
         public void testStrict() {
-            for (Packets packet : FROM_PLAYERS) Assertions.assertEquals(packet != Packets.HELLO, PacketRouter.getGame(packet).isStrict(), packet.name());
+            for (Packets packet : FROM_PLAYERS) Assertions.assertEquals(packet != Packets.HELLO && packet != Packets.STATUS, PacketRouter.getGame(packet).isStrict(), packet.name());
         }
 
         @Test

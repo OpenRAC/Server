@@ -15,6 +15,7 @@ import io.netty.util.concurrent.Future;
 import com.openrac.hub.Hub;
 import com.openrac.net.NetworkConstants;
 import com.openrac.net.tls.ServerTls;
+import com.openrac.server.discovery.Status;
 import com.openrac.server.http.HttpChannelInitializer;
 import com.openrac.server.http.ModSetStore;
 import com.openrac.server.hub.HubController;
@@ -88,6 +89,7 @@ public class Server {
         // A server the hub or its players could not name never starts.
         if (!checkSettings()) System.exit(1);
 
+        Status.settings();
         UiController.load(Path.of(Constants.UI_DIRECTORY));
 
         Server server = new Server();
@@ -138,8 +140,8 @@ public class Server {
             hub.start(host, com.openrac.hub.Constants.PORT);
         }
 
-        // Validate the hub pin before opening the game listener.
-        SslContext hubClient = ServerTls.hubClient(hub == null ? null : hub.getTls());
+        // Only registered modes need hub TLS settings.
+        SslContext hubClient = Constants.MODE.registers() ? ServerTls.hubClient(hub == null ? null : hub.getTls()) : null;
 
         // Game traffic is small and frequent, so never wait to batch it.
         channel = new ServerBootstrap()
@@ -162,7 +164,7 @@ public class Server {
 
         sweeper.scheduleWithFixedDelay(() -> PartyController.sweep(Clock.now()), 1, 1, TimeUnit.SECONDS);
 
-        HubController.start(workerGroup, HubController.getAddress(Constants.MODE), hubClient);
+        if (Constants.MODE.registers()) HubController.start(workerGroup, HubController.getAddress(Constants.MODE), hubClient);
 
         Log.notice(Constants.NAME + " is listening on " + host + ":" + port + " (TCP and UDP), as " + Constants.MODE.getName() + ".");
     }
@@ -216,7 +218,7 @@ public class Server {
         Log.info("Shutting down " + Constants.NAME + "...");
 
         // Players stop being sent here before the ports close.
-        HubController.stop();
+        if (Constants.MODE.registers()) HubController.stop();
 
         // A failed bind leaves no channel to close.
         if (channel != null) channel.close().syncUninterruptibly();
