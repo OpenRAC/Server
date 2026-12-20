@@ -46,7 +46,7 @@ public final class RelayFrame {
 
         kind = payload.length > 0 ? RelayKind.get(Byte.toUnsignedInt(payload[0])) : null;
 
-        // A typed room packet puts the game's send flags between the kind and the class byte.
+        // Typed flags sit between the kind and the class.
         boolean typed = kind == RelayKind.TYPED;
         boolean roomPacket = kind == RelayKind.ROOM_PACKET || typed;
         int classOffset = typed ? 2 : 1;
@@ -60,7 +60,7 @@ public final class RelayFrame {
         channel = channelled ? RoomChannel.get(Byte.toUnsignedInt(payload[channelOffset])) : null;
 
         // Flags asking for reliable delivery keep even movement from being replaced.
-        boolean reliableFlags = typed && (Byte.toUnsignedInt(payload[1]) & RELIABLE_SEND_FLAGS) != 0;
+        boolean reliableFlags = typed && payload.length > 1 && (Byte.toUnsignedInt(payload[1]) & RELIABLE_SEND_FLAGS) != 0;
         int player = reliableFlags ? -1 : getPlayer(channel, payload, messageOffset);
 
         // Without a kind nothing is known; only movement is replaceable.

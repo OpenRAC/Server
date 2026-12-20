@@ -76,7 +76,7 @@ public class RelayStats {
         Session sender = frame.getSender();
         Party party = sender.getParty();
         String to = receiver == null ? "" : " for session " + receiver.getId() + " (" + receiver.getName() + ")";
-        String where = party == null ? "outside a party" : "in party " + party.getCode();
+        String where = party == null ? "outside a party" : "in party " + party.getCode() + " client=" + party.getSlot(sender);
 
         Log.warning("Relay drop (" + reason.name().toLowerCase(Locale.ROOT) + "): from session " + sender.getId() + " (" + sender.getName() + ")" + to + " "
                 + where + ", " + frame.describe() + "; " + held + " more drops since the last line.");

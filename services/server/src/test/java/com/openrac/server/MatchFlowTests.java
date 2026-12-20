@@ -247,8 +247,11 @@ public class MatchFlowTests {
             Assertions.assertArrayEquals(new int[] {member.id, 1}, readJoined(host));
             host.assertSilent();
 
-            // The host's first frame comes from a member it knows.
+            // Discard malformed frames without breaking the next directed replay.
             host.send(new RelayPacket(member.id, new byte[] {2, 1}));
+            host.send(new RelayPacket(member.id, new byte[] {10}));
+            member.assertSilent();
+            host.send(new RelayPacket(member.id, new byte[] {8}));
             Assertions.assertEquals(1, member.receiveRelays().size());
         }
 

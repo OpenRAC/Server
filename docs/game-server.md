@@ -105,9 +105,9 @@ other reason.
 ## Relay delivery
 
 The server stamps each relayed frame with its sender's id, keeps one sender's frames in order to
-each receiver and never sends them outside the party. It reads only the first bytes of a payload
-([relay payloads](protocol.md#relay-payloads)) to sort a frame as reliable (events, spawns,
-objects, room state) or replaceable (movement):
+each receiver and never sends them outside the party. Up Your Arsenal validates
+[relay payloads](protocol.md#relay-payloads) against membership and ownership before
+delivery. Movement may be replaced. Other messages are reliable.
 
 - **Rates.** Only replaceable frames are dropped over the sender's relay rate. Reliable ones are
   limited only against floods no game reaches ([limits.md](limits.md#relayed-frames)).
@@ -118,6 +118,7 @@ objects, room state) or replaceable (movement):
   in the order it was last replaced. A receiver that lets `RELAY_BACKLOG_BYTES` pile up is closed.
 - **Authority.** Kinds only a host sends (room state, the wide settings and match end) are counted
   and logged when a member sends them, or dropped with `RELAY_AUTHORITY=enforce`.
+  Up Your Arsenal also enforces publisher authority at the party regardless of that setting.
 
 ## Compatibility
 

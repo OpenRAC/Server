@@ -33,6 +33,7 @@ public class Party {
     IntegrityRound integrity; // Under the controller lock for one started match.
     private int epoch; // One more at each change of host.
     private volatile byte[] advert = new byte[0]; // Opaque to the server, set by the host.
+    private final Rac3Relay gameRelay;
     private final int size; // Game slots it holds: what its host asked for, within its family's.
     private volatile MatchState state = MatchState.STAGING; // As the host last said.
     private volatile boolean admitsJoins; // Whether a started match still takes newcomers.
@@ -61,6 +62,10 @@ public class Party {
         this.description = description;
         this.family = family;
         this.size = size;
+        this.gameRelay = switch (family) {
+            case "rac3-60-1", "rac3-pal-1", "rac3-ntsc-1" -> new Rac3Relay(this);
+            default -> null;
+        };
 
         members.add(host);
         slots.put(host, 0);
@@ -118,9 +123,13 @@ public class Party {
      * @param sender The member that sent the data.
      * @param target A member's session id, or the broadcast target for every other member.
      * @param frame The relayed frame to deliver.
+     * @param data The complete payload, beginning with the relay kind.
+     * @return Whether the party accepted the frame.
      */
 
-    public void relay(Session sender, int target, RelayFrame frame) {
+    public synchronized boolean relay(Session sender, int target, RelayFrame frame, byte[] data) {
+        if (gameRelay != null && !gameRelay.accept(sender, target, data)) return false;
+
         for (Session member : members) {
             // The sender already has its own data.
             if (member == sender) continue;
@@ -131,6 +140,8 @@ public class Party {
             // Broadcast reaches everyone, otherwise only the named member.
             if (target == NetworkConstants.BROADCAST || member.getId() == target) member.relay(frame);
         }
+
+        return true;
     }
 
     /**
@@ -164,7 +175,7 @@ public class Party {
      * @param session The session joining.
      */
 
-    void add(Session session) {
+    synchronized void add(Session session) {
         joining.add(session);
         slots.put(session, getFreeSlot());
         members.add(session);
@@ -175,7 +186,7 @@ public class Party {
      * @param session The session that joined.
      */
 
-    void admit(Session session) {
+    synchronized void admit(Session session) {
         joining.remove(session);
         if (integrity != null && session.checksData()) integrity.joined();
     }
@@ -185,7 +196,8 @@ public class Party {
      * @param session The session leaving.
      */
 
-    void remove(Session session) {
+    synchronized void remove(Session session) {
+        if (gameRelay != null) gameRelay.leave(session);
         if (integrity != null) integrity.left(session);
         members.remove(session);
         joining.remove(session);
@@ -202,7 +214,9 @@ public class Party {
      * @param admitsJoins Whether a started match still takes newcomers.
      */
 
-    void setState(MatchState state, boolean admitsJoins) {
+    synchronized void setState(MatchState state, boolean admitsJoins) {
+        if (gameRelay != null && this.state != state && state == MatchState.STAGING) gameRelay.staging();
+
         this.state = state;
         this.admitsJoins = admitsJoins;
 
@@ -282,7 +296,9 @@ public class Party {
      * @return The new epoch.
      */
 
-    int changeHost(Session session) {
+    synchronized int changeHost(Session session) {
+        if (gameRelay != null) gameRelay.elect();
+
         host = session;
 
         return ++epoch;

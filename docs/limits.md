@@ -43,7 +43,8 @@ local player, two per console at most, plus events and objects, in rooms of up t
 - **Size**: a room packet may carry 0x600 bytes after its kind, any other frame
   `MAX_RELAY_LENGTH` (2,048) bytes. A larger one is dropped, never struck.
 - **Host kinds** from a member are counted and logged (`RELAY_AUTHORITY=log`), dropped with
-  `enforce`, or let through unread with `off`.
+  `enforce`, or skipped by the generic check with `off`. Up Your Arsenal independently checks
+  [all relay kinds](protocol.md#relay-payloads) before delivery.
 - **Slow receivers**: a connection whose outbound buffer passes `WRITE_HIGH_WATER` (256 KiB) gets
   only the newest movement per sender until it is under `WRITE_LOW_WATER` (64 KiB) again; past
   `RELAY_BACKLOG_BYTES` (8 MiB) queued, it is closed.

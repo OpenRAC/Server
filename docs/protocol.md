@@ -307,9 +307,9 @@ unmodified code.
 
 ## Relay payloads
 
-The server relays `RELAY` payloads unread past their first bytes. Up Your Arsenal's port, the one
-game that relays, starts each with a kind byte (`RelayKind`, the port's `mp_protocol.h`); the server
-reads it, and for a room packet its class and channel, to decide what a frame may suffer:
+For `rac3-60-1`, `rac3-pal-1` and `rac3-ntsc-1` the server checks the whole
+message against its party before forwarding. Older envelopes remain valid. Other families
+keep their own opaque bodies. The first byte is the relay kind.
 
 | Kind | Name | Delivery |
 |---|---|---|
@@ -323,7 +323,51 @@ reads it, and for a room packet its class and channel, to decide what a frame ma
 | 8 | `REPLAY` | reliable: empty, asks the publisher for a directed copy of its objects |
 | 9 | `KINDS` | reliable: empty or one byte, the sender takes typed room packets |
 | 10 | `TYPED` | the game's send flags byte, then a `ROOM_PACKET`'s class, channel and message. Channels 9 and 0 are replaceable as for kind 1 unless a flag of 0x50 asks for reliable delivery; everything else is reliable. At most 0x600 bytes after the kind and flags |
-| other | | no kind: delivered like a reliable frame |
+| other | | invalid for these families |
+
+One item per send. Integers in the relay envelope are big endian. Console fields use little
+endian. Only class 2 is relayed. Typed flags may use bits 0xD0. Lengths below exclude the
+class, channel and optional send flags. Empty, truncated, trailing and unregistered
+application messages are discarded. `INVALID` counts malformed and unauthorized sends
+unless the generic check has already counted `AUTHORITY` for that frame.
+
+| Channels | Bytes | Checks |
+|---|---|---|
+| 0, 10 | 28, 32 | Sender owns slot at byte 0, finite vectors |
+| 1, 2, 3, 4 | 32, 3, 36, 12 | Damage vector, trigger command 1–4, vehicle UID type 3, killer in range or −1 and sender owns victim |
+| 5 | 104 | Command at 12. Probes 128 and 129, host state 0–7, host scores 130 |
+| 7 | 24–128 | Internal byte count, client, op, UID, time, argument, then class data |
+| 9 | 32–59 | 24-byte header, eight input bytes, packed changes, optional 17-byte extension |
+| 11 | 8 | Moby link on levels 41, 42, 45, 51, 52 or 55, index below 256 |
+| 12 | 12 + encoded count | Six bits from word 0 at bit 4. Three sender bits from bit 10. Vehicle word, two-byte player events, script data or objective credits at eight slots or negotiated width |
+| 14, 15 | 36, 16 | Gadget index below 25 and sender owns low nibble of byte 2, impulse target low nibble at 13 |
+| 16 | 88 | Local count 1 or 2 for one account, ratings, team and skin pairs, two 16-byte names, eight-byte clan |
+| 17 | 32 | Local ordinal 0 or 1. Edit 0 or 6, leave 1, host releases 2–4, loaded 8. Only edits carry identity |
+| 18, 19 | 4 | Host answer 0–5, talking flag 0 or 1 to host |
+
+Channel 7 creates (op 0) have total lengths 52, 68, 32, 28, 40 and 28 for classes
+0x109A, 0x109D, 0x109F, 0x19F6, 0x1A1B and 0x1A91 respectively. Updates (1) carry a
+target in the header or a 4, 8, 12, 16 or 52 byte variant selected by the argument.
+Destroy (2) repeats the UID, group (3) appends up to ten unit IDs, request and handoff
+(4 and 5) add a word, claim (6) names the successor. Creators, current owners and
+successors are checked separately. Channel 9 uses bit 25 of word +20 for the sender's
+local ordinal. Its high nibble selects four changes of 5, 10, 15 or 19 bits each, packed
+MSB first and rounded up once. Bit 24 adds the extension.
+
+Kind 2 starts with four 32-bit words for id, type, owner and creator. Type 0 carries 144
+bytes of player data with slot at +84. Type 1 carries 420 bytes of host settings, optionally
+followed by revision and then clock epoch (four bytes each). Released settings have owner
+−1. Kind 3 destroys a known id. Kind 4 carries the id, 736 bytes of extra slots and optional
+revision. Both halves must match target, publisher, id and revision within a party generation.
+Kind 5 carries width then nine bytes per slot over eight, immediately before host scores.
+Host change cancels partial pairs and permits the new host to publish shared settings.
+
+Kind 6 begins with version 1, width, count. Each 30-byte record holds client with sibling
+in bit 7, ready byte, team and skin words (16-bit), eight-byte clan and 16-byte name.
+The optional tail has session and sequence (two 32-bit words) per record. Kind 7 has
+op 1, local ordinal, team, skin and state (16-bit). Its optional 29 bytes hold edit mask,
+32-bit sequence, name and clan. Active names must terminate within 16 bytes and clan tags
+within five. Kind 9's optional byte 1 is a host announcement.
 
 What each delivery means for limits and slow receivers is in
 [game-server.md](game-server.md#relay-delivery) and [limits.md](limits.md#the-game-server).

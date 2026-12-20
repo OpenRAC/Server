@@ -5,6 +5,7 @@ package com.openrac.server.relay;
  */
 
 public enum DropReason {
+    INVALID, // Invalid envelope, sender, or game message.
     RATE, // Replaceable state over its sender's rate.
     FLOOD, // Over the limits no game reaches; the sender is struck.
     SIZE, // Larger than the receiving game takes.

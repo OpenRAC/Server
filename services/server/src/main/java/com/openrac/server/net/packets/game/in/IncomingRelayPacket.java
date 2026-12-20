@@ -13,8 +13,8 @@ import com.openrac.server.relay.RelayStats;
 import com.openrac.utils.logger.Log;
 
 /**
- * Relays game data from one member to another, or to every other. The server reads only the kind
- * byte in front ({@link RelayFrame}): replaceable movement draws from the relay rate and may be
+ * Relays game data from one member to another, or to every other. The relay validates supported game
+ * payloads before forwarding. Replaceable movement draws from the relay rate and may be
  * dropped over it, while events and objects are never rate dropped. Every frame draws from flood
  * limits no game reaches, and every drop is counted and logged.
  */
@@ -75,12 +75,14 @@ public class IncomingRelayPacket extends IncomingPacket {
         }
 
         // A host's kind from a member is counted, and dropped when enforced.
-        if (frame.isHostKind() && !party.isHost(session) && Constants.RELAY_AUTHORITY != RelayAuthority.OFF) {
+        boolean counted = frame.isHostKind() && !party.isHost(session) && Constants.RELAY_AUTHORITY != RelayAuthority.OFF;
+
+        if (counted) {
             stats.drop(DropReason.AUTHORITY, frame, null);
 
             if (Constants.RELAY_AUTHORITY == RelayAuthority.ENFORCE) return;
         }
 
-        party.relay(session, target, frame);
+        if (!party.relay(session, target, frame, data) && !counted) stats.drop(DropReason.INVALID, frame, null);
     }
 }
