@@ -3,6 +3,8 @@ package com.openrac.hub.database;
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 import org.flywaydb.core.Flyway;
+import org.flywaydb.core.api.configuration.FluentConfiguration;
+import org.flywaydb.database.postgresql.PostgreSQLConfigurationExtension;
 
 import com.openrac.utils.logger.Log;
 
@@ -57,7 +59,12 @@ public class Database implements AutoCloseable {
 
         if (!migrate) return;
 
-        int applied = Flyway.configure().dataSource(pool).locations("classpath:db/migration").load().migrate().migrationsExecuted;
+        FluentConfiguration migrations = Flyway.configure().dataSource(pool).locations("classpath:db/migration");
+        // Multiplexed PostgreSQL cannot run migrations under another session's transaction.
+        if ("false".equalsIgnoreCase(System.getenv("FLYWAY_POSTGRESQL_TRANSACTIONAL_LOCK")))
+            migrations.getConfigurationExtension(PostgreSQLConfigurationExtension.class).setTransactionalLock(false);
+
+        int applied = migrations.load().migrate().migrationsExecuted;
 
         Log.notice("Connected to PostgreSQL, " + applied + " migrations applied.");
     }
