@@ -15,8 +15,9 @@ The server is open source, and anyone can run any part of it. Every setting name
 - **A game server on the official hub.** Run the game server alone (the default `MODE=region` and
   `HUB_ADDRESS`), with `REGION` set to your region's code (`US`, `DE`, see
   [region codes](configuration.md#region-codes)), `SERVER_NAME` to the name players see and
-  `REGION_HOST` to your public address, plus `REGION_KEY` if the hub's operators gave you one. Open TCP and UDP 7770. It shows up in every
-  player's list while it runs.
+  `REGION_HOST` to your public address, plus `REGION_KEY` if the hub's operators gave you one. Open TCP and UDP 7770.
+  Enable `ADMIN_ACTIONS=true` to follow the hub's policy. Publication requires an
+  [eligible ban list and policy acknowledgement](ban-lists.md#official-hub-publication).
 - **Your own hub with several game servers.** Run the hub (`./scripts/run_hub.sh`, with
   `DATABASE_URL` for lasting accounts and `REGION_KEY` to list only your servers), and point each game
   server's `HUB_ADDRESS` at it. Open TCP 7177 on the hub and 7770 (TCP and UDP) on each game server.

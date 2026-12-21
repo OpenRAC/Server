@@ -762,8 +762,15 @@ link. Malformed packets, wrong roles and interleaved fragments close the channel
   POLICY replaces settings and enforcement rules. Subject digests use SHA-256 over UTF-8
   `ACCOUNT:` plus decimal id, `PLAYER_KEY:` plus root or `IP:` plus canonical numeric address.
   These digests are sensitive. No ban reasons or account password data travel to regions.
-- Reply includes request and result. Policy broadcasts use request zero and need no
-  per-region reply. Other requests time out after three seconds. Only the owning active
+- On the authenticated API-to-hub link only, POLICY may use the existing message string
+  for comma-separated `issuer=publicKey@deadline` records. The deadline is Unix milliseconds.
+  The API supplies only fresh, unexcepted signed lists. Hubs accept an empty legacy message,
+  which grants no official publication. Older hubs ignore the field. The hub clears it before
+  forwarding policy. See [official publication](ban-lists.md#official-hub-publication).
+- Reply includes request and result. Policy broadcasts normally use request zero and
+  need no per-region reply. An official hub uses a nonzero request for publication and waits
+  for ACK OK for the latest policy before listing the region. Other actions time out after
+  three seconds. Only the owning active
   TLS registration can acknowledge them. Clients continue to use KICKED, END, UI NOTICE
   and existing admission errors without negotiating ADMIN.
 

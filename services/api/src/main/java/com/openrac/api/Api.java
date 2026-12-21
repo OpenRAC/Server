@@ -34,6 +34,7 @@ public final class Api implements AutoCloseable {
     private final HubLink hub;
     private final Storage storage;
     private final Router router;
+    private final BanListPoller subscriptions;
     private AutoCloseable cli;
     private Channel channel;
 
@@ -50,6 +51,7 @@ public final class Api implements AutoCloseable {
         hub = client;
         if (storage.memory() && localHub == null) storage.remote(client);
         router = new Router(storage, tls.getIdentity(), hub, Clock.systemUTC());
+        subscriptions = new BanListPoller(storage, router.live);
     }
 
     /** @param args Shared environment overrides. */
@@ -82,6 +84,7 @@ public final class Api implements AutoCloseable {
                 Log.warning("Local role socket unavailable. Check the API identity directory.");
             }
         }
+        poller.scheduleWithFixedDelay(() -> subscriptions.poll(workers), 0, 5, TimeUnit.SECONDS);
         poller.scheduleWithFixedDelay(router.live::poll, 0, 2, TimeUnit.SECONDS);
         poller.scheduleWithFixedDelay(() -> {
             router.live.heartbeat(router);
@@ -101,6 +104,7 @@ public final class Api implements AutoCloseable {
         if (channel != null) channel.close().syncUninterruptibly();
 
         poller.shutdownNow();
+        subscriptions.close();
         workers.close();
         hub.close();
         group.shutdownGracefully(0, 2, TimeUnit.SECONDS).syncUninterruptibly();

@@ -5,6 +5,7 @@ import io.netty.channel.ChannelFutureListener;
 
 import com.openrac.hub.accounts.MemoryAccountStore;
 import com.openrac.hub.accounts.AccountController;
+import com.openrac.hub.moderation.banlist.Eligibility;
 import com.openrac.hub.servers.GameServer;
 import com.openrac.hub.servers.ServerController;
 import com.openrac.identity.PlayerKeys;
@@ -38,6 +39,7 @@ public final class AdminController {
     private static final AtomicInteger requests = new AtomicInteger();
     private static final Map<Integer, Pending> pending = new ConcurrentHashMap<>();
     private static long sequence;
+    private static long eligibleUntil;
     private static volatile String localKey = "";
     private static volatile String localRegion = "";
     private static volatile Admin.Policy policy = Admin.Policy.open;
@@ -178,7 +180,7 @@ public final class AdminController {
     public static void execute(Channel api, Admin.Command command) {
         // A policy replaces every previous rule, including revoked bans.
         if (command.action() == Admin.Action.POLICY) {
-            install(command.policy());
+            install(command);
             reply(api, "OK");
             return;
         }
@@ -210,6 +212,8 @@ public final class AdminController {
      */
 
     public static void acknowledge(GameServer server, Admin.Reply result) {
+        if (ServerController.policyReply(server, result)) return;
+
         Pending request = pending.get(result.request());
         // Ignore late replies and guessed ids from other regions.
         if (request == null || request.server != server || !pending.remove(result.request(), request)) return;
@@ -231,19 +235,29 @@ public final class AdminController {
      * @param update Effective restrictions loaded from storage or the authenticated API.
      */
 
-    public static synchronized void install(Admin.Policy update) {
-        policy = update;
+    public static synchronized void install(Admin.Command update) {
+        boolean unchanged = policy.equals(update.policy());
+        policy = update.policy();
+        eligibleUntil = Eligibility.until(update.message(), System.currentTimeMillis());
         AccountController.enforce();
-        for (GameServer server : ServerController.registered()) synchronize(server);
+        for (GameServer server : ServerController.registered()) synchronize(server, unchanged);
     }
 
     /**
      * @param server A newly registered or already participating region.
      */
 
-    public static void synchronize(GameServer server) {
-        if ((server.getCapabilities() & Admin.ACTIONS) != 0)
-            AdminPacket.send(server.getChannel(), Admin.Op.APPLY, new Admin.Command(0, Admin.Action.POLICY, server.getId(), "", 0, "", policy));
+    public static synchronized void synchronize(GameServer server) {
+        synchronize(server, false);
+    }
+
+    /** A nonzero request uses the region's existing acknowledgement after RegionAdmin.apply. */
+
+    private static void synchronize(GameServer server, boolean unchanged) {
+        if ((server.getCapabilities() & Admin.ACTIONS) == 0) return;
+
+        int request = Eligibility.required() ? ServerController.offerPolicy(server, requests.incrementAndGet(), eligibleUntil, unchanged) : 0;
+        AdminPacket.send(server.getChannel(), Admin.Op.APPLY, new Admin.Command(request, Admin.Action.POLICY, server.getId(), "", 0, "", policy));
     }
 
     /**
