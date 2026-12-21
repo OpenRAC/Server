@@ -27,7 +27,11 @@ import java.util.UUID;
 
 /** Only an authenticated registration can deliver decisions to the hub's administrative store. */
 public final class AdminService {
-    private static final Map<String, Admin.GameAction> pending = new LinkedHashMap<>();
+    private static final Map<String, Pending> pending = new LinkedHashMap<>();
+
+    /** Only a local observation may make a kick conditional. */
+
+    private record Pending(Admin.GameAction action, KickReason reason) {}
 
     /**
      * @param session Current player.
@@ -141,7 +145,7 @@ public final class AdminService {
                 target == null ? 0 : target.getAccountId(), id, target == null ? Roles.PLAYER : role(target),
                 ok ? subject(op, target) : "", actor.getParty() == null ? "" : actor.getParty().getCode(), seconds, reason,
                 ok ? evidence : List.of(), ok ? "OK" : "DENIED");
-        pending.put(request, action);
+        pending.put(request, new Pending(action, kick));
         HubController.submit(action);
         return true;
     }
@@ -150,7 +154,7 @@ public final class AdminService {
 
     public static void retry() {
         synchronized (PartyController.class) {
-            pending.values().stream().limit(16).forEach(HubController::submit);
+            pending.values().stream().limit(16).map(Pending::action).forEach(HubController::submit);
         }
     }
 
@@ -160,11 +164,12 @@ public final class AdminService {
      */
 
     public static void result(Admin.Command result) {
-        Admin.GameAction action = pending.remove(result.room());
-        if (action == null) return;
+        Pending request = pending.remove(result.room());
+        if (request == null) return;
+        Admin.GameAction action = request.action();
         Session actor = SessionRegistry.get(action.session());
         if (actor == null || actor.getAccountId() != action.actor()) return;
-        boolean accepted = result.message().equals("OK") || result.message().equals("DUPLICATE");
+        boolean accepted = action.decision().equals("OK") && (result.message().equals("OK") || result.message().equals("DUPLICATE"));
         if (accepted && action.operation() == Admin.Operation.KICK) {
             /* Search the original party, including seats waiting to resume. A late result
              * must never follow the target into another party or remove a replacement. */
@@ -175,8 +180,8 @@ public final class AdminService {
             // A delayed idle or away decision expires when activity returns.
             if (accepted) {
                 KickReason current = party.kickReason(actor, target);
-                boolean conditional = action.reason().equals(KickReason.HOST_IDLE.name()) || action.reason().equals(KickReason.HOST_AWAY.name());
-                accepted = !conditional || action.reason().equals(current.name());
+                boolean conditional = request.reason() == KickReason.HOST_IDLE || request.reason() == KickReason.HOST_AWAY;
+                accepted = !conditional || request.reason() == current;
                 // Membership and observed state still authorize this removal.
                 if (accepted) PartyController.eject(target, current);
             }
