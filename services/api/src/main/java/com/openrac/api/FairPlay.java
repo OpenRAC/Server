@@ -8,6 +8,8 @@ import com.openrac.net.packets.model.Admin;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -26,19 +28,59 @@ final class FairPlay {
 
     /** One authenticated account on one registration. Reporters never grade one another. */
     static Trust trust(Sql sql, String registration, long account, long now) {
-        Timestamp created = sql.queryOne("SELECT created_at FROM accounts WHERE id = ?", row -> row.getTimestamp(1), account);
-        long age = created == null ? 0 : Math.max(0, now - created.getTime()) / Analytics.DAY;
-        long matches = sql.queryOne("SELECT COUNT(*) FROM fair_matches WHERE registration = ? AND account_id = ?",
-                row -> row.getLong(1), registration, account);
-        return sql.queryOne("""
-                SELECT COUNT(CASE WHEN account_id = ? AND event_type = 'ROOM' AND reason = 'KICK' THEN 1 END),
-                       COUNT(CASE WHEN account_id = ? AND fair_source <> '' THEN 1 END),
-                       COUNT(CASE WHEN account_id = ? AND verdict = 'CONFIRMED' THEN 1 END),
-                       COUNT(CASE WHEN reporter = ? AND verdict = 'CONFIRMED' THEN 1 END),
-                       COUNT(CASE WHEN reporter = ? AND verdict = 'FALSE' THEN 1 END)
-                FROM telemetry_events WHERE registration = ? AND (account_id = ? OR reporter = ?)
-                """, row -> new Trust(matches, row.getLong(1), row.getLong(2), row.getLong(3), row.getLong(4), row.getLong(5), age),
-                account, account, account, account, account, registration, account, account);
+        return trust(sql, registration, Set.of(account), now).get(account);
+    }
+
+    /**
+     * @param sql Telemetry store.
+     * @param registration Hub boot and registration id.
+     * @param accounts Distinct accounts in a bounded heartbeat.
+     * @param now Current UTC milliseconds.
+     * @return The same trust projection used for reviews, in one round trip.
+     */
+
+    private static Map<Long, Trust> trust(Sql sql, String registration, Set<Long> accounts, long now) {
+        Map<Long, Trust> result = new HashMap<>();
+        // Bind every id, including reporters absent from the local directory.
+        String rows = String.join(",", Collections.nCopies(accounts.size(), "(CAST(? AS BIGINT))"));
+        List<Object> parameters = new java.util.ArrayList<>(Collections.nCopies(6, registration));
+        parameters.addAll(accounts);
+        sql.queryAll("""
+                SELECT p.id, a.created_at,
+                    (SELECT COUNT(*) FROM fair_matches WHERE registration = ? AND account_id = p.id),
+                    (SELECT COUNT(*) FROM telemetry_events WHERE registration = ? AND account_id = p.id AND event_type = 'ROOM' AND reason = 'KICK'),
+                    (SELECT COUNT(*) FROM telemetry_events WHERE registration = ? AND account_id = p.id AND fair_source <> ''),
+                    (SELECT COUNT(*) FROM telemetry_events WHERE registration = ? AND account_id = p.id AND verdict = 'CONFIRMED'),
+                    (SELECT COUNT(*) FROM telemetry_events WHERE registration = ? AND reporter = p.id AND verdict = 'CONFIRMED'),
+                    (SELECT COUNT(*) FROM telemetry_events WHERE registration = ? AND reporter = p.id AND verdict = 'FALSE')
+                FROM (VALUES %s) AS p(id) LEFT JOIN accounts a ON a.id = p.id
+                """.formatted(rows), row -> {
+            Timestamp created = row.getTimestamp(2);
+            // Unknown reporters start with the neutral age adjustment.
+            long age = created == null ? 0 : Math.max(0, now - created.getTime()) / Analytics.DAY;
+            result.put(row.getLong(1), new Trust(row.getLong(3), row.getLong(4), row.getLong(5), row.getLong(6), row.getLong(7), row.getLong(8), age));
+            return true;
+        }, parameters.toArray());
+        return result;
+    }
+
+    /**
+     * @param sql Telemetry store.
+     * @param hub Authenticated administration link.
+     * @param boot Hub lifetime that issued the registration.
+     * @param server Opted-in official server.
+     * @param now Current UTC milliseconds.
+     */
+
+    static void publish(Sql sql, HubLink hub, String boot, Admin.Server server, long now) {
+        Set<Long> accounts = Dashboard.members(server).stream().map(Admin.Member::account).filter(id -> id > 0).collect(java.util.stream.Collectors.toSet());
+        // Empty servers and guest-only lobbies need no private data.
+        if (accounts.isEmpty()) return;
+
+        Map<Long, Integer> values = new HashMap<>();
+        trust(sql, boot + "/" + server.id(), accounts, now).forEach((id, trust) -> values.put(id, trust.score()));
+        Admin.Scores snapshot = new Admin.Scores(boot, now + Admin.SCORE_LIFETIME_MS, values);
+        hub.execute(new Admin.Command(0, Admin.Action.TRUST, server.id(), "", 0, "", null, snapshot));
     }
 
     /** Weight is frozen at receipt. Guest reporters cannot build a reputation. */

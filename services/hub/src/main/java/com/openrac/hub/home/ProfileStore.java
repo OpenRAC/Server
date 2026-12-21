@@ -7,6 +7,7 @@ import com.openrac.hub.accounts.identity.NameLog;
 import com.openrac.hub.accounts.identity.Profile;
 import com.openrac.identity.PlayerKeys;
 import com.openrac.identity.ServerKey;
+import com.openrac.net.packets.model.Invitation;
 import com.openrac.system.Environment;
 import com.openrac.utils.logger.Log;
 
@@ -376,7 +377,7 @@ public final class ProfileStore {
             require(data[2].matches("[0-9a-f]{2,512}"), "invalid");
             text = new String(HexFormat.of().parseHex(data[2]), StandardCharsets.US_ASCII);
             String[] invitation = text.split(" ", -1);
-            require(invitation.length == 1 || invitation.length == 2 && invitation[1].matches("[A-Za-z0-9-]{1,32}"), "invalid");
+            require(invitation.length == 1 || invitation.length == 2 && Invitation.valid(invitation[1]), "invalid");
             validateEndpoint(invitation[0]);
         } else if (c.action.equals("clanInvite")) {
             require(own.clan != null && own.clan.leader.equals(c.root) && target.clan == null

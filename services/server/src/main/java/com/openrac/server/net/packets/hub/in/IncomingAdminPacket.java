@@ -37,6 +37,12 @@ public final class IncomingAdminPacket extends IncomingPacket<ChannelHandlerCont
         Admin.Command command = context.channel().attr(fragments).get().read(payload, Admin.Command.class, Admin.REPORT_BYTES);
         if (command == null) return;
 
+        // Trust follows the registration channel independently of durable policy.
+        if (command.action() == Admin.Action.TRUST) {
+            HubController.receiveScores(context.channel(), command.scores());
+            return;
+        }
+
         String result = RegionAdmin.apply(command);
         // Policy broadcasts have no individual request awaiting a reply.
         if (command.request() != 0) AdminPacket.send(context.channel(), Admin.Op.ACK, new Admin.Reply(command.request(), result));

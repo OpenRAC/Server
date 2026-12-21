@@ -42,6 +42,7 @@ The hub and game server each log their certificate and Ed25519 public key finger
 | `SERVER_RECOMMENDS` | empty | game server | up to eight comma-separated host:port or [IPv6]:port recommendations. Private servers return none |
 | `SERVER_LOCKED` | false | game server | keep discovery open but close admission if no password is configured |
 | `SERVER_PASSWORD` | empty | game server | require CHANNEL2 over TLS. Use a deployment secret of up to 16 printable ASCII characters for the disc keyboard |
+| `TRUSTED_MIN_SCORE` | `0` | official game server | Minimum score for trusted-only rooms, 1 through 100. Zero disables those rooms. Requires admin actions. |
 | `SERVER_ALLOW_KEYS` | empty | game server | comma-separated verified public player roots. A nonempty list excludes guests and legacy sessions without a root |
 | `HUB_ADDRESS` | `hub.openrac.dev:7177` | game server | The hub to register with |
 | `REGION` | `LOCAL` | game server | The region's code, from the [list below](#region-codes). An unknown code stops the server with an error. Clients turn it into a name ("United States") |

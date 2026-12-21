@@ -136,7 +136,9 @@ class HomeTests {
         view(device);
         request(signed(device, "visible", 4, "0"));
         assertFalse(view(peer).friends().getFirst().online());
-        String location = "play.example.org:7770 ABC";
+        String location = "play.example.org:7770 ABC234";
+        String wrongCode = HexFormat.of().formatHex("play.example.org:7770 ABC012".getBytes(StandardCharsets.US_ASCII));
+        assertThrows(IllegalArgumentException.class, () -> request(signed(device, "join", 5, friend + ",230," + wrongCode)));
         String encoded = HexFormat.of().formatHex(location.getBytes(StandardCharsets.US_ASCII));
         assertThrows(IllegalArgumentException.class, () -> request(signed(device, "join", 5, friend + ",230,6869")));
         assertThrows(IllegalArgumentException.class, () -> request(signed(device, "join", 5, friend + ",827," + encoded)));

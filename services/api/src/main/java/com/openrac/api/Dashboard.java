@@ -43,6 +43,7 @@ final class Dashboard {
     }
 
     private long maintenanceAt;
+    private long scoresAt;
 
     /** Each poll advances only past events already recorded. */
 
@@ -103,6 +104,16 @@ final class Dashboard {
             for (Admin.Entry entry : next.events()) {
                 cursor = entry.sequence();
                 publish(entry.event().type().name(), Map.of("server", entry.server(), "event", History.event(entry.event())));
+            }
+
+            // Refresh reviewed scores only after the event cursor commits.
+            if (heard >= scoresAt) {
+                scoresAt = heard + 5_000;
+                for (Admin.Server server : next.servers()) {
+                    // Unmanaged registrations cannot request an account's trust history.
+                    if (server.official() && (server.capabilities() & Admin.TRUST_SCORES) != 0)
+                        FairPlay.publish(storage.sql, hub, next.boot(), server, heard);
+                }
             }
         } catch (RuntimeException failure) {
             if (heard != 0) com.openrac.utils.logger.Log.warning("Admin polling interrupted. Check the hub link and database.");

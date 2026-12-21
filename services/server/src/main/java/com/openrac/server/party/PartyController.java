@@ -86,6 +86,12 @@ public class PartyController {
     static synchronized void create2(Session session, String name, String family, int players, int size, PartyPolicy policy) {
         if (!session.getChannel().isActive()) return;
         cancelReservation(session);
+        // Password work can outlive the creator's admission score.
+        if (!policy.admitsTrust(session)) {
+            AdmissionPolicy.refuse(session, Opcodes.Error.FILTERED);
+            return;
+        }
+
         if (session.getParty() != null || !policy.matches(session.card()) || !AdmissionPolicy.begin(session, Clock.now())) {
             AdmissionPolicy.refuse(session, Opcodes.Error.TRY_LATER);
             return;

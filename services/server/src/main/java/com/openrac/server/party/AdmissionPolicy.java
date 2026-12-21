@@ -12,6 +12,7 @@ import com.openrac.server.Session;
 import com.openrac.server.chat.LobbyRooms;
 import com.openrac.server.discovery.Status;
 import com.openrac.server.hub.Telemetry;
+import com.openrac.net.packets.model.Invitation;
 import com.openrac.system.Environment;
 import com.openrac.utils.Clock;
 import com.openrac.utils.logger.Log;
@@ -80,7 +81,8 @@ public final class AdmissionPolicy {
 
     static ErrorPacket check(Party party, Session session, int players, boolean passwordGrant, boolean resume, boolean creator) {
         // A verified creator renewing its own seat was never a guest on its invitation list.
-        if (!admitted(session) || party.hasKicked(session) || (!(creator && resume) && !party.policy.permits(session))
+        boolean eligible = creator && resume ? party.policy.admitsTrust(session) : party.policy.permits(session);
+        if (!admitted(session) || party.hasKicked(session) || !eligible
                 || !resume && party.isWaiting())
             return new ErrorPacket(Opcodes.Error.PARTY_NOT_FOUND);
         if (session.getProtocol() != party.getHost().getProtocol())
@@ -173,13 +175,15 @@ public final class AdmissionPolicy {
             else PartyController.createLocked(session, title, family, locals, capacity, policy, secret);
         } else {
             int route = in.readUnsignedByte();
-            String code = in.readStrictString(Constants.CODE_LENGTH).toUpperCase(Locale.ROOT);
+            String code = in.readStrictString(Constants.CODE_LENGTH);
             int revision = in.readInt();
             String secret = password(in);
             if (route > NetworkConstants.JOIN_INVITE || (route == NetworkConstants.JOIN_FIND) != code.isEmpty()
                     || (route == NetworkConstants.JOIN_FIND && (revision != 0 || !secret.isEmpty()))) throw new BufferUnderflowException();
-            if (!secret.isEmpty() && !secure(session)) refuse(session, Opcodes.Error.SECURE_ONLY);
-            else PartyController.request(session, family, locals, code, revision, secret);
+            // A social invitation locates a room without granting admission.
+            if (route == NetworkConstants.JOIN_INVITE && !Invitation.valid(code)) refuse(session, Opcodes.Error.PARTY_NOT_FOUND);
+            else if (!secret.isEmpty() && !secure(session)) refuse(session, Opcodes.Error.SECURE_ONLY);
+            else PartyController.request(session, family, locals, code.toUpperCase(Locale.ROOT), revision, secret);
         }
     }
 

@@ -55,6 +55,8 @@ public class NetworkConstants {
     public static final int EVIDENCE_DIGEST_BYTES = 32;
     public static final int MAX_EVIDENCE = 20;
     public static final int EVIDENCE_BYTES = 10240;
+    public static final int CODE_LENGTH = 6;
+    public static final String CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // No 0, O, 1 or I, which read alike.
     public static final int JOIN_DIRECT = 0;
     public static final int JOIN_FIND = 1;
     public static final int JOIN_INVITE = 2;

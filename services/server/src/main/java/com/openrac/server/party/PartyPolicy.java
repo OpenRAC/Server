@@ -3,6 +3,7 @@ package com.openrac.server.party;
 import com.openrac.net.NetworkConstants;
 import com.openrac.net.packets.model.InputBuffer;
 import com.openrac.server.Session;
+import com.openrac.server.hub.HubController;
 import com.openrac.server.chat.PlayerCard;
 import com.openrac.identity.PlayerKeys;
 
@@ -18,8 +19,8 @@ record PartyPolicy(int flags, int platforms, int inputs, Set<String> blocked, Se
         int flags = in.readUnsignedByte();
         int platforms = in.readUnsignedByte();
         int inputs = in.readUnsignedByte();
-        // TRUSTED stays reserved until the server has an authoritative trust source.
-        if ((flags & ~(NetworkConstants.LIST_HIDDEN | NetworkConstants.LIST_VOICE)) != 0
+        // Seat counts and password state come from the server.
+        if ((flags & ~(NetworkConstants.LIST_HIDDEN | NetworkConstants.LIST_VOICE | NetworkConstants.LIST_TRUSTED)) != 0
                 || platforms == 0 || platforms > NetworkConstants.PLATFORM_MASK || inputs == 0 || inputs > NetworkConstants.INPUT_MASK)
             throw new BufferUnderflowException();
         return new PartyPolicy(flags, platforms, inputs, keys(in), keys(in), null);
@@ -44,9 +45,18 @@ record PartyPolicy(int flags, int platforms, int inputs, Set<String> blocked, Se
         return (flags & NetworkConstants.LIST_HIDDEN) != 0;
     }
 
+    /**
+     * @param session Creator or prospective member.
+     * @return Whether the registration satisfies this room's optional trust requirement.
+     */
+
+    boolean admitsTrust(Session session) {
+        return (flags & NetworkConstants.LIST_TRUSTED) == 0 || HubController.trusted(session.getAccountId());
+    }
+
     boolean permits(Session session) {
         String key = session.getPlayerKey();
-        return !blocked.contains(key) && (allowed.isEmpty() || allowed.contains(key));
+        return admitsTrust(session) && !blocked.contains(key) && (allowed.isEmpty() || allowed.contains(key));
     }
 
     boolean restrictsCard() {

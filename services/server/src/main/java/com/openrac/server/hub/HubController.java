@@ -12,6 +12,7 @@ import io.netty.channel.EventLoopGroup;
 import io.netty.channel.socket.nio.NioSocketChannel;
 import io.netty.handler.ssl.SslContext;
 import io.netty.handler.ssl.SslHandler;
+import io.netty.util.AttributeKey;
 
 import com.openrac.net.packets.model.Admin;
 import com.openrac.net.packets.out.AdminPacket;
@@ -51,6 +52,7 @@ public class HubController {
     private static final Map<Integer, Session> pending = new ConcurrentHashMap<>();
     private static final AtomicInteger nextRequest = new AtomicInteger(1);
 
+    private static final AttributeKey<Admin.Scores> scores = AttributeKey.valueOf(HubController.class, "scores");
     private static volatile int extensions;
     private static String localCredential = "";
     private static EventLoopGroup group;
@@ -273,6 +275,30 @@ public class HubController {
         pending.clear();
     }
 
+    /**
+     * @param link Authenticated channel carrying the original registration.
+     * @param snapshot Scores calculated for that registration alone.
+     */
+
+    public static void receiveScores(Channel link, Admin.Scores snapshot) {
+        // A late reply cannot survive reconnecting on a different channel.
+        if (accepts(link) && (extensions & Admin.TRUST_SCORES) != 0) link.attr(scores).set(snapshot);
+    }
+
+    /**
+     * @param account Account verified by the hub or player key login.
+     * @return Whether the current registration can vouch for this account.
+     */
+
+    public static boolean trusted(long account) {
+        Channel link = getLink();
+        // Missing hub state keeps private rooms closed.
+        if (link == null || !accepts(link)) return false;
+
+        Admin.Scores snapshot = link.attr(scores).get();
+        return snapshot != null && snapshot.permits(account, Constants.TRUSTED_MIN_SCORE, System.currentTimeMillis());
+    }
+
     /** A managed server must still require an audit acknowledgement during a hub outage. */
     public static boolean requiresAudit() {
         return Constants.MODE == Mode.ALL || RegionAdmin.enabled() && !Environment.getString("OFFICIAL_SERVER_KEY", "").isEmpty();
@@ -358,7 +384,13 @@ public class HubController {
     public static OutgoingPacket getRegistration() {
         RegisterPacket registration = new RegisterPacket(Constants.REGION_KEY, Constants.REGION.name(), Constants.REGION_HOST, Constants.PORT,
                 SessionRegistry.getCount(), Constants.SERVER_NAME);
-        registration.writeInt(Admin.TELEMETRY_V1 | (RegionAdmin.enabled() ? Admin.ACTIONS | Admin.GAME_ACTIONS : 0));
+        int bits = Admin.TELEMETRY_V1;
+        // Only opted-in regions can receive the hub's private projections.
+        if (RegionAdmin.enabled()) {
+            bits |= Admin.ACTIONS | Admin.GAME_ACTIONS;
+            if (Constants.TRUSTED_MIN_SCORE > 0 && Constants.TRUSTED_MIN_SCORE <= 100) bits |= Admin.TRUST_SCORES;
+        }
+        registration.writeInt(bits);
         registration.writeString(Constants.VERSION);
         registration.writeString(Constants.MODE == Mode.ALL ? localCredential : Environment.getString("OFFICIAL_SERVER_KEY", ""));
         return registration;

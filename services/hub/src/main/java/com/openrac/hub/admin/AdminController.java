@@ -234,6 +234,20 @@ public final class AdminController {
                 return;
             }
 
+            // Registration numbers can repeat after a hub restart.
+            if (command.action() == Admin.Action.TRUST) {
+                Admin.Scores scores = command.scores();
+                if ((server.getCapabilities() & Admin.TRUST_SCORES) == 0 || scores == null || !boot.equals(scores.boot())
+                        || scores.values().size() > 4096 || scores.expires() <= System.currentTimeMillis()) {
+                    reply(api, "STALE_REGISTRATION");
+                    return;
+                }
+
+                AdminPacket.send(server.getChannel(), Admin.Op.APPLY, command);
+                reply(api, "OK");
+                return;
+            }
+
             if (command.action() == Admin.Action.GAME_RESULT) {
                 AdminPacket.send(server.getChannel(), Admin.Op.APPLY, command);
                 reply(api, "OK");

@@ -336,6 +336,26 @@ class ApiTests {
         }
 
         @Test
+        @DisplayName("Only live, in-scope accounts with a fresh qualifying score can use trusted admission")
+        void testTrustProjection() {
+            long now = System.currentTimeMillis();
+            Admin.Server server = hub.snapshot(0).servers().getFirst();
+            FairPlay.publish(sql, hub, "boot", server, now);
+            Admin.Scores scores = hub.last.scores();
+            Assertions.assertTrue(scores.permits(2, 50, now));
+            Assertions.assertFalse(scores.permits(2, 51, now));
+            Assertions.assertFalse(scores.permits(2, 0, now));
+            Assertions.assertFalse(scores.permits(1, 1, now));
+            Assertions.assertFalse(scores.permits(2, 50, scores.expires()));
+            long flag = claim(1, 3);
+            post("fairplay/flags/" + flag + "/review", Map.of("verdict", "CONFIRMED", "reason", "Verified"));
+            FairPlay.publish(sql, hub, "boot", server, now);
+            Assertions.assertFalse(hub.last.scores().permits(2, 50, now));
+            FairPlay.publish(sql, hub, "next", server, now);
+            Assertions.assertTrue(hub.last.scores().permits(2, 50, now));
+        }
+
+        @Test
         @DisplayName("Review is authorized, single use and audited. Reputation stays on the reporting server")
         void review() {
             long id = claim(1, 3);

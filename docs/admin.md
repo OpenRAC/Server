@@ -297,7 +297,7 @@ The original events view stays available.
 | `SELF_IDLE` | With `FAIRPLAY_AFK=true`, 120 s of neutral self-reports at five-second intervals with continued movement traffic. A missing summary for over 8 s, a three-second traffic gap, active input or a generation change resets the timer. An uninterrupted interval produces one flag per seat. |
 
 Traffic intervals use monotonic time. Dates, account age and retention use UTC.
-Trust is an advisory view of an authenticated account on a single registration.
+Trust is a per-registration view of an authenticated account on a single registration.
 The scope combines hub boot and server id, so re-registration starts fresh and
 a reused numeric id cannot inherit reputation. The score starts at 50, adds up
 to ten days of age and twenty distinct match participations, subtracts up to
@@ -309,4 +309,12 @@ Only the first accepted claim in the minute receives a reporter weight.
 The weight at receipt is `(confirmed + 2) / (confirmed + false + 4)` using
 previously reviewed reports by that account on this registration. Unkeyed
 reporters get 0.25. Inconclusive decisions and unreviewed claims leave accuracy
-unchanged. A flag count alone never lowers a score. No score controls admission.
+unchanged. A flag count alone never lowers a score. Ordinary rooms ignore scores.
+
+An official region with admin actions can set `TRUSTED_MIN_SCORE` to 1 through
+100. Zero disables trusted rooms by default. The API sends only current accounts'
+scores over the authenticated link, at most once every five seconds. A trusted
+room requires a qualifying account for creation, listing, joining, reservation
+confirmation and resume. Wait for the first heartbeat and score refresh after
+login. Guests, expired scores (30 seconds) and disconnected regions fail closed.
+No score change ejects a seated player or creates a sanction.

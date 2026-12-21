@@ -813,6 +813,10 @@ link. Malformed packets, wrong roles and interleaved fragments close the channel
   `IP:` plus numeric address or `IP_PREFIX:` plus canonical CIDR. The hub projects
   scoped grants and rules onto the corresponding registration before sending them.
   These digests are sensitive. No ban reasons or account password data travel to regions.
+- Bit 3 (`TRUST_SCORES`, 8) requires an official region with ACTIONS.
+  The API sends a TRUST command with the server id and a scores object containing
+  the hub boot, expiry in UTC milliseconds and account-to-score values. The hub
+  checks the registration and boot. The region discards scores with the link.
 - A Snapshot also carries up to 32 pending game submissions. The hub supplies
   the authenticated registration id and scope. The API commits each request
   and its audit once, then returns GAME_RESULT with the request UUID in room,
@@ -953,8 +957,8 @@ is the effective player limit. A reservation covers both local seats when
 required. Full includes reservations and the requesting console's player count.
 A change of host or phase invalidates the displayed revision. The first five
 flag bits mean locked, full, voice, hidden and trusted-only. CREATE2 accepts
-voice and hidden. The server computes the first two and rejects trusted-only
-until the fair-play service can decide trust. Each mask uses the corresponding
+voice, hidden and trusted-only. The server computes the first two. Trusted-only
+requires an authenticated account meeting the region's configured score. Each mask uses the corresponding
 CARD enum as its bit index. A card change is checked against active restrictions.
 
 TIME retains the v1 pair of i64 timestamps. On negotiated connections the server

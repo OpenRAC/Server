@@ -76,7 +76,14 @@ journal and republishing profiles at the new address.
   and 16 outgoing clan invitations. A clan has up to 16 members. Allow
   five seconds between sends and one pending item of each kind per sender.
   Friend and clan invitations last at most a week. Direct game invitations
-  last at most ten minutes and require an accepted pair.
+  last at most ten minutes and require an accepted pair. The signed `join`
+  payload encodes an endpoint and optionally a space and a six-character
+  region code, for example `play.example.org:7770 ABC234`. An endpoint alone
+  opens the lobby. For a room, the client connects to that endpoint and sends
+  [JOIN2 route 2](protocol.md#room-policy-and-moderation) with just the code
+  and revision zero unless it has a current listing. The invitation carries
+  no password and grants no exception to room policy. Expiry removes the
+  inbox item. It cannot revoke knowledge of a public join code.
 * Presence defaults to invisible. Visible clients renew one lease per
   minute. The lease expires after 120 seconds and is shown only to accepted
   friends. No room, address, account key or join code goes into presence

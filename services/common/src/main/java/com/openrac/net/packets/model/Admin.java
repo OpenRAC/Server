@@ -15,6 +15,8 @@ public final class Admin {
     public static final int TELEMETRY_V1 = 1;
     public static final int ACTIONS = 2;
     public static final int GAME_ACTIONS = 4;
+    public static final int TRUST_SCORES = 8;
+    public static final long SCORE_LIFETIME_MS = 30_000;
     public static final String DOMAIN = "openrac-admin-v1:";
     public static final int GAME_ACTION_BYTES = 16 << 10;
     public static final int REPORT_BYTES = 1 << 20;
@@ -29,7 +31,7 @@ public final class Admin {
     /** Operations the hub can forward to a participating server. */
 
     public enum Action {
-        KICK, CLOSE, NOTICE, DRAIN, POLICY, GAME_RESULT
+        KICK, CLOSE, NOTICE, DRAIN, POLICY, GAME_RESULT, TRUST
     }
 
     public enum Operation {
@@ -231,9 +233,31 @@ public final class Admin {
         return peer instanceof InetSocketAddress remote ? remote.getAddress().getHostAddress() : "";
     }
 
+    /** One short-lived projection for the live accounts on a single registration. */
+
+    public record Scores(String boot, long expires, Map<Long, Integer> values) {
+        /**
+         * @param account Authenticated account on the region.
+         * @param minimum Threshold selected by the region operator.
+         * @param now Current UTC milliseconds.
+         * @return Whether this snapshot authorizes a trusted seat.
+         */
+
+        public boolean permits(long account, int minimum, long now) {
+            return account > 0 && minimum > 0 && minimum <= 100 && expires > now && expires <= now + SCORE_LIFETIME_MS
+                    && values.getOrDefault(account, -1) >= minimum;
+        }
+    }
+
     /** Request ids are replaced by the hub before forwarding. */
 
-    public record Command(int request, Action action, int server, String room, int session, String message, Policy policy) {}
+    public record Command(int request, Action action, int server, String room, int session, String message, Policy policy, Scores scores) {
+        /** Ordinary admin commands have no trust projection. */
+
+        public Command(int request, Action action, int server, String room, int session, String message, Policy policy) {
+            this(request, action, server, room, session, message, policy, null);
+        }
+    }
 
     /** A region acknowledges a specific operation on the same connection. */
 

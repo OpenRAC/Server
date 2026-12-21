@@ -29,6 +29,7 @@ import com.openrac.net.packets.out.ChatPacket;
 import com.openrac.net.packets.out.HelloPacket;
 import com.openrac.net.packets.out.PartyPacket;
 import com.openrac.server.Server;
+import com.openrac.server.hub.HubController;
 import com.openrac.server.SessionRegistry;
 import com.openrac.system.Environment;
 
@@ -75,9 +76,10 @@ class NetworkTests {
                 gamePort = third.getLocalPort();
             }
             Path directory = Path.of("").toAbsolutePath().relativize(root.toAbsolutePath());
-            Environment.load(new String[]{"--mode", "all", "--api-port", Integer.toString(apiPort), "--hub-port", Integer.toString(hubPort),
+            Environment.load(new String[]{"--mode", "all", "--trusted-min-score", "50", "--api-port", Integer.toString(apiPort), "--hub-port", Integer.toString(hubPort),
                     "--port", Integer.toString(gamePort), "--region-report-seconds", "1", "--tls-directory", directory.toString(),
-                    "--names-export", directory.resolve("names").toString(), "--database-url", "", "--tls-cert", "", "--tls-key", "", "--allow-plain", "true"});
+                    "--names-export", directory.resolve("names").toString(), "--result-file", directory.resolve("results.mv").toString(),
+                    "--database-url", "", "--tls-cert", "", "--tls-key", "", "--allow-plain", "true"});
             MemoryAccountStore accounts = new MemoryAccountStore();
             AccountController.setStore(accounts);
             String password = Factors.token().substring(0, 24);
@@ -209,7 +211,58 @@ class NetworkTests {
             JsonObject stored = https("reports", null).getAsJsonArray("items").get(0).getAsJsonObject();
             Assertions.assertEquals(4, stored.get("subject").getAsLong());
             Assertions.assertEquals(1, stored.getAsJsonArray("evidence").size());
+            trustedInvite(staff, subject);
         }
+    }
+
+    /**
+     * @param host Signed-in creator.
+     * @param invitee Signed-in friend joining a hidden trusted room.
+     */
+
+    private void trustedInvite(Socket host, Socket invitee) throws Exception {
+        // Allow a heartbeat and score refresh to cross both TLS links.
+        for (int attempt = 0; attempt < 100 && !(HubController.trusted(3) && HubController.trusted(4)); attempt++) Thread.sleep(100);
+
+        Assertions.assertTrue(HubController.trusted(3));
+        Assertions.assertTrue(HubController.trusted(4));
+        Assertions.assertFalse(HubController.trusted(0));
+        PartyPacket create = admission(Opcodes.Party.CREATE2);
+        create.writeUnsignedByte(4);
+        create.writeString("Friends");
+        create.writeUnsignedByte(NetworkConstants.LIST_HIDDEN | NetworkConstants.LIST_TRUSTED);
+        create.writeUnsignedByte(NetworkConstants.PLATFORM_MASK);
+        create.writeUnsignedByte(NetworkConstants.INPUT_MASK);
+        create.writeUnsignedByte(0);
+        create.writeUnsignedByte(0);
+        create.writeString("");
+        send(host, create);
+        String code = party(host, Opcodes.Party.INFO).readString();
+
+        PartyPacket join = admission(Opcodes.Party.JOIN2);
+        join.writeUnsignedByte(NetworkConstants.JOIN_INVITE);
+        join.writeString(code);
+        join.writeInt(0);
+        join.writeString("");
+        send(invitee, join);
+        PartyPacket confirm = new PartyPacket(Opcodes.Party.RESERVED);
+        confirm.writeUnsignedByte(NetworkConstants.POLICY_VERSION);
+        confirm.writeLong(party(invitee, Opcodes.Party.RESERVED).readLong());
+        send(invitee, confirm);
+        Assertions.assertEquals(code, party(invitee, Opcodes.Party.INFO).readString());
+    }
+
+    /**
+     * @param operation Room request.
+     * @return The fixed single-player admission header.
+     */
+
+    private PartyPacket admission(Opcodes.Party operation) {
+        PartyPacket packet = new PartyPacket(operation);
+        packet.writeUnsignedByte(NetworkConstants.POLICY_VERSION);
+        packet.writeString("rac3-60-1");
+        packet.writeUnsignedByte(1);
+        return packet;
     }
 
     private int enterLobby(Socket socket, MemoryAccountStore accounts, long account) throws Exception {
