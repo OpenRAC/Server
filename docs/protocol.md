@@ -322,6 +322,7 @@ hexadecimal. Packet IDs, relay kinds and datagram kinds are ordinal values.
 | TCP | 22 | RELAY_STATE | Sequenced movement fallback, same body as secure kind 2 |
 | TCP | 23 | STATE_GENERATION | Movement generation, zero when inactive |
 | TCP | 24 | PING | Team marker generation, add or cancel |
+| TCP | 25 | ADMIN | Authenticated service links only |
 | TCP | 26 | RESULTS | Signed results and verified index |
 | HELLO u8 | 1 | CLIENT_RESUMES | Request session retention. Clear on both discs. |
 | HELLO u8 | 2 | CLIENT_SLOTS | Stable client indices |
@@ -368,7 +369,7 @@ chat alone (94) adds one byte, and both (126) add 67 bytes in that order.
 An extended client adds 128 to its flags. For example, 222 with mask 3 requests
 voice and chat without discovery, and 190 with mask 5 requests discovery and
 movement without chat. Legacy clients may stop after the name. Their offers have
-neither suffix. The next free TCP packet ID is 25.
+neither suffix. The next free TCP packet ID is 27.
 
 [STATUS](#launcher-discovery-version-1) runs on a separate TLS connection without HELLO.
 Bit 32 requests the commitment to that policy during game login. The string contains

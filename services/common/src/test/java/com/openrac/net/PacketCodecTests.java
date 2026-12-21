@@ -91,6 +91,25 @@ public class PacketCodecTests {
     @DisplayName("Hello Tests")
     class HelloTests {
 
+        /**
+         * Keeps service traffic, room policy and signed results independently negotiable.
+         */
+
+        @Test
+        @DisplayName("The integrated packet ids and HELLO extensions match the client contract")
+        public void testIntegratedWireValues() {
+            Assertions.assertEquals(Packets.ADMIN, Packets.getFromByte(25));
+            Assertions.assertEquals(Packets.RESULTS, Packets.getFromByte(26));
+            Assertions.assertEquals(16, NetworkConstants.EXT_FILTERS);
+            Assertions.assertEquals(32, Opcodes.EXT_RESULTS);
+            Assertions.assertEquals(1024, NetworkConstants.EXT_FAIRPLAY);
+
+            int discovery = NetworkConstants.EXT_FILTERS | Opcodes.EXT_RESULTS;
+            int movement = NetworkConstants.EXT_SECURE_UDP | NetworkConstants.EXT_RELAY_STATE;
+            Assertions.assertEquals(48, discovery);
+            Assertions.assertEquals(1087, discovery | movement | NetworkConstants.EXT_VOICE | NetworkConstants.EXT_PING | NetworkConstants.EXT_FAIRPLAY);
+        }
+
         @Test
         @DisplayName("Client hello carries the version and name")
         public void testClientHello() {

@@ -2138,7 +2138,7 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
     Error409:
-      description: BAN_LIST_CONFLICT, LAST_OWNER, HOST_PASSWORD_REQUIRED, ACTIONS_DISABLED, ACTION_TIMEOUT, ACTION_FAILED, UNAVAILABLE
+      description: BAN_LIST_CONFLICT, REVIEWED, LAST_OWNER, HOST_PASSWORD_REQUIRED, ACTIONS_DISABLED, ACTION_TIMEOUT, ACTION_FAILED, UNAVAILABLE
       content:
         application/json:
           schema:
@@ -2319,6 +2319,13 @@ components:
       - recoveryCodes
       description: Absolute lifetime 12 hours. Idle limit 30 minutes. Codes are returned once on setup, otherwise
         the array is empty.
+    PanelRole:
+      type: string
+      enum:
+      - viewer
+      - moderator
+      - admin
+      - owner
     Me:
       type: object
       additionalProperties: false
@@ -2336,12 +2343,7 @@ components:
           - id
           - username
         role:
-          type: string
-          enum:
-          - viewer
-          - moderator
-          - admin
-          - owner
+          $ref: '#/components/schemas/PanelRole'
         permissions:
           type: array
           items:
@@ -2376,12 +2378,7 @@ components:
         username:
           type: string
         role:
-          type: string
-          enum:
-          - viewer
-          - moderator
-          - admin
-          - owner
+          $ref: '#/components/schemas/PanelRole'
       required:
       - account
       - username
@@ -2394,12 +2391,7 @@ components:
           type: integer
           format: int64
         role:
-          type: string
-          enum:
-          - viewer
-          - moderator
-          - admin
-          - owner
+          $ref: '#/components/schemas/PanelRole'
       required:
       - account
       - role
