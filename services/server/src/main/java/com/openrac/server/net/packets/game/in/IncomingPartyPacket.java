@@ -9,6 +9,8 @@ import com.openrac.server.Constants;
 import com.openrac.server.Session;
 import com.openrac.server.net.Connection;
 import com.openrac.server.net.packets.model.IncomingPacket;
+import com.openrac.server.moderation.AdminService;
+import com.openrac.server.party.AdmissionPolicy;
 import com.openrac.server.party.PartyController;
 import com.openrac.utils.Clock;
 import com.openrac.utils.logger.Log;
@@ -42,7 +44,7 @@ public class IncomingPartyPacket extends IncomingPacket {
         Opcodes.Party opcode = Opcodes.Party.get(payload.readUnsignedByte());
 
         Session session = connection.getSession();
-        if (opcode != Opcodes.Party.CHANNEL2 && !com.openrac.server.party.AdmissionPolicy.admitted(session)) {
+        if (opcode != Opcodes.Party.CHANNEL2 && !AdmissionPolicy.admitted(session)) {
             session.send(new ErrorPacket(Opcodes.Error.PARTY_NOT_FOUND));
             return;
         }
@@ -51,7 +53,8 @@ public class IncomingPartyPacket extends IncomingPacket {
             return;
         }
         switch (opcode) {
-            case CREATE2, JOIN2, LIST2, CHANNEL2, RESERVED -> com.openrac.server.party.AdmissionPolicy.receive(session, opcode, payload);
+            case ACTION -> AdminService.receive(session, payload);
+            case CREATE2, JOIN2, LIST2, CHANNEL2, RESERVED -> AdmissionPolicy.receive(session, opcode, payload);
             case CREATE -> handleCreate(connection, payload);
             case JOIN -> handleJoin(connection, payload);
             case FIND -> handleFind(connection, payload);

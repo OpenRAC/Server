@@ -1,5 +1,6 @@
 package com.openrac.server.hub;
 
+import com.openrac.server.moderation.AdminService;
 import io.netty.bootstrap.Bootstrap;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelFutureListener;
@@ -208,6 +209,7 @@ public class HubController {
         }
 
         link.writeAndFlush(getStatus());
+        if (moderates()) AdminService.retry();
         if ((extensions & Admin.TELEMETRY_V1) != 0 && link.isWritable()) AdminPacket.send(link, Admin.Op.REPORT, Telemetry.report());
     }
 
@@ -231,9 +233,9 @@ public class HubController {
         }
 
         // A delayed legacy token cannot replace an authenticated key.
-        if (!session.getPlayerKey().isEmpty()) return;
+        if (!session.getPlayerKey().isEmpty() || session.getAccountId() != 0 || session.getParty() != null) return;
 
-        if (RegionAdmin.policy().limits(accountId, "", session.getChannel().remoteAddress()).banned()) {
+        if (RegionAdmin.policy().limits(accountId, "", session.getInstallId(), session.getChannel().remoteAddress()).banned()) {
             session.close();
             return;
         }
@@ -271,10 +273,22 @@ public class HubController {
         pending.clear();
     }
 
-    /**
-     * @return The link to the hub while it is open, else null.
-     */
+    /** A managed server must still require an audit acknowledgement during a hub outage. */
+    public static boolean requiresAudit() {
+        return Constants.MODE == Mode.ALL || RegionAdmin.enabled() && !Environment.getString("OFFICIAL_SERVER_KEY", "").isEmpty();
+    }
 
+    public static boolean moderates() {
+        Channel link = getLink();
+        return link != null && (extensions & Admin.GAME_ACTIONS) != 0 && accepts(link);
+    }
+
+    public static void submit(Admin.GameAction action) {
+        Channel link = getLink();
+        if (link != null && moderates() && link.isWritable()) AdminPacket.send(link, Admin.Op.GAME, action);
+    }
+
+    /** @return The link to the hub while it is open, else null. */
     private static Channel getLink() {
         Channel link = channel;
 
@@ -344,7 +358,7 @@ public class HubController {
     public static OutgoingPacket getRegistration() {
         RegisterPacket registration = new RegisterPacket(Constants.REGION_KEY, Constants.REGION.name(), Constants.REGION_HOST, Constants.PORT,
                 SessionRegistry.getCount(), Constants.SERVER_NAME);
-        registration.writeInt(Admin.TELEMETRY_V1 | (RegionAdmin.enabled() ? Admin.ACTIONS : 0));
+        registration.writeInt(Admin.TELEMETRY_V1 | (RegionAdmin.enabled() ? Admin.ACTIONS | Admin.GAME_ACTIONS : 0));
         registration.writeString(Constants.VERSION);
         registration.writeString(Constants.MODE == Mode.ALL ? localCredential : Environment.getString("OFFICIAL_SERVER_KEY", ""));
         return registration;

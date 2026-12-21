@@ -1,5 +1,7 @@
 package com.openrac.server.hub;
 
+import com.openrac.server.chat.LobbyRooms;
+import com.openrac.server.moderation.AdminService;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelFutureListener;
 
@@ -34,6 +36,7 @@ public final class RegionAdmin {
 
         synchronized (PartyController.class) {
             switch (command.action()) {
+                case GAME_RESULT -> AdminService.result(command);
                 case DRAIN -> draining = true;
                 case NOTICE -> announce(command.message());
                 case KICK, CLOSE -> {
@@ -49,6 +52,11 @@ public final class RegionAdmin {
                         session.metrics.disconnect = "BANNED";
                         PartyController.leave(session);
                         session.close();
+                    }
+                    for (var room : PartyController.parties()) AdminService.roster(room.getMembers());
+                    for (Session member : SessionRegistry.members()) {
+                        var lobby = LobbyRooms.members(member);
+                        if (!lobby.isEmpty() && lobby.getFirst() == member) AdminService.roster(lobby);
                     }
                     Admin.Settings next = policy.settings();
                     if (!before.equals(next)) announce(next.maintenance() ? next.maintenanceMessage() : next.motd());

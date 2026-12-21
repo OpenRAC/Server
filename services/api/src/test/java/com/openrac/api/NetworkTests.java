@@ -15,6 +15,8 @@ import com.openrac.hub.accounts.AccountController;
 import com.openrac.hub.accounts.MemoryAccountStore;
 import com.openrac.identity.PlayerKeys;
 import com.openrac.identity.ServerKey;
+import com.openrac.net.NetworkConstants;
+import com.openrac.net.packets.DiscRegion;
 import com.openrac.net.packets.MatchState;
 import com.openrac.net.packets.Opcodes;
 import com.openrac.net.packets.Packets;
@@ -27,6 +29,7 @@ import com.openrac.net.packets.out.ChatPacket;
 import com.openrac.net.packets.out.HelloPacket;
 import com.openrac.net.packets.out.PartyPacket;
 import com.openrac.server.Server;
+import com.openrac.server.SessionRegistry;
 import com.openrac.system.Environment;
 
 import java.io.DataInputStream;
@@ -81,6 +84,8 @@ class NetworkTests {
             String hash = BCrypt.withDefaults().hashToString(4, password.toCharArray());
             accounts.create("Operator", hash);
             accounts.create("Player", hash);
+            accounts.create("Staff", hash);
+            accounts.create("Subject", hash);
             String credential = Factors.token();
             accounts.addSession(PlayerKeys.hash(credential), 2, Instant.now().plusSeconds(120));
 
@@ -136,6 +141,7 @@ class NetworkTests {
                     InputBuffer secondRoom = receive(player, Packets.PARTY);
                     Assertions.assertEquals(Opcodes.Party.INFO.ordinal(), secondRoom.readUnsignedByte());
                     String address = region + "-" + secondRoom.readString();
+                    gameActions(accounts, region);
                     https("servers/" + region + "/drain", Map.of());
                     https("rooms/" + address + "/close", Map.of("reason", "Maintenance"));
                     Assertions.assertEquals(Opcodes.Party.END.ordinal(), receive(player, Packets.PARTY).readUnsignedByte());
@@ -153,6 +159,97 @@ class NetworkTests {
                 server.stop();
             }
         }
+    }
+
+    /** Exercise the region, hub, policy distribution and API poll over real TLS connections. */
+    private void gameActions(MemoryAccountStore accounts, String region) throws Exception {
+        String scope = https("servers/" + region, null).get("scope").getAsString();
+        https("server-roles", Map.of("scope", scope, "account", 3, "role", "admin"));
+        try (Socket staff = socket("server", gamePort); Socket subject = socket("server", gamePort)) {
+            enterLobby(staff, accounts, 3);
+            int target = enterLobby(subject, accounts, 4);
+            party(staff, Opcodes.Party.ROLES);
+            party(staff, Opcodes.Party.ROLES);
+            OutgoingPacket line = new OutgoingPacket(Packets.CHAT2.ordinal());
+            line.writeUnsignedByte(0);
+            line.writeUnsignedByte(0);
+            line.writeInt(123);
+            line.writeBytes("Test message".getBytes(StandardCharsets.UTF_8));
+            send(subject, line);
+            InputBuffer proof = party(staff, Opcodes.Party.EVIDENCE);
+            Assertions.assertEquals(target, proof.readInt());
+            Assertions.assertEquals(123, proof.readInt());
+            Assertions.assertEquals(target, receive(staff, Packets.CHAT2).readInt());
+            for (Admin.Operation op : java.util.List.of(Admin.Operation.REPORT, Admin.Operation.MUTE_VOICE, Admin.Operation.MUTE_CHAT)) {
+                PartyPacket action = new PartyPacket(Opcodes.Party.ACTION);
+                action.writeUnsignedByte(op.ordinal());
+                action.writeInt(target);
+                action.writeInt(60);
+                action.writeString("Conduct");
+                if (op == Admin.Operation.REPORT) {
+                    action.writeUnsignedByte(1);
+                    action.writeBytes(proof.readRemainingBytes());
+                }
+                send(staff, action);
+                InputBuffer receipt = party(staff, Opcodes.Party.RECEIPT);
+                Assertions.assertEquals(op.ordinal(), receipt.readUnsignedByte());
+                Assertions.assertEquals(1, receipt.readUnsignedByte());
+                JsonArray audit = https("audit?action=" + op.name(), null).getAsJsonArray("items");
+                Assertions.assertEquals(1, audit.size());
+                Assertions.assertEquals("3", audit.get(0).getAsJsonObject().get("actor").getAsString());
+                // The policy broadcast follows the commit receipt. Voice must leave text intact.
+                if (op != Admin.Operation.REPORT) {
+                    var member = SessionRegistry.get(target);
+                    boolean chat = op == Admin.Operation.MUTE_CHAT;
+                    for (int i = 0; i < 200 && (!member.voiceMuted() || member.chatMuted() != chat); i++) Thread.sleep(10);
+                    Assertions.assertTrue(member.voiceMuted());
+                    Assertions.assertEquals(chat, member.chatMuted());
+                }
+            }
+            JsonObject stored = https("reports", null).getAsJsonArray("items").get(0).getAsJsonObject();
+            Assertions.assertEquals(4, stored.get("subject").getAsLong());
+            Assertions.assertEquals(1, stored.getAsJsonArray("evidence").size());
+        }
+    }
+
+    private int enterLobby(Socket socket, MemoryAccountStore accounts, long account) throws Exception {
+        String token = Factors.token();
+        accounts.addSession(PlayerKeys.hash(token), account, Instant.now().plusSeconds(60));
+        var hello = new HelloPacket("1", "Player", NetworkConstants.CLIENT_CHAT | NetworkConstants.CLIENT_EXTENDED, 1, "build", DiscRegion.PAL, 8);
+        hello.writeString("none");
+        hello.writeInt(NetworkConstants.EXT_FILTERS);
+        send(socket, hello);
+        int id = receive(socket, Packets.HELLO).readInt();
+        receive(socket, Packets.UDP);
+        send(socket, new AccountPacket(Opcodes.Account.TOKEN, token));
+        Assertions.assertEquals(Opcodes.Account.LOGGED_IN.ordinal(), receive(socket, Packets.ACCOUNT).readUnsignedByte());
+        var card = new OutgoingPacket(Packets.CARD.ordinal());
+        card.writeUnsignedByte(1);
+        card.writeString("");
+        card.writeUnsignedByte(0);
+        card.writeString("1");
+        card.writeString("build");
+        card.writeUnsignedByte(0);
+        card.writeString("none");
+        card.writeUnsignedByte(1);
+        send(socket, card);
+        receive(socket, Packets.ROSTER);
+        return id;
+    }
+
+    /** Policy updates can replace the roster before a decision reaches the sender. */
+    private InputBuffer party(Socket socket, Opcodes.Party expected) throws Exception {
+        DataInputStream input = new DataInputStream(socket.getInputStream());
+        for (int i = 0; i < 20; ++i) {
+            InputBuffer frame = new InputBuffer(input.readNBytes(input.readInt()));
+            int packet = frame.readUnsignedByte();
+            if (packet == Packets.ROSTER.ordinal()) continue;
+            Assertions.assertEquals(Packets.PARTY.ordinal(), packet);
+            var op = Opcodes.Party.get(frame.readUnsignedByte());
+            if (op == expected) return frame;
+            Assertions.assertEquals(Opcodes.Party.ROLES, op);
+        }
+        throw new AssertionError("Missing party packet " + expected);
     }
 
     /**

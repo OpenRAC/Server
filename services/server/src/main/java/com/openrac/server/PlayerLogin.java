@@ -38,7 +38,7 @@ public final class PlayerLogin {
             Profile profile = NameReplica.current().authorize(proof);
 
             // A fresh signature from a cancelled device is still refused.
-            if (profile == null || RegionAdmin.policy().limits(profile.id(), proof.root(), session.getChannel().remoteAddress()).banned()) {
+            if (profile == null || RegionAdmin.policy().limits(profile.id(), proof.root(), proof.install(), session.getChannel().remoteAddress()).banned()) {
                 Login.refuse(session.getChannel());
                 return;
             }
@@ -68,7 +68,8 @@ public final class PlayerLogin {
     public static void guest(Session session, String name, String install) {
         // A guest cannot acquire a ranking or bypass a device ban.
         if (!Login.guest(session.getChannel()) || session.getParty() != null || !session.getPlayerKey().isEmpty() || session.getAccountId() != 0
-                || !PlayerKeys.valid(install) || blocked("BANNED_DEVICES", install)) {
+                || !PlayerKeys.valid(install) || RegionAdmin.policy().limits(0, "", install, session.getChannel().remoteAddress()).banned()
+                || blocked("BANNED_DEVICES", install)) {
             session.close();
             return;
         }

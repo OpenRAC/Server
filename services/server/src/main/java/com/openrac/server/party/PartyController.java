@@ -15,6 +15,8 @@ import com.openrac.server.Constants;
 import com.openrac.server.Session;
 import com.openrac.server.SessionRegistry;
 import com.openrac.server.chat.LobbyRooms;
+import com.openrac.server.moderation.AdminService;
+import com.openrac.server.moderation.Reports;
 import com.openrac.server.net.SecureDatagram;
 import com.openrac.server.relay.RelayStats;
 import com.openrac.utils.Clock;
@@ -398,6 +400,7 @@ public class PartyController {
         if (session.canReadSlots()) session.send(new PartyPacket(Opcodes.Party.SLOTS, party.serializeSlots()));
 
         party.admit(session);
+        Reports.event(party.getMembers(), Opcodes.Party.JOINED, session.getId(), party.getSlot(session));
 
         PartyPacket joined = new PartyPacket(Opcodes.Party.JOINED, party.serializeJoined(session, false));
         PartyPacket joinedWithSlot = new PartyPacket(Opcodes.Party.JOINED, party.serializeJoined(session, true));
@@ -418,8 +421,8 @@ public class PartyController {
     }
 
     /**
-     * Removes a member at its host's word: it is told, the others hear it left. The connection
-     * stays, and its code still works, so a kick is not a ban.
+     * Check a legacy host kick against the same hierarchy as an ACTION request.
+     * A managed region waits for the API to audit it before removing the member.
      * @param session The session asking.
      * @param target The id of the member to remove.
      */
@@ -432,31 +435,24 @@ public class PartyController {
             return;
         }
 
-        // Only the host has the say.
-        if (!party.isHost(session)) {
-            session.send(new ErrorPacket(Opcodes.Error.NOT_HOST));
-            return;
-        }
-
         for (Session member : party.getMembers()) {
-            // A host cannot remove itself: leaving is how a party ends.
-            if (member.getId() != target || party.isHost(member)) continue;
-
-            party.remove(member);
-            party.markKicked(member);
-            member.setParty(null);
-
-            member.send(new PartyPacket(Opcodes.Party.KICKED));
-            party.broadcast(new PartyPacket(Opcodes.Party.LEFT, member.getId()));
-            sendSlots(party);
-            party.publishRoster();
-            LobbyRooms.enter(member);
-
-            Log.info(describe(member) + " was removed from party " + party.getCode() + " by its host.");
+            if (member.getId() != target) continue;
+            // v1 treats a host selecting its own row as a silent no-op.
+            if (!AdminService.kick(session, member) && member != session) session.send(new ErrorPacket(Opcodes.Error.NOT_HOST));
             return;
         }
 
         // Likely left a moment ago: nothing to do or tell the host.
+    }
+
+    /** All removals use leave so a removed host follows the ordinary election path. */
+    public static synchronized void eject(Session member) {
+        Party party = member.getParty();
+        if (party == null) return;
+        Log.info("Kick party=" + party.getCode() + " session=" + member.getId() + " slot=" + party.getSlot(member));
+        party.markKicked(member);
+        member.send(new PartyPacket(Opcodes.Party.KICKED));
+        leave(member);
     }
 
     /**
@@ -523,6 +519,7 @@ public class PartyController {
             int epoch = party.changeHost(next);
             Telemetry.event(Admin.Kind.HOST_MIGRATION, next, party, "SUCCESSOR", 0);
 
+            Reports.event(party.getMembers(), Opcodes.Party.HOST_CHANGED, next.getId(), epoch);
             party.broadcast(new PartyPacket(next.getId(), epoch));
             party.publishRoster();
 
@@ -605,7 +602,10 @@ public class PartyController {
         if (changed)
             Log.info("Party " + party.getCode() + " is " + state.name().toLowerCase(Locale.ROOT) + (admitsJoins ? ", taking newcomers." : "."));
 
-        if (changed) Telemetry.event(Admin.Kind.ROOM, session, party, state.name(), 0);
+        if (changed) {
+            Telemetry.event(Admin.Kind.ROOM, session, party, state.name(), 0);
+            Reports.event(party.getMembers(), Opcodes.Party.STATE, session.getId(), state.ordinal());
+        }
 
         party.setState(state, admitsJoins);
 
@@ -696,7 +696,7 @@ public class PartyController {
             Log.warning("Integrity remove party=" + party.getCode() + " session=" + member.getId() + " slot=" + party.getSlot(member)
                     + " missing=" + result.missing().contains(member) + ".");
             member.send(error);
-            kick(host, member.getId());
+            eject(member);
         }
         party.integrity.release();
     }
@@ -727,7 +727,7 @@ public class PartyController {
         if (held == null || !MessageDigest.isEqual(asked, ByteBuffer.allocate(Long.BYTES).putLong(held.getResumeToken()).array())) return null;
 
         // Held slots retain the original account and player key.
-        if (RegionAdmin.policy().limits(held.getAccountId(), held.getPlayerKey(), fresh.getChannel().remoteAddress()).banned()) return null;
+        if (RegionAdmin.policy().limits(held.getAccountId(), held.getPlayerKey(), held.getInstallId(), fresh.getChannel().remoteAddress()).banned()) return null;
         if (held.getAccountId() != fresh.getAccountId() || !held.getPlayerKey().equals(fresh.getPlayerKey())
                 || !held.getInstallId().equals(fresh.getInstallId()) || held.filters() && !fresh.filters()
                 || held.isAway() && Clock.now() - held.getAwayAt() >= Constants.RESUME_SECONDS * 1000L
@@ -782,6 +782,8 @@ public class PartyController {
             Log.info("Reservation expired session=" + entry.getKey().getId() + " party=" + hold.party.getCode());
             return true;
         });
+        long wall = System.currentTimeMillis();
+        for (Session session : SessionRegistry.members()) session.reports.expire(wall);
         // Statistics go out every few seconds, not every sweep.
         if (now - statsAt >= Constants.STATS_LOG_SECONDS * 1000L) {
             statsAt = now;
@@ -934,9 +936,7 @@ public class PartyController {
             if (member.getId() != command.session()) continue;
 
             // Administrative kicks can also remove the host.
-            party.markKicked(member);
-            member.send(new PartyPacket(Opcodes.Party.KICKED));
-            leave(member);
+            eject(member);
             return "OK";
         }
         return "MEMBER_NOT_FOUND";
