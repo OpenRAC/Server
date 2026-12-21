@@ -1,6 +1,5 @@
 package com.openrac.hub.net.packets.in;
 
-import com.openrac.net.packets.Opcodes;
 import com.openrac.net.packets.out.UiPacket;
 import com.openrac.net.packets.model.Admin;
 import com.openrac.hub.admin.AdminController;
@@ -9,7 +8,10 @@ import com.openrac.hub.net.Connection;
 import com.openrac.hub.net.packets.model.IncomingPacket;
 import com.openrac.identity.Login;
 import com.openrac.identity.ServerKeys;
+import com.openrac.hub.indexer.Ingest;
+import com.openrac.hub.stats.StatsController;
 import com.openrac.net.NetworkConstants;
+import com.openrac.net.packets.Opcodes;
 import com.openrac.net.packets.model.AdmissionPolicy;
 import com.openrac.net.packets.model.HelloDetails;
 import com.openrac.net.packets.model.InputBuffer;
@@ -82,5 +84,11 @@ public class IncomingHelloPacket extends IncomingPacket {
         connection.getContext().writeAndFlush(new UdpPacket(0, 0, NetworkConstants.FEATURE_REGIONS | NetworkConstants.FEATURE_SERVERS | keys, 0));
         String motd = AdminController.policy().settings().motd();
         if (!motd.isEmpty()) connection.getContext().writeAndFlush(new UiPacket(Opcodes.Ui.NOTICE, motd));
+
+        Ingest index = Ingest.current();
+        // Only opted-in key clients understand verified ladder reads.
+        if (keys != 0 && index != null && (details.features() & NetworkConstants.CLIENT_EXTENDED) != 0
+                && payload.size() == 4 && (payload.readInt() & Opcodes.EXT_RESULTS) != 0)
+            StatsController.verified(connection.getChannel(), index);
     }
 }

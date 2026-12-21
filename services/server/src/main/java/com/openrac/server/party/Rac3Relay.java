@@ -2,6 +2,7 @@ package com.openrac.server.party;
 
 import com.openrac.net.packets.MatchState;
 import com.openrac.server.Session;
+import com.openrac.server.results.Observation;
 import com.openrac.utils.logger.Log;
 
 import java.util.ArrayList;
@@ -22,8 +23,11 @@ final class Rac3Relay {
     private final int[] teams;
     private int settings;
     private long revision;
-    int map;
-    int mode;
+    private int map;
+    private int mode;
+    private int rules;
+    private int limit;
+    private Rac3Message extraScores;
     private boolean started;
     private boolean individual;
     private int generation;
@@ -140,10 +144,12 @@ final class Rac3Relay {
         Rac3Message m = Rac3Message.decode(data, slots.length);
         Rac3Message companion = wide;
         int endTarget = scores;
+        Rac3Message extra = extraScores;
 
         // Movement can cross the two TCP halves of a wide publication.
         if (host && !movement) {
             scores = -1;
+            extraScores = null;
             wide = null;
         }
 
@@ -152,7 +158,15 @@ final class Rac3Relay {
 
         return switch (m.kind()) {
             // Application sends are judged per channel.
-            case 1 -> application(m, sender, index, host, target, endTarget);
+            case 1 -> {
+                boolean accepted = application(m, sender, index, host, target, endTarget);
+                // func_L39_00670C50 broadcasts reliably. A unicast or an unreliable typed frame cannot certify a finish.
+                if (accepted && host && target == 0 && party.match() != null && m.u(1) == 5 && m.u(14) == 0x82
+                        && (data[0] == 1 || (data[1] & 0x40) != 0) && party.reaches(sender, target)) {
+                    party.match().corroborate(Observation.retail(m.body(), slots.length > 8 ? extra.body() : null));
+                }
+                yield accepted;
+            }
             // A client creates its own objects, but only the host makes settings.
             case 2 -> m.network(12) == index && (m.size() == 160 ? player(m, sender, index)
                     : host && settings(m, companion, target));
@@ -173,6 +187,7 @@ final class Rac3Relay {
                 if (!host || m.u(0) != slots.length || party.getState() != MatchState.STARTED) yield false;
 
                 scores = target;
+                extraScores = m;
                 yield true;
             }
             // Only the host publishes the roster.
@@ -392,6 +407,9 @@ final class Rac3Relay {
         settings = id;
         map = level;
         mode = game;
+        rules = m.word(16 + 0x184);
+        // func_L39_00670438 reads the frag limit and capture target from consecutive bytes.
+        limit = game == 2 ? m.u(16 + 0x197) : game == 1 ? m.u(16 + 0x198) : 0;
         started = m.half(256) >= 7;
 
         // Clients only hear about a roster that changed.
@@ -575,6 +593,22 @@ final class Rac3Relay {
 
         // Every player of the console must be seated.
         return count == member.getPlayers() ? team : -1;
+    }
+
+    int map() {
+        return map;
+    }
+
+    int mode() {
+        return mode;
+    }
+
+    int rules() {
+        return rules;
+    }
+
+    int limit() {
+        return limit;
     }
 
     /**

@@ -16,6 +16,8 @@ import com.openrac.hub.accounts.PostgresAccountStore;
 import com.openrac.hub.accounts.identity.NameArchive;
 import com.openrac.hub.database.Database;
 import com.openrac.hub.database.Sql;
+import com.openrac.hub.indexer.Ingest;
+import com.openrac.hub.indexer.TrustPolicy;
 import com.openrac.hub.net.HubChannelInitializer;
 import com.openrac.hub.servers.ServerController;
 import com.openrac.hub.stats.PostgresStatsStore;
@@ -43,6 +45,8 @@ public class Hub {
 
     private final ServerTls tls;
     private final Path names;
+    private String localIssuer = "";
+
     private Channel channel;
     private Database database; // Null while accounts live in memory.
 
@@ -54,6 +58,11 @@ public class Hub {
 
         return thread;
     });
+
+    /** A co-located game service can supply the default pin before the first registration. */
+    public void trustLocal(String key) {
+        localIssuer = key;
+    }
 
     /**
      * @param tls The hub's TLS and signing keys.
@@ -117,6 +126,11 @@ public class Hub {
 
         AccountController.loadKeys(ServerKeys.resolve(tls.getIdentity()));
 
+        String issuers = Environment.getString("RESULT_ISSUERS", "");
+        if (issuers.isBlank()) issuers = localIssuer;
+        Ingest.install(new Ingest(database == null ? null : new Sql(database.getPool()), new TrustPolicy(issuers),
+                AccountController.directory().getLog()::profile));
+
         channel = new ServerBootstrap()
                 .group(bossGroup, workerGroup)
                 .channel(NioServerSocketChannel.class)
@@ -153,6 +167,7 @@ public class Hub {
         workers.syncUninterruptibly();
 
         // Memory accounts need no closing.
+        Ingest.install(null);
         if (database != null) database.close();
 
         Log.notice(Constants.NAME + " stopped.");

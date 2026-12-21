@@ -6,6 +6,7 @@ import io.netty.handler.ssl.SslHandler;
 import com.openrac.net.packets.model.Admin;
 import com.openrac.hub.admin.AdminController;
 import com.openrac.hub.Constants;
+import com.openrac.hub.indexer.Ingest;
 import com.openrac.hub.net.Connection;
 import com.openrac.hub.net.packets.model.IncomingPacket;
 import com.openrac.hub.servers.GameServer;
@@ -104,6 +105,9 @@ public class IncomingRegisterPacket extends IncomingPacket {
         server.negotiate(version, capabilities, official);
         HubPacket registered = new HubPacket(server.getId());
         if (extended) registered.writeInt(capabilities);
+
+        // The result schema follows any negotiated admin mask.
+        if (Ingest.current() != null) registered.writeUnsignedByte(Opcodes.RESULT_SCHEMA);
 
         connection.getContext().writeAndFlush(registered);
         AdminController.synchronize(server);

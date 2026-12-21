@@ -19,6 +19,7 @@ import com.openrac.server.net.packets.hub.in.IncomingErrorPacket;
 import com.openrac.server.net.packets.hub.in.IncomingHubPacket;
 import com.openrac.server.net.packets.model.IncomingPacket;
 import com.openrac.server.party.PingRouter;
+import com.openrac.server.results.ResultPackets;
 
 import java.util.EnumMap;
 import java.util.Map;
@@ -39,6 +40,8 @@ public class PacketRouter {
         game.put(Packets.CHAT, new IncomingChatPacket(false));
         game.put(Packets.CHAT2, new IncomingChatPacket(true));
         game.put(Packets.CARD, new IncomingCardPacket());
+        game.put(Packets.STATS, new ResultPackets.LocalStats());
+        game.put(Packets.RESULTS, new ResultPackets());
         game.put(Packets.PING, new PingRouter());
         game.put(Packets.DATA, new IncomingDataPacket());
         game.put(Packets.RELAY, new IncomingRelayPacket(false));
@@ -49,6 +52,7 @@ public class PacketRouter {
         game.put(Packets.UI, new IncomingUiPacket());
 
         hub.put(Packets.ADMIN, new IncomingAdminPacket());
+        hub.put(Packets.RESULTS, new ResultPackets.Hub());
         hub.put(Packets.HUB, new IncomingHubPacket());
         hub.put(Packets.ERROR, new IncomingErrorPacket());
     }

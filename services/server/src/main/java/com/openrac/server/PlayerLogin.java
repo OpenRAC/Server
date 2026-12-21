@@ -2,12 +2,14 @@ package com.openrac.server;
 
 import com.openrac.server.hub.RegionAdmin;
 import com.openrac.hub.accounts.identity.Profile;
+import com.openrac.hub.stats.StatsController;
 import com.openrac.identity.Login;
 import com.openrac.identity.PlayerKeys;
 import com.openrac.net.packets.Opcodes;
 import com.openrac.net.packets.out.AccountPacket;
 import com.openrac.net.packets.out.ErrorPacket;
 import com.openrac.server.net.SecureDatagram;
+import com.openrac.server.results.ResultOutbox;
 import com.openrac.system.Environment;
 import com.openrac.utils.logger.Log;
 
@@ -53,6 +55,11 @@ public final class PlayerLogin {
             Log.info("Login accepted session=" + session.getId() + " account=" + profile.id() + " method=proof");
             session.send(new AccountPacket(profile.id(), profile.display(), "", false));
             enableDatagrams(session);
+            ResultOutbox service = ResultOutbox.current();
+            if (profile.id() > 0 && (session.extensions() & Opcodes.EXT_RESULTS) != 0 && service != null) {
+                StatsController.verified(session.getChannel(), service.store());
+                service.connect(profile.id(), session.getChannel());
+            }
         } catch (IllegalArgumentException invalid) {
             Login.refuse(session.getChannel());
         }

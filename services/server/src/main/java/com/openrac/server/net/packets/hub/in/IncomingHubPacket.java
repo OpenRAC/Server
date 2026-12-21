@@ -6,6 +6,7 @@ import com.openrac.net.packets.Opcodes;
 import com.openrac.net.packets.model.IncomingPacket;
 import com.openrac.net.packets.model.InputBuffer;
 import com.openrac.server.NameReplica;
+import com.openrac.server.results.ResultOutbox;
 import com.openrac.server.hub.HubController;
 import com.openrac.utils.logger.Log;
 
@@ -38,6 +39,9 @@ public class IncomingHubPacket extends IncomingPacket<ChannelHandlerContext> {
                 handleRegistered(payload);
                 // An older hub returns only the registration id.
                 if (payload.size() >= Integer.BYTES) HubController.negotiate(connection.channel(), payload.readInt());
+                ResultOutbox service = ResultOutbox.current();
+                if (payload.size() == 1 && payload.readUnsignedByte() == Opcodes.RESULT_SCHEMA && service != null)
+                    service.connect(0, connection.channel());
                 NameReplica.subscribe(connection.channel());
             }
             case VERIFIED -> handleVerified(payload);

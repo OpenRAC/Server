@@ -31,7 +31,8 @@ public enum Packets {
     RELAY_STATE,
     STATE_GENERATION,
     PING,
-    ADMIN;
+    ADMIN,
+    RESULTS;
 
     /**
      * Resolves a packet from its id.

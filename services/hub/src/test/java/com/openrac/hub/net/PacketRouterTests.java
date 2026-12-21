@@ -23,7 +23,7 @@ import java.util.Set;
 
 public class PacketRouterTests {
     private static final Set<Packets> TAKEN = EnumSet.of(Packets.HELLO, Packets.REGISTER, Packets.HUB, Packets.REGIONS, Packets.SERVERS,
-            Packets.ACCOUNT, Packets.STATS, Packets.TIME, Packets.ADMIN);
+            Packets.ACCOUNT, Packets.RESULTS, Packets.STATS, Packets.TIME, Packets.ADMIN);
 
     @Nested
     @DisplayName("Registration Tests")

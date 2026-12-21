@@ -327,7 +327,7 @@ public class PartyController {
             // A host cannot remove itself: leaving is how a party ends.
             if (member.getId() != target || party.isHost(member)) continue;
 
-            party.remove(member);
+            party.remove(member, Opcodes.Participation.KICKED);
             party.markKicked(member);
             member.setParty(null);
 
@@ -351,12 +351,16 @@ public class PartyController {
      */
 
     public static synchronized boolean leave(Session session) {
+        return leave(session, session.isAway() ? Opcodes.Participation.AWAY : Opcodes.Participation.LEFT);
+    }
+
+    private static boolean leave(Session session, Opcodes.Participation reason) {
         Party party = session.getParty();
 
         // Disconnects call this for sessions in no party too.
         if (party == null) return false;
 
-        party.remove(session);
+        party.remove(session, reason);
         session.setParty(null);
         LobbyRooms.enter(session);
 
@@ -384,10 +388,11 @@ public class PartyController {
 
         // In no party, or one with no way back.
         if (party == null || !session.resumes()) {
-            leave(session);
+            leave(session, Opcodes.Participation.AWAY);
             return;
         }
 
+        party.away(session, now);
         session.markAway(now);
         party.broadcast(new PartyPacket(session.getId(), false));
 
@@ -510,6 +515,8 @@ public class PartyController {
     public static synchronized void ready(Session session, long now) {
         Party party = session.getParty();
 
+        if (party != null) party.ready(session, now);
+
         // Only a party with a live vote waits on map loads.
         if (party != null && party.integrity != null) party.integrity.ready(session, now);
     }
@@ -532,6 +539,7 @@ public class PartyController {
             return;
         }
 
+        party.ready(session, now);
         Log.info("Integrity reply session=" + session.getId() + " slot=" + party.getSlot(session) + " match=" + match + " round=" + round + ".");
         checkData(party, now);
     }
@@ -803,7 +811,7 @@ public class PartyController {
             // Administrative kicks can also remove the host.
             party.markKicked(member);
             member.send(new PartyPacket(Opcodes.Party.KICKED));
-            leave(member);
+            leave(member, Opcodes.Participation.KICKED);
             return "OK";
         }
         return "MEMBER_NOT_FOUND";
