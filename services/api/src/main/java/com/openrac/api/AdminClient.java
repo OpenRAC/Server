@@ -89,6 +89,19 @@ final class AdminClient implements HubLink {
         return receive(Admin.SocialReply.class);
     }
 
+    /**
+     * @param request Exact server registration.
+     * @return Client-facing menus.
+     */
+
+    @Override
+    public synchronized Admin.Menus menus(Admin.MenuRequest request) {
+        connect();
+        handler.expected = Admin.Menus.class;
+        AdminPacket.send(channel, Admin.Op.MENUS, request);
+        return receive(Admin.Menus.class);
+    }
+
     @Override
     public synchronized void close() {
         if (channel != null) channel.close();

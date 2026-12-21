@@ -2,6 +2,7 @@ package com.openrac.net.packets.out;
 
 import com.openrac.net.packets.Opcodes;
 import com.openrac.net.packets.Packets;
+import com.openrac.net.packets.model.Admin;
 import com.openrac.net.packets.model.OutgoingPacket;
 
 /**
@@ -19,6 +20,16 @@ public class UiPacket extends OutgoingPacket {
         super(Packets.UI.ordinal(), opcode.ordinal());
 
         writeString(text);
+    }
+
+    /**
+     * @param notice Structured notice for a client advertising EXT_NOTICES.
+     */
+
+    public UiPacket(Admin.Notice notice) {
+        this(Opcodes.Ui.NOTICE, notice.text());
+        writeUnsignedByte(notice.kind().ordinal());
+        writeString(notice.action());
     }
 
     /**

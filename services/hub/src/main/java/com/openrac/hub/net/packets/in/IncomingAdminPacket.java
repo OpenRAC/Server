@@ -69,6 +69,11 @@ public final class IncomingAdminPacket extends IncomingPacket {
 
     private void request(Connection connection, InputBuffer payload, Admin.Op op) {
         switch (op) {
+            case MENUS -> {
+                Admin.MenuRequest query = connection.adminReader.read(payload, Admin.MenuRequest.class, 1024);
+                // A fragmented request must be complete before lookup.
+                if (query != null) AdminPacket.send(connection.getChannel(), Admin.Op.RESPONSE, AdminController.menus(query));
+            }
             case SOCIAL -> {
                 Admin.SocialRequest query = connection.adminReader.read(payload, Admin.SocialRequest.class, 1024);
                 // Directory writes can touch several sealed homes and PostgreSQL.
@@ -102,6 +107,11 @@ public final class IncomingAdminPacket extends IncomingPacket {
         if ((connection.getServer().getCapabilities() & Admin.TELEMETRY_V1) == 0) throw new BufferUnderflowException();
 
         switch (op) {
+            case MENUS -> {
+                Admin.Menus publication = connection.adminReader.read(payload, Admin.Menus.class, Admin.MENU_BYTES);
+                // Bind the publication to the sender, never a supplied id.
+                if (publication != null) connection.getServer().publish(publication);
+            }
             case REPORT -> {
                 Admin.Report sample = connection.adminReader.read(payload, Admin.Report.class, Admin.REPORT_BYTES);
                 if (sample == null) return;

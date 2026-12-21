@@ -205,6 +205,21 @@ public final class AdminController {
     }
 
     /**
+     * @param request Current hub boot and listing id.
+     * @return The named publication without repeating it on every heartbeat.
+     */
+
+    public static Admin.Menus menus(Admin.MenuRequest request) {
+        // Listing ids may be reused after a hub restart.
+        if (boot.equals(request.boot())) {
+            for (GameServer server : ServerController.registered())
+                if (server.getId() == request.server() && server.getMenus() != null) return server.getMenus();
+        }
+
+        return new Admin.Menus(null, false);
+    }
+
+    /**
      * @param after Last sequence seen by the caller.
      * @return Registrations, hub logins and unseen events.
      */
@@ -268,7 +283,7 @@ public final class AdminController {
                 if (pending.remove(id, request)) reply(api, "ACTION_TIMEOUT");
             }, 3, TimeUnit.SECONDS);
             AdminPacket.send(server.getChannel(), Admin.Op.APPLY, new Admin.Command(id, command.action(), command.server(),
-                    command.room(), command.session(), command.message(), null));
+                    command.room(), command.session(), command.message(), null, null, command.notice()));
             return;
         }
         reply(api, "SERVER_NOT_FOUND");

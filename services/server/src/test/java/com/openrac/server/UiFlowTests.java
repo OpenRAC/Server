@@ -11,8 +11,10 @@ import org.junit.jupiter.api.io.TempDir;
 import com.openrac.net.NetworkConstants;
 import com.openrac.net.packets.Opcodes;
 import com.openrac.net.packets.Packets;
+import com.openrac.net.packets.model.Admin;
 import com.openrac.net.packets.model.InputBuffer;
 import com.openrac.net.packets.out.UiPacket;
+import com.openrac.server.hub.RegionAdmin;
 import com.openrac.server.ui.UiController;
 
 import java.io.IOException;
@@ -101,6 +103,29 @@ public class UiFlowTests {
     class WireTests {
 
         @Test
+        @DisplayName("Negotiated notices retain the callback and older clients get whole characters")
+        void testNoticeDelivery() {
+            Client client = connect("Player");
+            Session session = SessionRegistry.get(client.id);
+            Admin.Notice notice = new Admin.Notice(Admin.NoticeKind.WARNING, "é".repeat(256), "server:rules");
+            RegionAdmin.deliver(session, notice);
+            for (int i = 0; i < 2; i++) {
+                InputBuffer text = client.receive(Packets.UI);
+                Assertions.assertEquals(Opcodes.Ui.NOTICE.ordinal(), text.readUnsignedByte());
+                Assertions.assertEquals("é".repeat(128), text.readString());
+                Assertions.assertEquals(0, text.size());
+            }
+            session.setExtensions(NetworkConstants.EXT_NOTICES);
+            RegionAdmin.deliver(session, notice);
+            InputBuffer extended = client.receive(Packets.UI);
+            Assertions.assertEquals(Opcodes.Ui.NOTICE.ordinal(), extended.readUnsignedByte());
+            Assertions.assertEquals(notice.text(), extended.readString());
+            Assertions.assertEquals(notice.kind().ordinal(), extended.readUnsignedByte());
+            Assertions.assertEquals(notice.action(), extended.readString());
+            Assertions.assertEquals(0, extended.size());
+        }
+
+        @Test
         @DisplayName("The server says it answers UI requests")
         public void testFeatureBit() {
             Assertions.assertEquals(NetworkConstants.FEATURE_UI, connect("Ratchet").features & NetworkConstants.FEATURE_UI);
@@ -120,6 +145,22 @@ public class UiFlowTests {
     @Nested
     @DisplayName("Description Tests")
     class DescriptionTests {
+
+        @Test
+        @DisplayName("Menu publications omit invalid files and private dictionaries")
+        void testMenuPublication() throws IOException {
+            write("rac3", "invalid");
+            write("rac3-pal-1", """
+                    {"schema":1,"revision":17,"server":{"notices":{"hint":"Private"}}}
+                    """);
+            List<Admin.Menu> menus = UiController.menus().items();
+            Assertions.assertEquals(3, menus.size());
+            Assertions.assertEquals("BUILTIN", menus.getFirst().source());
+            Assertions.assertEquals("INVALID", menus.get(1).validation());
+            Assertions.assertTrue(menus.get(1).json().isEmpty());
+            Assertions.assertEquals(17, menus.getLast().revision());
+            Assertions.assertFalse(menus.toString().contains("Private"));
+        }
 
         @Test
         @DisplayName("Up Your Arsenal gets its built-in description of the game's own menus")

@@ -1,6 +1,7 @@
 package com.openrac.server.hub;
 
 import com.openrac.server.moderation.AdminService;
+import com.openrac.server.ui.UiController;
 import io.netty.bootstrap.Bootstrap;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelFutureListener;
@@ -343,7 +344,12 @@ public class HubController {
      */
 
     public static void negotiate(Channel link, int bits) {
-        if (link == channel) extensions = bits;
+        // A previous connection cannot publish menus on its replacement.
+        if (link != channel) return;
+
+        extensions = bits;
+        // The menu set is static for the lifetime of this process.
+        if ((bits & Admin.UI_DESCRIPTIONS) != 0) AdminPacket.send(link, Admin.Op.MENUS, UiController.menus());
     }
 
     /**
@@ -391,7 +397,7 @@ public class HubController {
     public static OutgoingPacket getRegistration() {
         RegisterPacket registration = new RegisterPacket(Constants.REGION_KEY, Constants.REGION.name(), Constants.REGION_HOST, Constants.PORT,
                 SessionRegistry.getCount(), Constants.SERVER_NAME);
-        int bits = Admin.TELEMETRY_V1;
+        int bits = Admin.TELEMETRY_V1 | Admin.UI_DESCRIPTIONS;
         // Only opted-in regions can receive the hub's private projections.
         if (RegionAdmin.enabled()) {
             bits |= Admin.ACTIONS | Admin.GAME_ACTIONS;

@@ -3,6 +3,7 @@ package com.openrac.server.hub;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelFutureListener;
 
+import com.openrac.net.NetworkConstants;
 import com.openrac.net.packets.Opcodes;
 import com.openrac.net.packets.model.Admin;
 import com.openrac.net.packets.out.UiPacket;
@@ -15,6 +16,7 @@ import com.openrac.server.party.Party;
 import com.openrac.server.party.PartyController;
 import com.openrac.system.Environment;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 /** Administrative operations are available only to a consenting region's hub handler. */
@@ -41,7 +43,11 @@ public final class RegionAdmin {
             switch (command.action()) {
                 case GAME_RESULT -> AdminService.result(command);
                 case DRAIN -> draining = true;
-                case NOTICE -> announce(command.message());
+                case NOTICE -> {
+                    // Older APIs supply only the message.
+                    if (command.notice() == null) announce(command.message());
+                    else for (Session session : SessionRegistry.members()) deliver(session, command.notice());
+                }
                 case KICK, CLOSE -> {
                     return PartyController.moderate(command);
                 }
@@ -67,6 +73,37 @@ public final class RegionAdmin {
             }
         }
         return "OK";
+    }
+
+    /**
+     * @param session Recipient on this region.
+     * @param notice Validated operator notice.
+     */
+
+    public static void deliver(Session session, Admin.Notice notice) {
+        // Only negotiated clients read the structured trailer.
+        if ((session.extensions() & NetworkConstants.EXT_NOTICES) != 0) {
+            session.send(new UiPacket(notice));
+            return;
+        }
+
+        // The fixed client reads into a 257-byte NUL-terminated buffer.
+        String text = notice.text();
+        int start = 0;
+        int bytes = 0;
+        for (int i = 0; i < text.length();) {
+            int next = i + Character.charCount(text.codePointAt(i));
+            int size = text.substring(i, next).getBytes(StandardCharsets.UTF_8).length;
+            // Split only at complete Unicode scalars.
+            if (bytes + size > NetworkConstants.LEGACY_NOTICE_BYTES) {
+                session.send(new UiPacket(Opcodes.Ui.NOTICE, text.substring(start, i)));
+                start = i;
+                bytes = 0;
+            }
+            bytes += size;
+            i = next;
+        }
+        session.send(new UiPacket(Opcodes.Ui.NOTICE, text.substring(start)));
     }
 
     /** Uses the existing UI notice so clients need no new packets. */

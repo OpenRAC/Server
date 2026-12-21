@@ -122,7 +122,10 @@ class NetworkTests {
                     String region = room.get("server").getAsString();
                     https("players/2/mute", Map.of("duration", 60));
                     // The notice acknowledgement follows policy delivery on the same link.
-                    https("servers/" + region + "/notice", Map.of("message", "Lobby notice"));
+                    JsonObject menus = https("servers/" + region + "/ui", null);
+                    Assertions.assertEquals("AVAILABLE", menus.get("state").getAsString());
+                    Assertions.assertEquals("VALID", menus.getAsJsonArray("items").get(0).getAsJsonObject().get("validation").getAsString());
+                    https("servers/" + region + "/notice", Map.of("kind", "INFO", "text", "Lobby notice", "action", "server:rules"));
                     InputBuffer notice = receive(player, Packets.UI);
                     Assertions.assertEquals(Opcodes.Ui.NOTICE.ordinal(), notice.readUnsignedByte());
                     Assertions.assertEquals("Lobby notice", notice.readString());

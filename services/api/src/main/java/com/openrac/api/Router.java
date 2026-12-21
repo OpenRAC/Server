@@ -125,6 +125,7 @@ final class Router {
             case "GET /v1/catalog" -> "CATALOG";
             case "GET /v1/servers" -> "SERVERS";
             case "GET /v1/servers/{}" -> "SERVER";
+            case "GET /v1/servers/{}/ui" -> "SERVER_UI";
             case "POST /v1/servers/{}/drain" -> "DRAIN";
             case "POST /v1/servers/{}/notice" -> "NOTICE";
             case "GET /v1/rooms" -> "ROOMS";
@@ -240,6 +241,7 @@ final class Router {
             case "ANALYTICS" -> Analytics.query(sql, input);
             case "STREAM" -> Map.of("ready", true);
             case "CATALOG" -> Names.catalog();
+            case "SERVER_UI" -> live.menus(input, actor.role());
             case "DRAIN", "NOTICE", "CLOSE_ROOM", "KICK" -> live.command(input, actor, sql);
             default -> live.read(input, sql);
         };

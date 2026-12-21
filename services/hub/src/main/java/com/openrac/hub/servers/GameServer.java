@@ -27,6 +27,7 @@ public class GameServer {
     private volatile boolean official;
     private volatile long reported;
     private volatile Admin.Report report;
+    private volatile Admin.Menus menus;
     private volatile int players;
     private volatile int parties;
     private volatile long heardAt; // Clock.now() of the last registration or status.
@@ -90,6 +91,31 @@ public class GameServer {
     public void report(Admin.Report sample) {
         report = sample;
         reported = System.currentTimeMillis();
+    }
+
+    /**
+     * @param publication One snapshot per negotiated registration.
+     */
+
+    public void publish(Admin.Menus publication) {
+        // Repeated snapshots must not compete with live telemetry.
+        if ((capabilities & Admin.UI_DESCRIPTIONS) == 0 || menus != null || publication.items().size() > Admin.MAX_MENUS)
+            throw new IllegalArgumentException("Invalid menu publication.");
+
+        for (Admin.Menu menu : publication.items()) {
+            // Only bounded public descriptions may reach the API validator.
+            if (!menu.family().matches("[A-Za-z0-9_-]{1,32}") || !menu.source().matches("BUILTIN|FILE")
+                    || !menu.validation().matches("VALID|INVALID") || menu.revision() < 0
+                    || menu.json().getBytes(java.nio.charset.StandardCharsets.UTF_8).length > com.openrac.net.NetworkConstants.MAX_UI_LENGTH)
+                throw new IllegalArgumentException("Invalid menu metadata.");
+        }
+        menus = publication;
+    }
+
+    /** @return The registration's publication, or null until it arrives. */
+
+    public Admin.Menus getMenus() {
+        return menus;
     }
 
     /** @return The channel that owns this registration. */

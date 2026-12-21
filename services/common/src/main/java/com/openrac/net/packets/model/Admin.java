@@ -1,6 +1,8 @@
 package com.openrac.net.packets.model;
 
 import com.openrac.identity.PlayerKeys;
+import com.openrac.net.MenuSchema;
+import com.openrac.net.NetworkConstants;
 import com.openrac.net.packets.DiscRegion;
 import com.openrac.net.packets.MatchState;
 
@@ -17,6 +19,9 @@ public final class Admin {
     public static final int ACTIONS = 2;
     public static final int GAME_ACTIONS = 4;
     public static final int TRUST_SCORES = 8;
+    public static final int UI_DESCRIPTIONS = 16;
+    public static final int MENU_BYTES = 4 << 20;
+    public static final int MAX_MENUS = 16;
     public static final long SCORE_LIFETIME_MS = 30_000;
     public static final String DOMAIN = "openrac-admin-v1:";
     public static final int GAME_ACTION_BYTES = 16 << 10;
@@ -26,8 +31,20 @@ public final class Admin {
     /** The ordinal is the ADMIN opcode. */
 
     public enum Op {
-        BEGIN, CHALLENGE, PROOF, READY, SNAPSHOT, COMMAND, RESPONSE, REPORT, APPLY, ACK, DIRECTORY, GAME, SOCIAL
+        BEGIN, CHALLENGE, PROOF, READY, SNAPSHOT, COMMAND, RESPONSE, REPORT, APPLY, ACK, DIRECTORY, GAME, SOCIAL, MENUS
     }
+
+    /** One public menu file or its validation failure. */
+
+    public record Menu(String family, String source, String validation, int revision, String json) {}
+
+    /** Bound to the registration channel rather than the reported server name. */
+
+    public record Menus(List<Menu> items, boolean truncated) {}
+
+    /** A stale registration number cannot select another hub lifetime. */
+
+    public record MenuRequest(String boot, int server) {}
 
     /** Social requests are available only to an authenticated API. */
 
@@ -331,9 +348,36 @@ public final class Admin {
         }
     }
 
+    /** The ordinal follows text on negotiated UI notices. */
+
+    public enum NoticeKind {
+        INFO, WARNING, MAINTENANCE
+    }
+
+    /** Only local, non-executable menu callbacks are permitted. */
+
+    public record Notice(NoticeKind kind, String text, String action) {
+        /** Reject unsupported actions even on an authenticated link. */
+
+        public Notice {
+            if (kind == null || text == null || text.isBlank() || !text.equals(text.strip())
+                    || text.codePointCount(0, text.length()) > NetworkConstants.NOTICE_CHARACTERS
+                    || text.codePoints().anyMatch(c -> Character.isISOControl(c) || Character.getType(c) == Character.SURROGATE)
+                    || action == null || !action.isEmpty() && !(action.startsWith("server:") && MenuSchema.identifier(action.substring(7))))
+                throw new IllegalArgumentException("Invalid notice.");
+        }
+    }
+
     /** Request ids are replaced by the hub before forwarding. */
 
-    public record Command(int request, Action action, int server, String room, int session, String message, Policy policy, Scores scores) {
+    public record Command(int request, Action action, int server, String room, int session, String message, Policy policy, Scores scores,
+                          Notice notice) {
+        /** Trust commands have no structured notice. */
+
+        public Command(int request, Action action, int server, String room, int session, String message, Policy policy, Scores scores) {
+            this(request, action, server, room, session, message, policy, scores, null);
+        }
+
         /** Ordinary admin commands have no trust projection. */
 
         public Command(int request, Action action, int server, String room, int session, String message, Policy policy) {

@@ -635,6 +635,9 @@ class ApiTests {
             role(Role.VIEWER);
             for (String path : List.of("servers", "rooms", "rooms/1-ABCDEF", "sessions/live", "players/2", "audit", "bans"))
                 Assertions.assertFalse(get(path).toString().contains(PEER), path);
+            JsonObject ui = get("servers/1/ui");
+            Assertions.assertFalse(ui.toString().contains("private"));
+            Assertions.assertEquals("INVALID", ui.getAsJsonArray("items").get(0).getAsJsonObject().get("validation").getAsString());
             for (String path : List.of("bans", "players/2/mute", "players/2/notes", "servers/1/drain", "servers/1/notice", "rooms/1-ABCDEF/close",
                     "rooms/1-ABCDEF/members/2/kick", "admins")) request(403, "POST", path, Map.of());
 
@@ -650,7 +653,16 @@ class ApiTests {
             request(422, "POST", kick, Map.of());
             post(kick, Map.of("reason", "Flood"));
             Assertions.assertEquals(9, hub.last.session());
-            post("servers/1/notice", Map.of("message", "Welcome"));
+            String notice = "servers/1/notice";
+            post(notice, Map.of("message", "Welcome"));
+            Assertions.assertEquals(Admin.NoticeKind.INFO, hub.last.notice().kind());
+            post(notice, Map.of("kind", "WARNING", "text", "é".repeat(256), "action", "server:rules"));
+            Assertions.assertEquals("server:rules", hub.last.notice().action());
+            Assertions.assertEquals(Admin.NoticeKind.WARNING, hub.last.notice().kind());
+            request(422, "POST", notice, Map.of("text", "Missing kind"));
+            request(422, "POST", notice, Map.of("kind", "INFO", "text", "x".repeat(257)));
+            request(422, "POST", notice, Map.of("kind", "INFO", "text", "x", "action", "game:start"));
+            request(422, "POST", notice, Map.of("kind", "OTHER", "text", "x"));
             post("players/2/notes", Map.of("note", "Review"));
             post("players/2/mute", Map.of("duration", 60, "voice", false));
             Assertions.assertTrue(hub.last.policy().limits(2, "", null).chat() > 0);
@@ -738,6 +750,19 @@ class ApiTests {
         Admin.Command last;
 
         /**
+         * @param request Exact registration requested.
+         * @return Untrusted file containing a private block.
+         */
+
+        @Override
+        public Admin.Menus menus(Admin.MenuRequest request) {
+            Assertions.assertEquals("boot", request.boot());
+            Assertions.assertEquals(1, request.server());
+            String file = Router.json.toJson(Map.of("schema", 1, "server", Map.of("notices", Map.of("help", "private"))));
+            return new Admin.Menus(List.of(new Admin.Menu("rac3", "FILE", "VALID", 0, file)), false);
+        }
+
+        /**
          * @param request Simulated primary operation.
          * @return Metadata or a stale revision refusal.
          */
@@ -765,7 +790,7 @@ class ApiTests {
             Admin.Member player = new Admin.Member(9, 2, "Player", PEER, "", "1", "", DiscRegion.PAL, "NONE", room.code(), now, now, 7, 1, true, 8, 2,
                     10, 8, Map.of("INVALID", 5L), "MISMATCH", 3, 2, 1, false);
             Admin.Report report = new Admin.Report(100, 1, false, List.of(player), active ? List.of(room) : List.of(), List.of());
-            Admin.Server server = new Admin.Server(1, "Test", "LOCAL", PEER, 7770, "1", Admin.TELEMETRY_V1 | (active ? Admin.ACTIONS : 0), false, 1, 1, now, report);
+            Admin.Server server = new Admin.Server(1, "Test", "LOCAL", PEER, 7770, "1", Admin.TELEMETRY_V1 | Admin.UI_DESCRIPTIONS | (active ? Admin.ACTIONS : 0), false, 1, 1, now, report);
             List<Admin.Entry> events = List.of(
                     new Admin.Entry(1, 1, new Admin.Event(Admin.Kind.REFUSAL, room.code(), 2, 9, "INVALID", "OTHER", 5, 0, now)),
                     new Admin.Entry(2, 1, new Admin.Event(Admin.Kind.INTEGRITY, room.code(), 2, 9, "MISMATCH", "", 1, 1, now)));

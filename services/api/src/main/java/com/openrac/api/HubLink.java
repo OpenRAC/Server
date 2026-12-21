@@ -28,6 +28,15 @@ interface HubLink extends AutoCloseable {
         throw Problem.unavailable();
     }
 
+    /**
+     * @param request Exact server registration.
+     * @return The region's menu publication.
+     */
+
+    default Admin.Menus menus(Admin.MenuRequest request) {
+        throw Problem.unavailable();
+    }
+
     /** Disconnect on API shutdown. */
 
     @Override

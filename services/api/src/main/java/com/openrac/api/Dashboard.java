@@ -1,11 +1,13 @@
 package com.openrac.api;
 
+import com.google.gson.JsonObject;
 import io.netty.channel.Channel;
 import io.netty.handler.codec.http.DefaultHttpContent;
 import io.netty.buffer.Unpooled;
 
 import com.openrac.hub.admin.Policies;
 import com.openrac.hub.database.Sql;
+import com.openrac.net.MenuSchema;
 import com.openrac.net.packets.model.Admin;
 
 import java.nio.charset.StandardCharsets;
@@ -193,6 +195,56 @@ final class Dashboard {
         channel.writeAndFlush(new DefaultHttpContent(Unpooled.copiedBuffer(frame, StandardCharsets.UTF_8)));
     }
 
+    /**
+     * @param input Authenticated server query.
+     * @param role Panel role.
+     * @return Revalidated client descriptions for this registration only.
+     */
+
+    Object menus(Input input, Role role) {
+        role.require(Role.Permission.READ);
+        String lifetime = current.boot();
+        Admin.Server server = server(Input.id(input.target));
+        // Older registrations do not publish descriptions.
+        if ((server.capabilities() & Admin.UI_DESCRIPTIONS) == 0)
+            return Map.of("server", server.id(), "state", "UNSUPPORTED", "items", List.of(), "truncated", false);
+
+        Admin.Menus menus = hub.menus(new Admin.MenuRequest(lifetime, server.id()));
+        // The registration may have disconnected between snapshot and lookup.
+        if (menus.items() == null) throw Problem.unavailable();
+
+        return Map.of("server", server.id(), "state", "AVAILABLE", "items", menus.items().stream().map(Dashboard::menu).toList(),
+                "truncated", menus.truncated());
+    }
+
+    /**
+     * @param menu Untrusted public file projection.
+     * @return An invalid marker unless the native grammar and revision agree.
+     */
+
+    private static Object menu(Admin.Menu menu) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("family", menu.family());
+        result.put("source", menu.source());
+        result.put("revision", menu.revision());
+        result.put("validation", "INVALID");
+        // Never reflect rejected files or private notice dictionaries.
+        if (!"VALID".equals(menu.validation())) return result;
+
+        try {
+            JsonObject client = MenuSchema.parse(menu.json());
+            // The packet revision and description must refer to one menu.
+            if (MenuSchema.validate(client) == menu.revision()) {
+                result.put("validation", "VALID");
+                result.put("description", client);
+            }
+        } catch (java.io.IOException | RuntimeException invalid) {
+            // One malformed entry must not hide other games.
+            return result;
+        }
+        return result;
+    }
+
     Object command(Input input, Auth.Principal actor, com.openrac.hub.database.Sql tx) {
         Role role = actor.role();
         role.require(Role.Permission.valueOf(input.action));
@@ -205,11 +257,10 @@ final class Dashboard {
         if (server > Integer.MAX_VALUE) throw Problem.invalid();
 
         int session = 0;
-        String message = "";
+        Admin.Notice notice = null;
         if (action == Admin.Action.NOTICE) {
-            input.fields("message");
-            message = input.text("message", 256);
-            input.reason = message;
+            notice = notice(input);
+            input.reason = notice.kind().name() + (notice.action().isEmpty() ? "" : " " + notice.action());
         } else {
             input.fields("reason");
             input.reason = room ? input.text("reason", 512) : input.optional("reason", "", 512);
@@ -226,10 +277,34 @@ final class Dashboard {
             AdminService.target(tx, actor, subject.account(), Admin.scope(region));
             session = subject.session();
         }
-        String result = hub.execute(new Admin.Command(0, action, region.id(), room ? address[1] : "", session, message, null));
+        // Older regions read only the original message field.
+        String message = notice == null ? "" : notice.text();
+        String result = hub.execute(new Admin.Command(0, action, region.id(), room ? address[1] : "", session, message, null, null, notice));
         if (!result.equals("OK")) throw new Problem(result.endsWith("NOT_FOUND") ? 404 : 409, result, "The server did not confirm this action.");
 
         return Map.of("ok", true);
+    }
+
+    /**
+     * @param input Strict notice or legacy message body.
+     * @return A validated display notice.
+     */
+
+    private static Admin.Notice notice(Input input) {
+        // Java string length can use two units per character.
+        int units = 2 * com.openrac.net.NetworkConstants.NOTICE_CHARACTERS;
+        try {
+            // Keep existing panel deployments working during rollout.
+            if (input.body.has("message")) {
+                input.fields("message");
+                return new Admin.Notice(Admin.NoticeKind.INFO, input.text("message", units), "");
+            }
+            input.fields("kind", "text", "action");
+            String action = input.body.has("action") ? input.text("action", 31) : "";
+            return new Admin.Notice(Admin.NoticeKind.valueOf(input.text("kind", 16)), input.text("text", units), action);
+        } catch (IllegalArgumentException invalid) {
+            throw Problem.invalid();
+        }
     }
 
     /**

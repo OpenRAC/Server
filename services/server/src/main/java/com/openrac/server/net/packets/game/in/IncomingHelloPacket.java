@@ -78,6 +78,9 @@ public class IncomingHelloPacket extends IncomingPacket {
             return;
         }
         if (!filters) extensions &= ~NetworkConstants.EXT_FILTERS;
+        // The notice acknowledgement lives in the optional final offer byte.
+        boolean notices = (extensions & NetworkConstants.EXT_NOTICES) != 0 && (features & NetworkConstants.CLIENT_CHAT) != 0;
+        if (!notices) extensions &= ~NetworkConstants.EXT_NOTICES;
         int protocol = details.protocol();
         String build = details.build();
         DiscRegion region = details.region();
@@ -116,7 +119,7 @@ public class IncomingHelloPacket extends IncomingPacket {
 
         // Servers without key login also support public rooms, observations and probes.
         session.setExtensions(keyFeature != 0 ? extensions : extensions & (NetworkConstants.EXT_PING
-                | NetworkConstants.EXT_FILTERS | NetworkConstants.EXT_FAIRPLAY));
+                | NetworkConstants.EXT_FILTERS | NetworkConstants.EXT_FAIRPLAY | NetworkConstants.EXT_NOTICES));
         connection.setSession(session);
 
         Log.info("Session " + session.getId() + " (" + name + ", version " + version + ", protocol " + protocol + ", " + region + ", width " + width
@@ -136,6 +139,7 @@ public class IncomingHelloPacket extends IncomingPacket {
         if ((features & NetworkConstants.CLIENT_CHAT) != 0) {
             session.enableChat(keyFeature != 0);
             offer.writeUnsignedByte(NetworkConstants.OFFER_CHAT | (filters ? NetworkConstants.OFFER_FILTERS : 0)
+                    | (notices ? NetworkConstants.OFFER_NOTICES : 0)
                     | (Status.settings().locked() ? NetworkConstants.OFFER_LOCKED : 0));
         }
         Log.debug("Game offer session=" + session.getId() + " clientFlags=" + features + ".");

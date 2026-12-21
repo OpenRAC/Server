@@ -38,6 +38,10 @@ public class NetworkConstants {
     public static final int EXT_RELAY_STATE = 4;
     public static final int EXT_PING = 8;
     public static final int EXT_FILTERS = 32;
+    public static final int EXT_NOTICES = 64;
+    public static final int OFFER_NOTICES = 8;
+    public static final int NOTICE_CHARACTERS = 256;
+    public static final int LEGACY_NOTICE_BYTES = 256;
     public static final int OFFER_FILTERS = 2;
     public static final int OFFER_LOCKED = 4;
     public static final int POLICY_VERSION = 1;
