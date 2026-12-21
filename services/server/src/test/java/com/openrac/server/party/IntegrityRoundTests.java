@@ -14,6 +14,7 @@ import com.openrac.net.packets.Packets;
 import com.openrac.net.packets.model.InputBuffer;
 import com.openrac.net.packets.model.OutgoingPacket;
 import com.openrac.server.Session;
+import com.openrac.server.relay.RelayFrame;
 import com.openrac.utils.Clock;
 
 import java.util.ArrayList;
@@ -149,6 +150,61 @@ class IntegrityRoundTests {
         }
 
         @Test
+        @DisplayName("A silent host and peer stay through a deadline and can vote again")
+        public void testMissingVotes() {
+            Peer host = join(DiscRegion.PAL);
+            Peer silent = join(DiscRegion.PAL);
+            Peer peer = join(DiscRegion.PAL);
+            PartyController.state(host, MatchState.STARTED, false);
+            Party party = host.getParty();
+            long now = Clock.now();
+            for (Peer voter : peers) PartyController.ready(voter, now);
+            peer.reply(1, 1);
+            PartyController.checkData(party, now + 11_000);
+            Assertions.assertEquals("MISSING", host.metrics.integrity);
+            Assertions.assertEquals("MISSING", silent.metrics.integrity);
+            for (Peer voter : peers) {
+                Assertions.assertSame(party, voter.getParty());
+                Assertions.assertEquals(0, voter.errors);
+                Assertions.assertEquals(1, voter.releases);
+            }
+            PartyController.checkData(party, now + 42_000);
+            for (Peer voter : peers) voter.reply(2, 2);
+            Assertions.assertEquals("PASS", host.metrics.integrity);
+        }
+
+        @Test
+        @DisplayName("Only the host's reliable match end retires voting before map unload")
+        public void testGameOver() {
+            Peer host = join(DiscRegion.PAL);
+            Peer peer = join(DiscRegion.PAL);
+            Party party = host.getParty();
+            PartyController.state(host, MatchState.STARTED, false);
+            byte[] end = new byte[108];
+            end[0] = 10;
+            end[2] = 2;
+            end[3] = 5;
+            end[4] = 1;
+            end[16] = (byte) 0x82;
+            party.relay(host, 0, new RelayFrame(host, end), end);
+            Assertions.assertNotNull(party.integrity);
+            end[1] = 0x40;
+            party.relay(peer, 0, new RelayFrame(peer, end), end);
+            Assertions.assertNotNull(party.integrity);
+            Assertions.assertTrue(party.relay(host, 0, new RelayFrame(host, end), end));
+            PartyController.state(host, MatchState.STARTED, false);
+            PartyController.checkData(party, Clock.now() + 200_000);
+            Assertions.assertNull(party.integrity);
+            Assertions.assertEquals(1, peer.number);
+            Assertions.assertEquals(0, peer.errors);
+            PartyController.state(host, MatchState.STAGING, false);
+            PartyController.state(host, MatchState.STARTED, false);
+            Assertions.assertNotNull(party.integrity);
+            PartyController.state(host, MatchState.STAGING, false);
+            Assertions.assertNull(party.integrity);
+        }
+
+        @Test
         @DisplayName("A regional majority removes only the outlier")
         public void testRegionalMajorityRemovesOnlyOutlier() {
             Peer a = join(DiscRegion.PAL);
@@ -177,7 +233,7 @@ class IntegrityRoundTests {
             c.reply(7, 1);
             for (Peer peer : peers) {
                 Assertions.assertNull(peer.getParty());
-                Assertions.assertEquals(1, peer.errors);
+                Assertions.assertEquals(peer == a ? 1 : 0, peer.errors);
             }
         }
     }

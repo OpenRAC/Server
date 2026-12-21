@@ -298,7 +298,7 @@ The original events view stays available.
 |---|---|
 | `PLAYER_CLAIM` | One attributed host-to-peer or peer-to-host observation. Verify the triggering sample against its context before deciding. |
 | `SERVER_GAP` | The region measured at least 3 s between admitted player-state frames on the same connection, including verified movement over UDP. Reported on resumption at most once per minute. |
-| `SERVER_INTEGRITY` | A nonpassing challenge round. A tie or silence is distinct from a mismatch. The existing vote rules are unchanged. |
+| `SERVER_INTEGRITY` | An outvoted answer. Ties and silence remain in match telemetry and carry no trust penalty. |
 | `SELF_IDLE` | With `FAIRPLAY_AFK=true`, 120 s of neutral self-reports at five-second intervals with continued movement traffic. A missing summary for over 8 s, a three-second traffic gap, active input or a generation change resets the timer. An uninterrupted interval produces one flag per seat. |
 
 Traffic intervals use monotonic time. Dates, account age and retention use UTC.

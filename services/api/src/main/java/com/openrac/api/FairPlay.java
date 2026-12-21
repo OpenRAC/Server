@@ -25,7 +25,7 @@ final class FairPlay {
 
     /** Only validated attachments and actual challenge outcomes become flags. */
     static String source(Admin.Event event) {
-        if (event.type() == Admin.Kind.INTEGRITY && !event.reason().equals("PASS")) return INTEGRITY;
+        if (event.type() == Admin.Kind.INTEGRITY && event.reason().equals("MISMATCH")) return INTEGRITY;
         return event.evidence() == null ? "" : event.channel();
     }
 
@@ -52,7 +52,7 @@ final class FairPlay {
                 SELECT p.id, a.created_at,
                     (SELECT COUNT(*) FROM fair_matches WHERE registration = ? AND account_id = p.id),
                     (SELECT COUNT(*) FROM telemetry_events WHERE registration = ? AND account_id = p.id AND event_type = 'ROOM' AND reason = 'KICK'),
-                    (SELECT COUNT(*) FROM telemetry_events WHERE registration = ? AND account_id = p.id AND fair_source <> ''),
+                    (SELECT COUNT(*) FROM telemetry_events WHERE registration = ? AND account_id = p.id AND fair_source <> '' AND (event_type <> 'INTEGRITY' OR reason = 'MISMATCH')),
                     (SELECT COUNT(*) FROM telemetry_events WHERE registration = ? AND account_id = p.id AND verdict = 'CONFIRMED'),
                     (SELECT COUNT(*) FROM telemetry_events WHERE registration = ? AND reporter = p.id AND verdict = 'CONFIRMED'),
                     (SELECT COUNT(*) FROM telemetry_events WHERE registration = ? AND reporter = p.id AND verdict = 'FALSE')

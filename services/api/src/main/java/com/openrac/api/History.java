@@ -144,7 +144,7 @@ final class History {
                 Moderation::auditRow, Long.toString(id)));
         profile.put("fairplay", named(sql.queryAll("""
                 SELECT * FROM telemetry_events WHERE account_id = ? AND (event_type IN ('REFUSAL','MOD_REFUSAL','SUSPICIOUS')
-                OR (event_type = 'INTEGRITY' AND reason <> 'PASS')) ORDER BY id DESC LIMIT 100
+                OR (event_type = 'INTEGRITY' AND reason = 'MISMATCH')) ORDER BY id DESC LIMIT 100
                 """, History::rowEvent, id)));
                 if (memory) {
             MemoryStatsStore store = StatsController.memory();
@@ -344,7 +344,7 @@ final class History {
 
         return input.slice(named(sql.queryAll("""
                 SELECT * FROM telemetry_events WHERE happened >= ? AND (? = '' OR event_type = ?)
-                AND (event_type IN ('REFUSAL','MOD_REFUSAL','SUSPICIOUS') OR (event_type = 'INTEGRITY' AND reason <> 'PASS'))
+                AND (event_type IN ('REFUSAL','MOD_REFUSAL','SUSPICIOUS') OR (event_type = 'INTEGRITY' AND reason = 'MISMATCH'))
                 ORDER BY id DESC LIMIT ? OFFSET ?
                 """, History::rowEvent, input.time("from", 0), type, type, input.limit() + 1, input.offset())));
     }

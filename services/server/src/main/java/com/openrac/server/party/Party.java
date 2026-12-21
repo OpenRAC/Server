@@ -63,7 +63,7 @@ public class Party {
     private volatile Session host; // Read from other members' threads, written under the party lock.
     private final String description;
     private final String family; // The host's game family: only its own family sees or joins it.
-    IntegrityRound integrity; // Under the controller lock for one started match.
+    IntegrityRound integrity; // Under the party lock for one started match.
     private volatile MatchTracker match;
     private int epoch; // One more at each change of host.
     private volatile byte[] advert = new byte[0]; // Opaque to the server, set by the host.
@@ -528,6 +528,7 @@ public class Party {
     /** A room can end without the host first sending STAGING. */
 
     synchronized void finish() {
+        stopVoting("STAGING_OR_CLOSE");
         endResults();
         if (participants.isEmpty()) return;
 
@@ -694,6 +695,9 @@ public class Party {
     synchronized void setState(MatchState state, boolean admitsJoins) {
         if (this.state != state) {
             if (state == MatchState.STARTED) {
+                // A repeated START after Game Over cannot reopen voting.
+                if (SignedResult.FAMILY.equals(family)) integrity = new IntegrityRound();
+
                 started = System.nanoTime();
                 startResults();
                 for (Session member : members) record(member);
@@ -731,6 +735,19 @@ public class Party {
                 service.issuer(), Clock.now(), result -> service.submit(result, starting));
     }
 
+    /**
+     * Retires the pending ballot without clearing the signed result tracker.
+     * @param reason Validated match boundary.
+     */
+
+    synchronized void stopVoting(String reason) {
+        // Several end signals normally arrive for the same match.
+        if (integrity == null) return;
+
+        integrity = null;
+        Log.info("Integrity stopped party=" + code + " reason=" + reason + ".");
+    }
+
     synchronized void endResults() {
         if (match != null) match.partial(Clock.now());
         match = null;
@@ -764,7 +781,23 @@ public class Party {
      */
 
     public synchronized boolean observe(Session sender, boolean terminal, ByteBuffer data) {
-        return match != null && members.contains(sender) && match.seated(seats()) && match.observe(sender, terminal, data, Clock.now());
+        return observe(sender, terminal, data, Clock.now());
+    }
+
+    /**
+     * @param sender Reporting member.
+     * @param terminal Whether this is a final.
+     * @param data Observation payload.
+     * @param now Monotonic receipt time.
+     * @return Whether the report matched the current roster and broadcast.
+     */
+
+    synchronized boolean observe(Session sender, boolean terminal, ByteBuffer data, long now) {
+        boolean accepted = match != null && members.contains(sender) && match.seated(seats()) && match.observe(sender, terminal, data, now);
+        // Stale or uncorroborated reports cannot silence another match.
+        if (terminal && accepted) stopVoting("FINAL");
+
+        return accepted;
     }
 
     /**

@@ -643,12 +643,8 @@ public class PartyController {
 
         party.setState(state, admitsJoins);
 
-        // Only this family checks map data between consoles.
-        if (changed && party.getFamily().equals("rac3-60-1")) {
-            // Only a started match has a vote to run.
-            party.integrity = state == MatchState.STARTED ? new IntegrityRound() : null;
-            checkData(party, Clock.now());
-        }
+        // Issue the initial ballot before the next sweep.
+        if (changed && state == MatchState.STARTED) checkData(party, Clock.now());
     }
 
     /**
@@ -660,10 +656,14 @@ public class PartyController {
     public static synchronized void ready(Session session, long now) {
         Party party = session.getParty();
 
-        if (party != null) party.ready(session, now);
+        // A menu load can finish after leaving the party.
+        if (party == null) return;
 
-        // Only a party with a live vote waits on map loads.
-        if (party != null && party.integrity != null) party.integrity.ready(session, now);
+        synchronized (party) {
+            party.ready(session, now);
+            // Only a party with a live vote waits on map loads.
+            if (party.integrity != null) party.integrity.ready(session, now);
+        }
     }
 
     /**
@@ -678,15 +678,20 @@ public class PartyController {
     public static synchronized void answer(Session session, int match, int round, byte[] pair, long now) {
         Party party = session.getParty();
 
-        // Stale, duplicate or unexpected answers are logged and ignored.
-        if (party == null || party.integrity == null || !party.integrity.answer(session, match, round, pair, now)) {
-            Log.warning("Integrity drop session=" + session.getId() + " match=" + match + " round=" + round + ".");
-            return;
-        }
+        // A reply may cross a room closure.
+        if (party == null) return;
 
-        party.ready(session, now);
-        Log.info("Integrity reply session=" + session.getId() + " slot=" + party.getSlot(session) + " match=" + match + " round=" + round + ".");
-        checkData(party, now);
+        synchronized (party) {
+            // Stale, duplicate or unexpected answers are logged and ignored.
+            if (party.integrity == null || !party.integrity.answer(session, match, round, pair, now)) {
+                Log.warning("Integrity drop session=" + session.getId() + " match=" + match + " round=" + round + ".");
+                return;
+            }
+
+            party.ready(session, now);
+            Log.info("Integrity reply session=" + session.getId() + " slot=" + party.getSlot(session) + " match=" + match + " round=" + round + ".");
+            checkData(party, now);
+        }
     }
 
     /**
@@ -695,47 +700,48 @@ public class PartyController {
      * @param now Monotonic milliseconds.
      */
 
-    private static void checkData(Party party, long now) {
-        // No match is running a vote.
-        if (party.integrity == null) return;
+    static synchronized void checkData(Party party, long now) {
+        // Relay and FINAL handlers also retire ballots under this lock.
+        synchronized (party) {
+            // No match is running a vote.
+            if (party.integrity == null) return;
 
-        IntegrityRound.Result result = party.integrity.poll(party, now);
+            IntegrityRound.Result result = party.integrity.poll(party, now);
 
-        // The vote is still open.
-        if (result == null) return;
+            // The vote is still open.
+            if (result == null) return;
 
-        Session host = party.getHost();
-        boolean badHost = result.mismatched().contains(host);
-        ErrorPacket error = new ErrorPacket(Opcodes.Error.GAME_DATA, "Your game data does not match.");
+            Session host = party.getHost();
+            boolean badHost = result.mismatched().contains(host);
+            ErrorPacket error = new ErrorPacket(Opcodes.Error.GAME_DATA, "Your game data does not match.");
 
-        // A flagged host is named in the log.
-        if (badHost) Log.warning("Integrity host flag session=" + host.getId() + " key=" + host.getPlayerKey() + ".");
+            // A flagged host is named in the log.
+            if (badHost) Log.info("Integrity host flag session=" + host.getId() + " reason=MISMATCH.");
 
-        // A tie or an unreliable host ends the match without election.
-        if (result.tie() || badHost || result.missing().contains(host)) {
-            Log.warning("Integrity end party=" + party.getCode() + " host=" + host.getId() + ".");
-            party.finish();
-            parties.remove(party.getCode());
-            party.integrity = null;
-            for (Session member : party.getMembers()) {
-                // Only data-checking clients know the error.
-                if (member.checksData()) member.send(error);
-                member.setParty(null);
+            // A tie or an unreliable host ends the match without election.
+            if (result.tie() || badHost) {
+                Log.warning("Integrity end party=" + party.getCode() + " host=" + host.getId() + ".");
+                party.finish();
+                parties.remove(party.getCode());
+                for (Session member : party.getMembers()) {
+                    // END alone tells other members the host cannot continue.
+                    if (result.mismatched().contains(member)) member.send(error);
+                    member.setParty(null);
+                }
+                party.broadcast(new PartyPacket(Opcodes.Party.END));
+                for (Session member : party.getMembers()) LobbyRooms.enter(member);
+                return;
             }
-            party.broadcast(new PartyPacket(Opcodes.Party.END));
-            for (Session member : party.getMembers()) LobbyRooms.enter(member);
-            return;
-        }
 
-        for (Session member : party.getMembers()) {
-            // Only the outvoted and silent members are removed.
-            if (!result.mismatched().contains(member) && !result.missing().contains(member)) continue;
-            Log.warning("Integrity remove party=" + party.getCode() + " session=" + member.getId() + " slot=" + party.getSlot(member)
-                    + " missing=" + result.missing().contains(member) + ".");
-            member.send(error);
-            eject(member);
+            for (Session member : party.getMembers()) {
+                // Silence supplies no evidence of a disagreement.
+                if (!result.mismatched().contains(member)) continue;
+
+                member.send(error);
+                eject(member);
+            }
+            party.integrity.release();
         }
-        party.integrity.release();
     }
 
     /**

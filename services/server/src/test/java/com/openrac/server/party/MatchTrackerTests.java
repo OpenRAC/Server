@@ -182,7 +182,11 @@ class MatchTrackerTests {
             frame.put(16, (byte) 0x82).putInt(32, -1);
             for (int i = 0; i < 3; i++) frame.putShort(36 + 4 * i, (short) i).putShort(38 + 4 * i, (short) 1);
             Assertions.assertTrue(party.relay(host, 0, new RelayFrame(host, frame.array()), frame.array()));
-            Assertions.assertTrue(party.match().observe(host, true, report(id, 0, 1, scores(1, 0, 1, 2)), com.openrac.utils.Clock.now() + 1000));
+            Assertions.assertNull(party.integrity);
+            // Exercise the independent FINAL retirement path.
+            party.integrity = new IntegrityRound();
+            Assertions.assertTrue(party.observe(host, true, report(id, 0, 1, scores(1, 0, 1, 2)), com.openrac.utils.Clock.now() + 1000));
+            Assertions.assertNull(party.integrity);
             party.setState(MatchState.STAGING, false);
         }
         try (RankingStore store = new RankingStore(file)) {

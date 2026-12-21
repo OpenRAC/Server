@@ -503,7 +503,7 @@ final class Dashboard {
         }
         long errors = sql.queryOne("""
                 SELECT COALESCE(SUM(amount), 0) FROM telemetry_events WHERE happened >= ? AND
-                (event_type IN ('REFUSAL', 'MOD_REFUSAL', 'CRASH') OR (event_type = 'INTEGRITY' AND reason <> 'PASS'))
+                (event_type IN ('REFUSAL', 'MOD_REFUSAL', 'CRASH') OR (event_type = 'INTEGRITY' AND reason = 'MISMATCH'))
                 """, row -> row.getLong(1), System.currentTimeMillis() - 300_000);
         if (errors > 0) alerts.add("RECENT_ERRORS");
 

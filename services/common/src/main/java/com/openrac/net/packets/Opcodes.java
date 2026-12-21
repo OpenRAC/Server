@@ -118,7 +118,7 @@ public final class Opcodes {
         INCOMPATIBLE, // The client cannot play with that party; what differs follows.
         ALREADY_PLAYING, // Another session needs signed consent to close.
         MODS, // Turn off mods before logging in.
-        GAME_DATA, // Match data differs or the check timed out.
+        GAME_DATA, // The submitted match data differs.
         ROOM_PASSWORD, POLICY_CHANGED, FILTERED, SECURE_ONLY, RESERVATION_EXPIRED;
 
         /**

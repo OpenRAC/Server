@@ -243,7 +243,7 @@ closes the connection.
 | 15 | `INCOMPATIBLE` | the client cannot play in that party; a string follows: `protocol N` (the party plays relay protocol N), `width N` (the room has N slots, more than the client's game shows), or, answering `HELLO`, `update N` (the server takes relay protocol N or later; the connection closes) |
 | 16 | `ALREADY_PLAYING` | another game on this server needs consent to close. Retry with a fresh challenge and signed replacement consent |
 | 17 | `MODS` | Turn off mods to play online. The message string follows, then the connection closes |
-| 18 | `GAME_DATA` | Data mismatch or timeout, followed by a message string |
+| 18 | `GAME_DATA` | Data mismatch, followed by a message string |
 
 ## Feature bits
 
@@ -435,12 +435,16 @@ complete reply for the pending match and round. A late join triggers a fresh
 initial check after the current vote. Departures discard that member's vote.
 Allow the configured load window plus 10 seconds initially, shortened to 10
 seconds when all participants have answered or finished loading. Periodic
-checks allow 10 seconds. Missing peers are removed. A missing host ends the
-match. Require strictly more than half the replies to agree, first across
+checks allow 10 seconds. A missing answer counts as neither a vote nor
+an integrity failure, including when the host is silent. Voting stops
+immediately on the host's reliable channel 5 end broadcast (command 0x82),
+accepted RESULTS FINAL, STAGING on map unload or room closure. LOADING 0
+also occurs on hero attachment and only shortens the load deadline.
+Require strictly more than half the replies to agree, first across
 discs, then within each surviving disc group. A singleton has no comparison.
 A tie or plurality without a majority ends the match. An outlying host ends
-it without succession and logs a flag with its player key. Other outliers
-are removed. Affected participants receive error 18 before END or KICKED.
+it without succession and logs the host session id. Other outliers
+are removed. Only outliers receive error 18 before END or KICKED.
 Legacy members receive only the existing party packets and have no vote.
 The checks compare client reports. They cannot establish that a client ran
 unmodified code.

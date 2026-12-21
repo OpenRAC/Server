@@ -181,7 +181,8 @@ final class Analytics {
                             event.channel(), count, 0, time), time);
             }
             case INTEGRITY -> {
-                if (!event.reason().equals("PASS")) observe("integrity_failures", "reason", event.reason(), event.count(), 1);
+                // Missing and split votes carry no individual verdict.
+                if (event.reason().equals("MISMATCH")) observe("integrity_failures", "reason", event.reason(), event.count(), 1);
             }
             case HOST_MIGRATION -> observe("host_migrations", "reason", event.reason(), event.count(), 1);
             case OFFLINE_CONVERSION -> observe("offline_conversions", "reason", event.reason(), event.count(), 1);

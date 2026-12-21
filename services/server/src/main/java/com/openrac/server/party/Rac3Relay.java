@@ -161,9 +161,12 @@ final class Rac3Relay {
             case 1 -> {
                 boolean accepted = application(m, sender, index, host, target, endTarget);
                 /* func_L39_00670C50 broadcasts reliably. A unicast or an unreliable typed frame cannot certify a finish. */
-                if (accepted && host && target == 0 && party.match() != null && m.u(1) == 5 && m.u(14) == 0x82
-                        && (data[0] == 1 || (data[1] & 0x40) != 0) && party.reaches(sender, target)) {
-                    party.match().corroborate(Observation.retail(m.body(), slots.length > 8 ? extra.body() : null));
+                if (accepted && host && target == 0 && m.u(1) == 5 && m.u(14) == 0x82 && m.u(2) >= 1 && m.u(2) <= 5
+                        && (data[0] == 1 || (data[1] & 0x40) != 0)) {
+                    party.stopVoting("MATCH_END");
+                    // Signed results need a witness to the actual broadcast.
+                    if (party.match() != null && party.reaches(sender, target))
+                        party.match().corroborate(Observation.retail(m.body(), slots.length > 8 ? extra.body() : null));
                 }
                 yield accepted;
             }
