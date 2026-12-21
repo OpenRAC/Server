@@ -188,9 +188,8 @@ ordinary events. If the region's queue fills it drops the oldest flag and logs
 and bounded samples before assigning its existing event sequence. Third-party
 regions remain responsible for the truth of their own telemetry.
 
-The Fair play page uses the [OpenAPI contract](api/openapi.yaml). The site
-change is supplied as [a patch](api/fairplay-panel.patch) for the separate
-`openrac-site` checkout. The original events view stays available.
+The Fair play page in `openrac-site` uses the [OpenAPI contract](api/openapi.yaml).
+The original events view stays available.
 
 - `GET /v1/fairplay/events` keeps its existing fields and filters. The same
   retained row has the same `id` in `GET /v1/fairplay/flags`. Filter flags by
