@@ -262,6 +262,30 @@ rules. Hub bans still apply at hub login and token verification.
   has not chosen a map reads `Not chosen yet`. Up Your Arsenal's maps are its levels 40 to 55 and its modes are
   0 Siege, 1 Capture the Flag and 2 Deathmatch. Add a new game's names in `Names.java` and in the catalog docs.
 
+## Signed results, social homes and menus
+
+See the [HTTP contract](api/openapi.yaml) for request fields and permissions.
+The signed result views use the shared PostgreSQL index or a co-located
+memory hub. Verification checks signature, plausibility and indexed identity
+at read time. The points ranking comes from the hub's trusted rebuild.
+Only eligible submissions acquire a match-linked receipt. Retries increment
+the signature and route counter. Older matches have no invented receipts.
+
+The authenticated API asks the primary for social views. The API database
+role needs no access to sealed homes. Clan removal follows normal leadership
+succession. An administrative recovery veto signs the ordinary cancel record
+with the ordering hub key. The same seven-day block applies. A client cannot
+submit a replacement on this path. Deploy the new journal reader on replicas
+before issuing a hub veto. Mirrors show a digest of the configured endpoint,
+pending work and delivery outcomes since startup.
+
+The host can use the existing kick on a present or held session. With
+`FAIRPLAY_AFK=true`, sustained neutral reports on every seat classify a
+host decision as HOST_IDLE. A held seat is HOST_AWAY. Silence alone never
+counts as inactivity. Managed regions await the audited decision and
+recheck the target and observed state before removal. Standalone regions
+record the decision locally. There is no idle timer that issues kicks.
+
 ## Fair play and evidence
 
 Apply Flyway V50 before starting the updated API. The region, hub and API can

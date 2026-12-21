@@ -142,7 +142,17 @@ Behaviour: [lobby-screens.md](lobby-screens.md).
 | 0 | `GET` | client → server | the game family string |
 | 1 | `DESCRIPTION` | server → client | revision int, then the JSON's UTF-8 bytes to the end of the frame; none (empty) keeps the game's own screens |
 | 2 | `ACTION` | client → server | action key string (32 characters at most), value int: a `server:<key>` action the player chose |
-| 3 | `NOTICE` | server → client | a line the game shows, answering an action |
+| 3 | `NOTICE` | server → client | Display text string. A structured operator broadcast adds kind u8 and action string only with EXT_NOTICES and OFFER_NOTICES. |
+
+The optional game extension `EXT_NOTICES` (64) requires CLIENT_CHAT. Its
+acknowledgement is `OFFER_NOTICES` (8) in the final game offer byte. The
+client reads the trailer when present after text. Kinds are INFO (0),
+WARNING (1) and MAINTENANCE (2). An empty action means dismiss only.
+A nonempty action is `server:` and a key of 1 to 24 lowercase letters,
+digits or underscores. Only deliberate selection sends UI ACTION with
+the key alone and value zero. A notice never invokes an action on arrival.
+Text is at most 256 Unicode scalars. A legacy broadcast splits on UTF-8
+boundaries at 256 bytes per NOTICE. Existing menu responses stay text-only.
 
 ## HUB opcodes
 
@@ -150,7 +160,7 @@ Between a game server and the hub. Behaviour: [hub.md](hub.md).
 
 | Opcode | Name | Direction | Payload |
 |---|---|---|---|
-| 0 | `REGISTERED` | hub → game server | listing id int, optional [result schema u8](#signed-rac3-results) |
+| 0 | `REGISTERED` | hub → game server | listing id int, negotiated admin mask u32 if requested, optional [result schema u8](#signed-rac3-results) |
 | 1 | `STATUS` | game server → hub | players int, parties int; the heartbeat, every `REGION_REPORT_SECONDS` (5) |
 | 2 | `CLOSING` | game server → hub | none; the server is shutting down and leaves the list at once |
 | 3 | `VERIFY` | game server → hub | request int, session token string; whose login a player's token is |
@@ -338,6 +348,7 @@ hexadecimal. Packet IDs, relay kinds and datagram kinds are ordinal values.
 | HELLO u32 | 8 | EXT_PING | Requires chat and a card. Uses TCP only. |
 | HELLO u32 | 16 | EXT_RESULTS | [Signed results and verified index](#signed-rac3-results) |
 | HELLO u32 | 32 | EXT_FILTERS | Requires chat. Negotiates [room policy and moderation](#room-policy-and-moderation). |
+| HELLO u32 | 64 | EXT_NOTICES | Optional structured operator notices on future game links |
 | HELLO u32 | 1024 | EXT_FAIRPLAY | [Optional observations](#fair-play-observations) on TCP 15 |
 | TCP 6 features u8 | 1 | FEATURE_KICK | Host kick |
 | TCP 6 features u8 | 2 | FEATURE_RESUME | Server supports session return |
@@ -348,6 +359,9 @@ hexadecimal. Packet IDs, relay kinds and datagram kinds are ordinal values.
 | TCP 6 features u8 | 64 | FEATURE_SERVERS | Live server list |
 | TCP 6 features u8 | 128 | FEATURE_KEYS | Login challenge |
 | TCP 6 final u8 | 1 | OFFER_CHAT | Enables TCP 17 to 19 |
+| TCP 6 final u8 | 2 | OFFER_FILTERS | Enables room policy and moderation |
+| TCP 6 final u8 | 4 | OFFER_LOCKED | Channel password required |
+| TCP 6 final u8 | 8 | OFFER_NOTICES | Optional structured notice trailers |
 | TCP 16 flags | 1, 2 | Hidden, locked | Suppress recommendations, require CHANNEL2 or refuse admission when closed |
 | PARTY LIST flags | 1 | LIST_ADVERTS | Include advert bytes |
 | PARTY STATE flags | 1 | STATE_ADMITS_JOINS | Allow late joins. RAC3 leaves this clear. |
@@ -780,6 +794,9 @@ An absent mask disables extensions in both directions. Bit 0 (`TELEMETRY_V1`, 1)
 reports. Bit 1 (`ACTIONS`, 2) opts into actions independently of the official flag.
 Bit 2 (`GAME_ACTIONS`, 4) requires both operator actions and an authenticated
 official registration. It permits submission of game actions for this server.
+Bit 3 (`TRUST_SCORES`, 8) opts an official managed region into trust updates.
+Bit 4 (`UI_DESCRIPTIONS`, 16) permits a single public menu publication per
+registration, including third-party regions without action consent.
 
 | Opcode | Name | Direction and payload |
 |---|---|---|
@@ -789,12 +806,21 @@ official registration. It permits submission of game actions for this server.
 | 3 | READY | Hub to API, empty after verifying the one-use proof against ADMIN_KEYS on the original channel before the hello deadline |
 | 4 | SNAPSHOT | API to hub, last observed event sequence i64 |
 | 5 | COMMAND | API to hub, compressed Command |
-| 6 | RESPONSE | Hub to API, compressed Snapshot, Directory or Reply in request order |
+| 6 | RESPONSE | Hub to API, compressed Snapshot, Directory, Reply, SocialReply or Menus in request order |
 | 7 | REPORT | Region to hub, compressed Report after negotiation, normally alongside STATUS |
 | 8 | APPLY | Hub to opted-in game server, compressed Command |
 | 9 | ACK | Game server to hub, compressed Reply matching the pending request on that link |
 | 10 | DIRECTORY | API to memory hub, empty. Returns only public profile fields and signed identity log |
 | 11 | GAME | Region to hub, compressed GameAction with request UUID, actor and target ids and ranks, room, operation, duration, reason, private enforcement subject, evidence and local decision |
+| 12 | SOCIAL | Authenticated API to hub, SocialRequest with operation, id, revision, member, offset and limit. SocialReply contains result, clans, recoveries and mirrors. |
+| 13 | MENUS | Negotiated region to hub, Menus with items and truncated. API to hub, MenuRequest with boot and server. Hub returns the cached Menus on RESPONSE. |
+
+The game publishes at most 16 menus, including the packaged fallback when
+used. Each entry has family, source, validation, revision and public JSON.
+Only validated descriptions reach HTTP. The private server block stays
+on the game server. The hub accepts at most 4 MiB per publication.
+A NOTICE command includes notice.kind, notice.text and notice.action plus
+the legacy message field.
 
 Each compressed message is UTF-8 JSON in one zlib stream. Every frame repeats the packet id
 and opcode followed by a u32 count of compressed bytes remaining including this fragment,

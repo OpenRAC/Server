@@ -74,8 +74,6 @@ final class AdminClient implements HubLink {
         return receive(Admin.Reply.class).result();
     }
 
-    /** A broken link is replaced on the next poll, never mid-command. */
-
     /**
      * @param request Public social query or revision-bound write.
      * @return Primary hub response.
@@ -101,6 +99,8 @@ final class AdminClient implements HubLink {
         AdminPacket.send(channel, Admin.Op.MENUS, request);
         return receive(Admin.Menus.class);
     }
+
+    /** A broken link is replaced on the next poll, never mid-command. */
 
     @Override
     public synchronized void close() {

@@ -2040,6 +2040,408 @@ paths:
           $ref: '#/components/responses/Error422'
         '429':
           $ref: '#/components/responses/Error429'
+  /v1/signed-results:
+    get:
+      operationId: signedResults
+      tags: [Results]
+      summary: List indexed matches with signature and consistency checks
+      x-permission: READ
+      parameters:
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignedResultPage'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/signed-results/{id}:
+    get:
+      operationId: signedResult
+      tags: [Results]
+      summary: Inspect the verified payload and a page of submission receipts
+      x-permission: READ
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/MatchId'
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignedMatch'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/signed-results/{id}/receipts:
+    get:
+      operationId: resultReceipts
+      tags: [Results]
+      summary: Inspect receipts and conflicting submissions grouped by signature and route
+      x-permission: READ
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/MatchId'
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultReceiptPage'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/verified-rankings/{id}:
+    get:
+      operationId: verifiedRanking
+      tags: [Results]
+      summary: Read the trusted ranking for one account
+      x-permission: READ
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/MatchId'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VerifiedRanking'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/clans:
+    get:
+      operationId: clans
+      tags: [Social]
+      summary: List clans on the primary home
+      x-permission: READ
+      parameters:
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClanPage'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/clans/{id}:
+    get:
+      operationId: clan
+      tags: [Social]
+      summary: Inspect the current clan roster and bulletin
+      x-permission: READ
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/PositiveId'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Clan'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/clans/{id}/moderate:
+    post:
+      operationId: moderateClan
+      tags: [Social]
+      summary: Apply a reasoned decision to the reviewed clan revision
+      x-permission: MODERATE_CLANS
+      parameters:
+      - $ref: '#/components/parameters/Header'
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/PositiveId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClanDecision'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/recoveries:
+    get:
+      operationId: recoveries
+      tags: [Social]
+      summary: List pending recoveries and vetoes
+      x-permission: READ
+      parameters:
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecoveryPage'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/recoveries/{id}:
+    get:
+      operationId: recovery
+      tags: [Social]
+      summary: Read the recovery decision for one account
+      x-permission: READ
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/PositiveId'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Recovery'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/recoveries/{id}/cancel:
+    post:
+      operationId: cancelRecovery
+      tags: [Social]
+      summary: Veto a pending recovery at the reviewed identity revision
+      x-permission: KEYS
+      parameters:
+      - $ref: '#/components/parameters/Header'
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/PositiveId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecoveryDecision'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/mirrors:
+    get:
+      operationId: mirrors
+      tags: [Social]
+      summary: List replication queues and delivery health since hub startup
+      x-permission: READ
+      parameters:
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MirrorPage'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/servers/{id}/ui:
+    get:
+      operationId: serverUi
+      tags: [Live]
+      summary: Inspect public menu files and validation for this registration
+      x-permission: READ
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/PositiveId'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServerMenus'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
 components:
   securitySchemes:
     Bearer:
@@ -2156,6 +2558,278 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
   schemas:
+    PositiveId:
+      type: integer
+      format: int64
+      minimum: 1
+      maximum: 999999999999999999
+    MatchId:
+      type: string
+      format: uuid
+      pattern: '^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$'
+    SignedResultPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/SignedResult'}}
+        nextCursor: {type: string}
+    ResultReceiptPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/ResultReceipt'}}
+        nextCursor: {type: string}
+    ClanPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/Clan'}}
+        nextCursor: {type: string}
+    RecoveryPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/Recovery'}}
+        nextCursor: {type: string}
+    MirrorPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/Mirror'}}
+        nextCursor: {type: string}
+    SignedResult:
+      type: object
+      additionalProperties: false
+      description: Only index metadata is returned if verification fails.
+      required: [id, issuer, endedAt, verified]
+      properties:
+        id: {$ref: '#/components/schemas/MatchId'}
+        issuer: {type: string, pattern: '^[a-f0-9]{64}$'}
+        endedAt: {type: string, format: date-time}
+        verified: {type: boolean}
+        complete: {type: boolean}
+        game: {type: string, enum: [rac3-60-1]}
+        startedAt: {type: string, format: date-time}
+        map: {type: integer}
+        mode: {type: integer}
+        winner: {type: integer}
+        players: {type: integer, minimum: 0}
+    SignedMatch:
+      type: object
+      additionalProperties: false
+      description: Payload fields are withheld on failed verification. Conflicts count distinct conflicting receipt rows across all pages.
+      required: [id, issuer, endedAt, verified, receipts, conflicts]
+      properties:
+        id: {$ref: '#/components/schemas/MatchId'}
+        issuer: {type: string, pattern: '^[a-f0-9]{64}$'}
+        endedAt: {type: string, format: date-time}
+        verified: {type: boolean}
+        complete: {type: boolean}
+        game: {type: string, enum: [rac3-60-1]}
+        startedAt: {type: string, format: date-time}
+        map: {type: integer}
+        mode: {type: integer}
+        winner: {type: integer}
+        players: {type: integer, minimum: 0}
+        schema: {type: integer, enum: [1]}
+        signature: {type: string, pattern: '^[a-f0-9]{128}$'}
+        rules: {type: integer}
+        individual: {type: boolean}
+        limit: {type: integer}
+        reason: {type: integer}
+        blue: {type: integer}
+        red: {type: integer}
+        hosts: {type: array, items: {$ref: '#/components/schemas/ResultHost'}}
+        roster: {type: array, items: {$ref: '#/components/schemas/ResultRow'}}
+        receipts: {$ref: '#/components/schemas/ResultReceiptPage'}
+        conflicts: {type: integer, minimum: 0}
+    ResultHost:
+      type: object
+      additionalProperties: false
+      required: [epoch, client]
+      properties:
+        epoch: {type: integer}
+        client: {type: integer}
+    ResultRow:
+      type: object
+      additionalProperties: false
+      required: [seat, played, state, score]
+      properties:
+        seat: {$ref: '#/components/schemas/ResultSeat'}
+        played: {type: integer, minimum: 0, description: Milliseconds played}
+        state: {type: string, enum: [PRESENT, LEFT, KICKED, AWAY]}
+        score: {$ref: '#/components/schemas/ResultScore'}
+    ResultSeat:
+      type: object
+      additionalProperties: false
+      required: [slot, client, local, team, account, root]
+      properties:
+        slot: {type: integer}
+        client: {type: integer}
+        local: {type: integer}
+        team: {type: integer}
+        account: {type: integer, format: int64}
+        root: {type: string, pattern: '^[a-f0-9]{64}$'}
+    ResultScore:
+      type: object
+      additionalProperties: false
+      required: [kills, deaths, suicides, first, second, third]
+      properties:
+        kills: {type: integer}
+        deaths: {type: integer}
+        suicides: {type: integer}
+        first: {type: integer}
+        second: {type: integer}
+        third: {type: integer}
+    ResultReceipt:
+      type: object
+      additionalProperties: false
+      required: [source, status, issuer, signature, count, firstAt, lastAt]
+      properties:
+        source: {type: string, enum: [PLAYER, SERVER]}
+        status: {type: string, enum: [STORED, DUPLICATE, CONFLICT]}
+        issuer: {type: string, pattern: '^[a-f0-9]{64}$'}
+        signature: {type: string, pattern: '^[a-f0-9]{128}$'}
+        count: {$ref: '#/components/schemas/PositiveId'}
+        firstAt: {type: string, format: date-time}
+        lastAt: {type: string, format: date-time}
+    VerifiedRanking:
+      type: object
+      additionalProperties: false
+      required: [account, position, total, points, games, wins, kills, deaths, suicides, partials, playedMs]
+      properties:
+        account: {$ref: '#/components/schemas/PositiveId'}
+        position: {type: integer}
+        total: {type: integer}
+        points: {type: integer}
+        games: {type: integer}
+        wins: {type: integer}
+        kills: {type: integer}
+        deaths: {type: integer}
+        suicides: {type: integer}
+        partials: {type: integer}
+        playedMs: {type: integer, format: int64}
+    Clan:
+      type: object
+      additionalProperties: false
+      description: Use the returned revision verbatim for moderation. Refresh on STALE_REVISION.
+      required: [id, name, revision, leader, members, noticeRevision, notice]
+      properties:
+        id: {$ref: '#/components/schemas/PositiveId'}
+        name: {type: string}
+        revision: {$ref: '#/components/schemas/PositiveId'}
+        leader: {$ref: '#/components/schemas/PositiveId'}
+        members: {type: array, items: {$ref: '#/components/schemas/PositiveId'}}
+        noticeRevision: {type: integer, minimum: 0}
+        notice: {type: string}
+    ClanEdit:
+      type: object
+      additionalProperties: false
+      required: [action, revision, reason]
+      properties:
+        action: {type: string, enum: [CLEAR_NOTICE, DISBAND]}
+        revision: {$ref: '#/components/schemas/PositiveId'}
+        reason: {type: string, minLength: 1, maxLength: 512}
+    ClanRemoval:
+      type: object
+      additionalProperties: false
+      required: [action, revision, reason, account]
+      properties:
+        action: {type: string, enum: [REMOVE_MEMBER]}
+        revision: {$ref: '#/components/schemas/PositiveId'}
+        reason: {type: string, minLength: 1, maxLength: 512}
+        account: {$ref: '#/components/schemas/PositiveId'}
+    ClanDecision:
+      oneOf:
+      - $ref: '#/components/schemas/ClanEdit'
+      - $ref: '#/components/schemas/ClanRemoval'
+    Recovery:
+      type: object
+      additionalProperties: false
+      description: A legacy wait may have unknown method and approval count -1. Trustee identities stay private.
+      required: [account, revision, state, method, approvals]
+      properties:
+        account: {$ref: '#/components/schemas/PositiveId'}
+        revision: {$ref: '#/components/schemas/PositiveId'}
+        state: {type: string, enum: [WAITING, READY, VETOED]}
+        method: {type: string, enum: [PASSWORD, TRUSTEES, UNKNOWN]}
+        approvals: {type: integer, enum: [-1, 0, 3]}
+        readyAt: {type: string, format: date-time}
+        vetoedAt: {type: string, format: date-time}
+        blockedUntil: {type: string, format: date-time}
+    RecoveryDecision:
+      type: object
+      additionalProperties: false
+      description: Use the current identity revision. Refresh on STALE_REVISION.
+      required: [revision, reason]
+      properties:
+        revision: {$ref: '#/components/schemas/PositiveId'}
+        reason: {type: string, minLength: 1, maxLength: 512}
+    Mirror:
+      type: object
+      additionalProperties: false
+      required: [id, state, pending, failures]
+      properties:
+        id: {type: string, pattern: '^[a-f0-9]{64}$'}
+        state: {type: string, enum: [DISABLED, FAILING, PENDING, UNKNOWN, HEALTHY]}
+        pending: {type: integer, minimum: 0}
+        failures: {type: integer, minimum: 0}
+        lastAttempt: {type: string, format: date-time}
+        lastSuccess: {type: string, format: date-time}
+    ServerMenus:
+      type: object
+      additionalProperties: false
+      required: [server, state, items, truncated]
+      properties:
+        server: {$ref: '#/components/schemas/PositiveId'}
+        state: {type: string, enum: [AVAILABLE, UNSUPPORTED]}
+        items: {type: array, items: {$ref: '#/components/schemas/PublicMenu'}}
+        truncated: {type: boolean}
+    PublicMenu:
+      type: object
+      additionalProperties: false
+      description: Only successfully validated descriptions include public JSON.
+      required: [family, source, validation, revision]
+      properties:
+        family: {type: string}
+        source: {type: string, enum: [BUILTIN, FILE]}
+        validation: {type: string, enum: [VALID, INVALID]}
+        revision: {type: integer, minimum: 0}
+        description: {$ref: '#/components/schemas/MenuDescription'}
+    MenuDescription:
+      type: object
+      description: Public client grammar documented in lobby-screens.md. Treat every label as plain text.
+      additionalProperties: false
+      required: [schema]
+      properties:
+        schema: {type: integer, enum: [1, 2]}
+        name: {type: string}
+        revision: {type: integer, minimum: 0}
+        limits: {type: object}
+        text: {type: object}
+        screens: {type: array, maxItems: 16, items: {type: object}}
+        navigation: {type: object}
+    StructuredNotice:
+      type: object
+      additionalProperties: false
+      description: Plain text. Action requires explicit player selection and client support.
+      required: [kind, text]
+      properties:
+        kind: {type: string, enum: [INFO, WARNING, MAINTENANCE]}
+        text: {type: string, minLength: 1, maxLength: 256}
+        action: {type: string, pattern: '^server:[a-z0-9_]{1,24}$'}
+    LegacyNotice:
+      type: object
+      additionalProperties: false
+      description: Compatibility form delivered as INFO.
+      required: [message]
+      properties:
+        message: {type: string, minLength: 1, maxLength: 256}
     Error:
       type: object
       additionalProperties: false
@@ -2240,15 +2914,9 @@ components:
           minLength: 0
           maxLength: 512
     Notice:
-      type: object
-      additionalProperties: false
-      properties:
-        message:
-          type: string
-          minLength: 1
-          maxLength: 256
-      required:
-      - message
+      oneOf:
+      - $ref: '#/components/schemas/StructuredNotice'
+      - $ref: '#/components/schemas/LegacyNotice'
     Login:
       type: object
       additionalProperties: false
@@ -2361,6 +3029,7 @@ components:
             - PERSONAL_DATA
             - MANAGE_MODERATORS
             - FAIRPLAY_REVIEW
+            - MODERATE_CLANS
             - MANAGE_ADMINS
             - SETTINGS
             - KEYS
