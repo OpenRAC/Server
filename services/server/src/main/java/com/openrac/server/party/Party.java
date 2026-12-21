@@ -17,7 +17,13 @@ import com.openrac.server.net.VoiceRouter;
 import com.openrac.server.relay.DropReason;
 import com.openrac.server.relay.RelayFrame;
 import com.openrac.server.relay.RelayState;
+import com.openrac.server.results.MatchTracker;
+import com.openrac.server.results.ResultOutbox;
+import com.openrac.results.SignedResult;
+import com.openrac.utils.Clock;
 import com.openrac.utils.logger.Log;
+
+import java.nio.ByteBuffer;
 
 import java.util.HashMap;
 import java.util.HashSet;
@@ -49,6 +55,7 @@ public class Party {
     private final String description;
     private final String family; // The host's game family: only its own family sees or joins it.
     IntegrityRound integrity; // Under the controller lock for one started match.
+    private MatchTracker match;
     private int epoch; // One more at each change of host.
     private volatile byte[] advert = new byte[0]; // Opaque to the server, set by the host.
     private final Rac3Relay gameRelay;
@@ -264,6 +271,7 @@ public class Party {
      */
 
     synchronized void resumed(Session session) {
+        if (match != null) match.resume(session, Clock.now());
         typed.remove(session);
         refreshState();
     }
@@ -362,6 +370,11 @@ public class Party {
      */
 
     synchronized void remove(Session session) {
+        remove(session, session.isAway() ? Opcodes.Participation.AWAY : Opcodes.Participation.LEFT);
+    }
+
+    synchronized void remove(Session session, Opcodes.Participation reason) {
+        if (match != null) match.leave(session, reason, Clock.now());
         // Seats and votes must forget the leaver.
         if (gameRelay != null) gameRelay.leave(session);
         if (integrity != null) integrity.left(session);
@@ -455,7 +468,9 @@ public class Party {
         host = session;
         refreshState();
 
-        return ++epoch;
+        epoch++;
+        if (match != null) match.elect(session, epoch, Clock.now());
+        return epoch;
     }
 
     /**
@@ -619,6 +634,11 @@ public class Party {
      */
 
     synchronized void setState(MatchState state, boolean admitsJoins) {
+        if (state != this.state) {
+            if (state == MatchState.STAGING) endResults();
+            else startResults();
+        }
+
         // Returning to staging wipes the relay's per-match seat data.
         if (gameRelay != null && this.state != state && state == MatchState.STAGING) gameRelay.staging();
 
@@ -634,6 +654,40 @@ public class Party {
 
         // Back in staging, the slots of those who left are free again.
         if (state == MatchState.STAGING) retired.clear();
+    }
+
+    /** Freeze the accepted settings before staging or a change of host can overwrite them. */
+    private void startResults() {
+        ResultOutbox service = ResultOutbox.current();
+        if (service == null || !SignedResult.FAMILY.equals(family) || (host.extensions() & Opcodes.EXT_RESULTS) == 0) return;
+        List<Session> starting = List.copyOf(members);
+        if (gameRelay.map() == 0 || starting.size() < 2 || seats().size() != getPlayers()) {
+            Log.debug("Result drop party=" + code + " reason=incomplete-roster.");
+            return;
+        }
+        match = new MatchTracker(this, epoch, gameRelay.map(), gameRelay.mode(), gameRelay.rules(), gameRelay.limit(), gameRelay.individual(),
+                service.issuer(), Clock.now(), result -> service.submit(result, starting));
+    }
+
+    synchronized void endResults() {
+        if (match != null) match.partial(Clock.now());
+        match = null;
+    }
+
+    synchronized void ready(Session member, long now) {
+        if (match != null) match.ready(member, now);
+    }
+
+    synchronized void away(Session member, long now) {
+        if (match != null) match.leave(member, Opcodes.Participation.AWAY, now);
+    }
+
+    MatchTracker match() {
+        return match;
+    }
+
+    public synchronized boolean observe(Session sender, boolean terminal, ByteBuffer data) {
+        return match != null && members.contains(sender) && match.seated(seats()) && match.observe(sender, terminal, data, Clock.now());
     }
 
     /**

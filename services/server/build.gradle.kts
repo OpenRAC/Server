@@ -14,6 +14,7 @@ dependencies {
     implementation(project(":hub"))
     implementation(libs.netty.codec.http)
     implementation(libs.gson)
+    implementation(libs.mvstore)
 
     testImplementation(testFixtures(project(":common")))
     testImplementation(libs.bcrypt) // Pre-migration account for the TLS login tests.

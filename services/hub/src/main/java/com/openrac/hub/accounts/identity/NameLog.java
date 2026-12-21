@@ -26,6 +26,16 @@ public final class NameLog implements AutoCloseable {
     private static final String ZERO = "0".repeat(64);
     private static final Gson json = new Gson();
 
+    private Consumer<Long> deletion = ignored -> {};
+
+    /** Regions replay deletions missed while offline, then queue each newly verified one. */
+    public synchronized void onDeletion(Consumer<Long> listener) {
+        deletion = listener;
+        rebuild(profile -> {
+            if (profile.deleted() && profile.id() != 0) deletion.accept(profile.id());
+        });
+    }
+
     private final String hub;
     private final Set<String> admins;
     private final MVStore storage;
@@ -256,6 +266,7 @@ public final class NameLog implements AutoCloseable {
 
         entries.put(number, entry);
         checkpoint(number, PlayerKeys.hash(entry), now);
+        if (after.deleted() && after.id() > 0) deletion.accept(after.id());
     }
 
     /**

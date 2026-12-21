@@ -28,6 +28,8 @@ public class Connection {
     private final RateLimit partyLimit = new RateLimit(Constants.PARTY_BURST, Constants.PARTY_PER_SECOND);
     private final RateLimit dataLimit = new RateLimit(Constants.DATA_BURST, Constants.DATA_PER_SECOND);
     private final RateLimit timeLimit = new RateLimit(Constants.TIME_BURST, Constants.TIME_PER_SECOND);
+    private final RateLimit statsLimit = new RateLimit(com.openrac.hub.Constants.ACCOUNT_REQUEST_BURST,
+            com.openrac.hub.Constants.ACCOUNT_REQUEST_PER_SECOND);
     private final RateLimit uiLimit = new RateLimit(Constants.UI_BURST, Constants.UI_PER_SECOND);
     private final RateLimit strikeLimit = new RateLimit(Constants.STRIKE_BURST, Constants.STRIKES_FORGIVEN_PER_SECOND);
     private final LogThrottle strikeLines = new LogThrottle(Constants.DROP_LOG_SECONDS);
@@ -182,6 +184,11 @@ public class Connection {
 
     public RateLimit getTimeLimit() {
         return timeLimit;
+    }
+
+    /** A catalog or direct server can answer the same burst of reads as the hub. */
+    public RateLimit getStatsLimit() {
+        return statsLimit;
     }
 
     /**

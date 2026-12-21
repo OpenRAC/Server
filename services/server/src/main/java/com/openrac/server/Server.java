@@ -13,6 +13,8 @@ import io.netty.handler.ssl.SslContext;
 import io.netty.util.concurrent.Future;
 
 import com.openrac.hub.Hub;
+import com.openrac.identity.ServerKeys;
+import com.openrac.server.results.ResultOutbox;
 import com.openrac.net.NetworkConstants;
 import com.openrac.net.tls.ServerTls;
 import com.openrac.server.discovery.Status;
@@ -50,6 +52,7 @@ public class Server {
     private Channel channel;
     private Channel udpChannel; // The one datagram socket every session shares.
     private Channel httpChannel; // The launcher's mod sets.
+    private ResultOutbox results;
     private Hub hub; // Null unless this process runs its own hub.
 
     // Gives up on what waited too long, off the event loops.
@@ -137,8 +140,12 @@ public class Server {
         // One process may run the hub its region registers with, started first.
         if (Constants.MODE == Mode.ALL) {
             hub = new Hub(ServerTls.load("hub"));
+            hub.trustLocal(ServerKeys.resolve(tls.getIdentity()).publicKey());
             hub.start(host, com.openrac.hub.Constants.PORT);
         }
+
+        results = ResultOutbox.open(ServerKeys.resolve(tls.getIdentity()),
+                Path.of(Environment.getString("RESULT_FILE", "data/results.mv")), NameReplica.current());
 
         // Only registered modes need hub TLS settings.
         SslContext hubClient = Constants.MODE.registers() ? ServerTls.hubClient(hub == null ? null : hub.getTls()) : null;
@@ -240,6 +247,8 @@ public class Server {
 
         boss.syncUninterruptibly();
         workers.syncUninterruptibly();
+
+        if (results != null) results.close();
 
         // Only "all" mode runs a hub of its own.
         if (hub != null) hub.stop();
