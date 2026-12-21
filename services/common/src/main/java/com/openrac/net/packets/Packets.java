@@ -30,7 +30,8 @@ public enum Packets {
     VOICE_ROSTER,
     RELAY_STATE,
     STATE_GENERATION,
-    PING;
+    PING,
+    RESULTS;
 
     /**
      * Resolves a packet from its id.

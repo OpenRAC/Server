@@ -9,6 +9,27 @@ public final class Opcodes {
 
     private Opcodes() {}
 
+    public static final int EXT_RESULTS = 16;
+    public static final int RESULT_SCHEMA = 1;
+    public static final int RESULT_LIMIT = 2048;
+
+    /** Negotiated separately on the game and indexer links. */
+    public enum Results {
+        START, CHECKPOINT, FINAL, SIGNED_RESULT, ACK, INDEX;
+
+        public static Results get(int id) {
+            return Opcodes.get(values(), id);
+        }
+    }
+
+    public enum Receipt {
+        STORED, DUPLICATE, REJECTED, CONFLICT, DELETED, UNTRUSTED
+    }
+
+    public enum Participation {
+        PRESENT, LEFT, KICKED, AWAY
+    }
+
     /**
      * Opcodes of the PARTY packet: creating, joining, listing and running parties.
      */

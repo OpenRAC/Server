@@ -77,6 +77,7 @@ messages 1 to 128 encoded bytes.
 | 22 | `RELAY_STATE` | both | [RAC3 movement over TCP](#rac3-movement-over-secure-udp) |
 | 23 | `STATE_GENERATION` | server → client | [RAC3 party generation](#rac3-movement-over-secure-udp) |
 | 24 | `PING` | both | [team markers](#rac3-team-pings) |
+| 25 | `RESULTS` | both | [signed results and verified index](#signed-rac3-results) |
 
 `DATA`, `RELAY`, `TIME` and `CHAT` routing is in [game-server.md](game-server.md#routing).
 
@@ -148,7 +149,7 @@ Between a game server and the hub. Behaviour: [hub.md](hub.md).
 
 | Opcode | Name | Direction | Payload |
 |---|---|---|---|
-| 0 | `REGISTERED` | hub → game server | the server's id in the list, int; the answer to `REGISTER` |
+| 0 | `REGISTERED` | hub → game server | listing id int, optional [result schema u8](#signed-rac3-results) |
 | 1 | `STATUS` | game server → hub | players int, parties int; the heartbeat, every `REGION_REPORT_SECONDS` (5) |
 | 2 | `CLOSING` | game server → hub | none; the server is shutting down and leaves the list at once |
 | 3 | `VERIFY` | game server → hub | request int, session token string; whose login a player's token is |
@@ -172,7 +173,7 @@ Between a client and the hub. Behaviour: [hub.md](hub.md#the-server-list).
 ## ACCOUNT opcodes
 
 See [player keys](player-keys.md) for the exact signed strings and [accounts](accounts.md) for legacy tokens.
-The game sends [HELLO flags 126 on the hub and 254 on the game link](#discovery-and-chat-negotiation), relay protocol, build,
+The game sends [HELLO flags 254 on both links](#discovery-and-chat-negotiation), relay protocol, build,
 disc, width and mod state on both links. The launcher's hub login sends flag 8 and a full
 trailer with mod state `none`. Older clients can omit the flags and trailer. After the offer, each authenticated service runs its own BEGIN and CHALLENGE.
 Both PROOF and GUEST receive LOGGED_IN with an empty token and created byte 0. The game waits
@@ -283,9 +284,9 @@ The optional byte after the name in `HELLO`. What each promise changes is in
 <a id="discovery-and-chat-negotiation"></a>
 ### RAC3 packet and capability table
 
-Both discs send HELLO **126** to the hub and **254** to the game server.
-Only the game HELLO ends in a big-endian u32 after the mod string `none`.
-The full request is **15** (`00 00 00 0f`). TCP 20 grants up to **7**.
+Both discs send HELLO **254** to the hub and game server. After the mod string
+`none` the big-endian u32 is **16** on the hub and **31** on the game link.
+Older clients can send 126 without the word or 254 with mask 15. TCP 20 grants up to **7**.
 TCP 24 announces pings independently, even when UDP is unavailable.
 
 Read numbers within their own field. Flag values are masks in decimal unless marked
@@ -307,7 +308,7 @@ hexadecimal. Packet IDs, relay kinds and datagram kinds are ordinal values.
 | TCP | 11 | HUB | Game server and hub commands |
 | TCP | 12 | SERVERS | Live city list |
 | TCP | 13 | ACCOUNT | Hub and game login |
-| TCP | 14 | STATS | Hub statistics and ladders |
+| TCP | 14 | STATS | Hub statistics and verified ladders |
 | TCP | 15 | INTEGRITY | Map data checks |
 | TCP | 16 | STATUS | Separate launcher TLS query before login |
 | TCP | 17 | CHAT2 | City, party or team chat |
@@ -318,6 +319,7 @@ hexadecimal. Packet IDs, relay kinds and datagram kinds are ordinal values.
 | TCP | 22 | RELAY_STATE | Sequenced movement fallback, same body as secure kind 2 |
 | TCP | 23 | STATE_GENERATION | Movement generation, zero when inactive |
 | TCP | 24 | PING | Team marker generation, add or cancel |
+| TCP | 25 | RESULTS | Signed results and verified index |
 | HELLO u8 | 1 | CLIENT_RESUMES | Request session retention. Clear on both discs. |
 | HELLO u8 | 2 | CLIENT_SLOTS | Stable client indices |
 | HELLO u8 | 4 | CLIENT_KEEPS_ALIVE | Periodic TIME |
@@ -330,6 +332,7 @@ hexadecimal. Packet IDs, relay kinds and datagram kinds are ordinal values.
 | HELLO u32 | 2 | EXT_VOICE | Requires secure UDP and chat. Party audio also requires a card. |
 | HELLO u32 | 4 | EXT_RELAY_STATE | Requires secure UDP. Works without chat or voice. |
 | HELLO u32 | 8 | EXT_PING | Requires chat and a card. Uses TCP only. |
+| HELLO u32 | 16 | EXT_RESULTS | [Signed results and verified index](#signed-rac3-results) |
 | TCP 6 features u8 | 1 | FEATURE_KICK | Host kick |
 | TCP 6 features u8 | 2 | FEATURE_RESUME | Server supports session return |
 | TCP 6 features u8 | 4 | FEATURE_ADVERT | Party adverts |
@@ -634,7 +637,7 @@ and reason. Verbose logs identify deliveries without audio or key material.
 
 ## RAC3 movement over secure UDP
 
-The game requests extension mask 15. The low three bits retain their mask 7 meanings. Packet 20 must grant both secure datagrams and
+The game requests extension mask 31. The low three bits retain their mask 7 meanings. Packet 20 must grant both secure datagrams and
 movement (mask 5) on the authenticated game connection. Movement works with voice
 off and without a chat subscription. Without this negotiation use the ordinary TCP
 RELAY (7), accepting both the original kind 1 and typed kind 10. The old token-based
@@ -715,3 +718,86 @@ of a live point also cancels it even before its echo. The server sends the
 original id, kind and position on cancel. Each local player may create one
 marker per second and keep three for six seconds. Cancellation does not refund
 the second. Recipients expire markers locally and may mute pings independently.
+
+## Signed RAC3 results
+
+Packet 25 (`RESULTS`) runs on the authenticated TCP links. The HELLO extension
+word uses bit 4 (`EXT_RESULTS = 16`). Older clients can omit the word or this bit.
+Older servers can ignore it. Reports require a server-issued START. A hub appends
+the optional schema byte 1 to `HUB REGISTERED` after the listing id to invite
+uploads. A game server waits for this byte before draining its hub queue.
+Both forms of REGISTERED remain valid. The original room relay and the layouts
+of `STATS` and `HUB RESULT` are unchanged.
+
+All multi-byte fields below are big-endian. Each packet starts with id 25 and an
+opcode byte. UUIDs occupy 16 bytes in network order. The fields in this table
+follow the opcode, without padding.
+
+| Opcode | Direction | Payload in order |
+|---|---|---|
+| 0 START | game server → member | match UUID, party host epoch i32, host session i32, width u8, last accepted sequence i32 |
+| 1 CHECKPOINT | host → game server | match UUID, epoch i32, sequence i32, observation |
+| 2 FINAL | host → game server | same layout as CHECKPOINT |
+| 3 SIGNED_RESULT | game server → players or hub, player → hub | complete signed envelope, at most 2048 bytes |
+| 4 ACK | player or hub → sender | receipt u8, exact trailing signature of the delivered envelope (64 bytes) |
+| 5 INDEX | hub or game server → client | schema u8 (1), verified ladder reads available |
+
+An observation holds width u8, reason u8, objective winner i32, blue and red
+captures u16 each, then exactly one score per game slot in ascending order.
+A score is kills, deaths and suicides as three u16 values followed by three
+mode-specific u8 values. Width is at least eight, including empty slots.
+The host increments the sequence within its epoch. It samples live mode tables
+every 10 seconds after heroes load. A checkpoint uses reason 0, winner −1 and
+zero captures.
+
+For FINAL, `func_L39_00670C50` broadcasts reliable channel 5 command 0x82.
+In the 0x68-byte little-endian payload after class 2 and channel 5, reason
+is at +0, command at +0x0c, captures at +0x0e and +0x10, and winner at +0x1c.
+The eight kill/death pairs begin at +0x20, suicides at +0x40 and the other
+columns at +0x50, +0x58 and +0x60. The wide companion precedes the broadcast
+and has the same five arrays for slots 8 and up. The host sends FINAL after
+the pair. The game server compares the entire observation with the accepted
+broadcast before using it. The report contains no player identities.
+
+### SIGNED_RESULT schema 1
+
+The Ed25519 signature covers the concatenation below, in order. Fixed ASCII
+and raw bytes have no length prefix. Only the domain ends in a zero byte.
+
+1. ASCII `OpenRAC/SIGNED_RESULT`, zero byte, schema u8 (1), match UUID v4,
+   raw 32-byte server identity public key, ASCII `rac3-60-1`.
+2. Map u8, mode u8 (0 siege, 1 capture the flag, 2 deathmatch), settings
+   rule word i32, individual deathmatch u8 (0 or 1), frag or capture limit
+   u8, start and end i64 (Unix milliseconds).
+3. Host count u8, then each host epoch i32 and console index u8 in election order.
+4. End reason u8 (0 partial, 1 through 5 retail final), blue and red captures
+   u16 each, winning side i8 (−1 draw or partial), starting player count u8.
+5. For each starting slot in strictly increasing order, slot u8, console index
+   u8, local ordinal u8, team i8 (−1 individual), account i64, raw 32-byte
+   public account root, played milliseconds i32, participation u8 and score.
+   Participation is 0 present, 1 left, 2 kicked or 3 away. A guest or second
+   local player has account zero and an all-zero root. Individual winners use
+   game slots. Neither the console index nor the slot is a session id.
+6. Append the 64-byte signature. No display names, device credentials, session
+   secrets, addresses, career data or arbitrary relay bytes are included.
+
+A player acknowledges after saving the exact bytes under the card directory
+as `results/<SHA-256 of envelope>.signed`. A logged-in participant can submit
+the same bytes to the hub, which performs the same checks as for a server
+upload. The port forwards a copy when the hub has announced INDEX. Receipt
+values are 0 stored, 1 duplicate, 2 rejected, 3 conflict, 4 deleted and
+5 untrusted. A receipt only applies to the signature and destination it names.
+
+### Medius reads
+
+The hub is the default index. A direct or catalog connection can read the
+game server's local index. Without INDEX, legacy hub reads and writes still
+work. With INDEX the port ignores client ladder writes and bypasses the last
+written row. `func_00196E38` receives the requested id at +0x1c and 100 i32
+values at +0x20. Columns 0 through 8 hold points, completed games, wins,
+kills, deaths, suicides, kills minus suicides, partials and played seconds.
+Other columns are zero. Page entries use +0x1c position, +0x20 sorted value,
++0x24 account, +0x28 name and +0x1d4 EndOfList, including an empty last
+entry for a missing or timed-out page. Position replies contain position
+and total at +0x1c and +0x20. The port gives up at 4500 ms before the game's
+5000 ms wait. Career bytes stay cosmetic and never enter the index.

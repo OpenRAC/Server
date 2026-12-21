@@ -11,6 +11,15 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
+import com.openrac.TestKeys;
+import com.openrac.hub.accounts.identity.Profile;
+import com.openrac.hub.accounts.identity.RecoveryWait;
+import com.openrac.hub.indexer.Ingest;
+import com.openrac.hub.indexer.TrustPolicy;
+import com.openrac.results.SignedResult;
+import com.openrac.results.SignedResult.Row;
+import com.openrac.results.SignedResult.Score;
+import com.openrac.results.SignedResult.Seat;
 import com.openrac.hub.accounts.AccountController;
 import com.openrac.hub.accounts.AccountStore;
 import com.openrac.hub.accounts.MemoryAccountStore;
@@ -32,6 +41,7 @@ import com.openrac.net.packets.out.StatsPacket;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -75,6 +85,40 @@ public class PostgresStoreTests {
     public static void close() {
         // A skipped run opened nothing.
         if (database != null) database.close();
+    }
+
+    /** Exercise BYTEA, unique match ids and durable deletion independently of legacy ladder rows. */
+    @Test
+    public void signedResultsSurviveRebuildAndDeletion() throws Exception {
+        String schema = "results_" + UUID.randomUUID().toString().replace("-", "");
+        String url = System.getenv("TEST_DATABASE_URL");
+        Sql main = new Sql(database.getPool());
+        main.update("CREATE SCHEMA " + schema);
+        try (Database isolated = new Database(url + (url.contains("?") ? "&" : "?") + "currentSchema=" + schema,
+                System.getenv().getOrDefault("TEST_DATABASE_USER", "openrac"), System.getenv().getOrDefault("TEST_DATABASE_PASSWORD", ""), 2)) {
+            Sql sql = new Sql(isolated.getPool());
+            TestKeys key = TestKeys.create();
+            TrustPolicy policy = new TrustPolicy(key.publicKey());
+            String a = "01".repeat(32), b = "02".repeat(32);
+            long now = System.currentTimeMillis();
+            SignedResult.Match match = new SignedResult.Match(UUID.randomUUID(), key.publicKey(), 41, 2, 0, true, 0,
+                    now - 60_000, now, List.of(new SignedResult.Host(0, 0)), 1, 0, 0, -1, List.of(
+                    new Row(new Seat(0, 0, 0, -1, 1, a), 55_000, Opcodes.Participation.PRESENT, Score.ZERO),
+                    new Row(new Seat(1, 1, 0, -1, 2, b), 55_000, Opcodes.Participation.PRESENT, Score.ZERO)));
+            byte[] bytes = new SignedResult(match, key.sign(match.body())).bytes();
+            java.util.function.Function<String, Profile> profiles = root -> new Profile(root, 1, root.equals(a) ? 1 : 2,
+                    Set.of(), "Player", "", "", 0, 0, false, RecoveryWait.empty);
+            Assertions.assertEquals(Opcodes.Receipt.STORED, new Ingest(sql, policy, profiles).accept(bytes, 0, now));
+            Ingest recovered = new Ingest(sql, policy, profiles);
+            Assertions.assertEquals(40, recovered.rank(1).points());
+            Assertions.assertEquals(Opcodes.Receipt.DUPLICATE, recovered.accept(bytes, 1, now));
+            recovered.delete(2);
+            Assertions.assertEquals(Opcodes.Receipt.DELETED, new Ingest(sql, policy, profiles).accept(bytes, 1, now));
+            Assertions.assertEquals(0, (int) sql.queryOne("SELECT COUNT(*) FROM verified_rankings", r -> r.getInt(1)));
+            Assertions.assertEquals(0, (int) sql.queryOne("SELECT COUNT(*) FROM signed_results", r -> r.getInt(1)));
+        } finally {
+            main.update("DROP SCHEMA " + schema + " CASCADE");
+        }
     }
 
     @Nested

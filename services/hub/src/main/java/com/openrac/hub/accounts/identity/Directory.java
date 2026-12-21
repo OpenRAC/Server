@@ -6,6 +6,7 @@ import com.openrac.hub.Constants;
 import com.openrac.hub.accounts.Account;
 import com.openrac.hub.accounts.AccountController;
 import com.openrac.hub.accounts.AccountStore;
+import com.openrac.hub.indexer.Ingest;
 import com.openrac.identity.PlayerKeys;
 import com.openrac.identity.ServerKey;
 import com.openrac.system.Environment;
@@ -211,6 +212,9 @@ public final class Directory {
         if (action.equals("link")) invitations.remove(code);
         if (action.equals("migrate")) legacy.computeIfPresent(Names.skeleton(change.text()), (name, count) -> count == 1 ? null : count - 1);
 
+        // Never hold the name log's monitor while rebuilding the index.
+        Ingest index = Ingest.current();
+        if (after.deleted() && index != null) index.delete(after.id());
         NameFeed.changed();
         return after;
     }

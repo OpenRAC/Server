@@ -3,6 +3,7 @@ package com.openrac.hub.net.packets.in;
 import io.netty.channel.ChannelFutureListener;
 
 import com.openrac.hub.Constants;
+import com.openrac.hub.indexer.Ingest;
 import com.openrac.hub.net.Connection;
 import com.openrac.hub.net.packets.model.IncomingPacket;
 import com.openrac.hub.servers.GameServer;
@@ -87,7 +88,9 @@ public class IncomingRegisterPacket extends IncomingPacket {
         }
 
         connection.setServer(server);
-        connection.getContext().writeAndFlush(new HubPacket(server.getId()));
+        HubPacket reply = new HubPacket(server.getId());
+        if (Ingest.current() != null) reply.writeUnsignedByte(Opcodes.RESULT_SCHEMA);
+        connection.getContext().writeAndFlush(reply);
     }
 
     /**

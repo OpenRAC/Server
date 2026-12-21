@@ -1,0 +1,144 @@
+package com.openrac.hub.indexer;
+
+import com.openrac.hub.stats.StatsStore.LadderPage;
+import com.openrac.hub.stats.StatsStore.LadderRow;
+import com.openrac.hub.stats.StatsStore.Position;
+import com.openrac.net.packets.Opcodes.Participation;
+import com.openrac.results.SignedResult.Match;
+import com.openrac.results.SignedResult.Row;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
+
+/**
+ * The local store and the hub project the same ordered records. Late deliveries replay in
+ * end-time order, so the repeat discount cannot depend on network or database iteration order.
+ */
+public final class Rankings {
+    /** Shared read surface for the Medius bridge on a hub or a standalone server. */
+    public interface Source {
+        Rank rank(long account);
+        LadderPage page(int index, boolean descending, int start, int count);
+        Position position(long account, int index, boolean descending);
+    }
+
+    private static final Comparator<Match> ORDER = Comparator.comparingLong(Match::end).thenComparing(Match::id);
+    private record Pair(long player, long opponent) {}
+    private final Map<Pair, Integer> repeats = new HashMap<>();
+    private final Map<Long, Rank> ranks = new HashMap<>();
+    private Match last;
+
+    public record Rank(String root, int points, int games, int wins, int kills, int deaths, int suicides, int partials, long played) {
+        /** The original Medius Stats array has 100 columns. Unused values remain zero. */
+        public int[] ladder() {
+            int[] stats = new int[100];
+            for (int index = 0; index <= 8; index++) stats[index] = value(index);
+            return stats;
+        }
+
+        private int value(int index) {
+            return switch (index) {
+                case 0 -> points;
+                case 1 -> games;
+                case 2 -> wins;
+                case 3 -> kills;
+                case 4 -> deaths;
+                case 5 -> suicides;
+                case 6 -> kills - suicides;
+                case 7 -> partials;
+                case 8 -> (int) Math.min(Integer.MAX_VALUE, played / 1000);
+                default -> 0;
+            };
+        }
+    }
+
+    public static Rankings rebuild(Collection<Match> history) {
+        Rankings result = new Rankings();
+        history.stream().sorted(ORDER).forEach(result::append);
+        return result;
+    }
+
+    public boolean ordered(Match match) {
+        return last == null || ORDER.compare(last, match) < 0;
+    }
+
+    /** Only verified opponents present for half the game can award points. */
+    private static boolean eligible(Row row, Match match) {
+        return row.seat().account() != 0 && row.played() >= 30_000 && row.played() * 2L >= match.end() - match.start()
+                && row.state() == Participation.PRESENT;
+    }
+
+    /** Returns only the accounts whose rows need writing in the caller's transaction. */
+    public Set<Long> append(Match match) {
+        if (!ordered(match)) throw new IllegalArgumentException("out of order");
+        if (last != null && last.end() / 86_400_000 != match.end() / 86_400_000) repeats.clear();
+        last = match;
+        Set<Long> changed = new HashSet<>();
+        for (Row row : match.roster()) {
+            long account = row.seat().account();
+            if (account == 0 || row.played() < 10_000) continue;
+            Rank prior = ranks.getOrDefault(account, new Rank(row.seat().root(), 0, 0, 0, 0, 0, 0, 0, 0));
+            boolean finished = match.complete() && eligible(row, match);
+            int opponents = 0, weight = 0;
+            if (finished) {
+                for (Row other : match.roster()) {
+                    if (!eligible(other, match) || row.seat().side() == other.seat().side()) continue;
+                    int count = repeats.merge(new Pair(account, other.seat().account()), 1, Integer::sum);
+                    weight += count == 1 ? 100 : count == 2 ? 25 : 0;
+                    opponents++;
+                }
+            }
+            boolean win = finished && opponents > 0 && row.seat().side() == match.winner();
+            int gain = opponents == 0 ? 0 : (win ? 100 : match.winner() == -1 ? 40 : 10) * weight / (100 * opponents);
+            boolean quitHost = row.state() == Participation.LEFT && match.hosts().stream().anyMatch(h -> h.client() == row.seat().client());
+            int points = (int) Math.clamp((long) prior.points + gain - (quitHost ? 10 : 0), 0, Integer.MAX_VALUE);
+            ranks.put(account, new Rank(row.seat().root(), points, prior.games + (finished && opponents > 0 ? 1 : 0),
+                    prior.wins + (win ? 1 : 0), prior.kills + row.score().kills(), prior.deaths + row.score().deaths(),
+                    prior.suicides + row.score().suicides(), prior.partials + (finished && opponents > 0 ? 0 : 1), prior.played + row.played()));
+            changed.add(account);
+        }
+        return changed;
+    }
+
+    public Map<Long, Rank> snapshot() {
+        return Map.copyOf(ranks);
+    }
+
+    public Rank get(long id) {
+        return ranks.get(id);
+    }
+
+    /** Only the requested page needs names and full 100-value rows. */
+    public LadderPage page(int index, boolean descending, int start, int count, Function<String, String> display) {
+        List<Long> ids = new ArrayList<>(ranks.keySet());
+        Comparator<Long> order = Comparator.comparingInt(id -> ranks.get(id).value(index));
+        ids.sort((descending ? order.reversed() : order).thenComparingLong(Long::longValue));
+        List<LadderRow> page = new ArrayList<>();
+        int place = 0;
+        for (int i = 0; i < ids.size() && page.size() < count; i++) {
+            long id = ids.get(i);
+            Rank rank = ranks.get(id);
+            if (i == 0 || rank.value(index) != ranks.get(ids.get(i - 1)).value(index)) place = i + 1;
+            if (i + 1 >= start) page.add(new LadderRow(place, id, display.apply(rank.root), rank.ladder()));
+        }
+        return new LadderPage(ids.size(), page);
+    }
+
+    public Position position(long account, int index, boolean descending) {
+        Rank rank = ranks.get(account);
+        if (rank == null) return new Position(0, ranks.size());
+        int place = 1;
+        int value = rank.value(index);
+        for (Rank other : ranks.values()) {
+            if (descending ? other.value(index) > value : other.value(index) < value) place++;
+        }
+        return new Position(place, ranks.size());
+    }
+}

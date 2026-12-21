@@ -5,6 +5,7 @@ import com.openrac.hub.net.packets.in.IncomingHelloPacket;
 import com.openrac.hub.net.packets.in.IncomingHubPacket;
 import com.openrac.hub.net.packets.in.IncomingRegionsPacket;
 import com.openrac.hub.net.packets.in.IncomingRegisterPacket;
+import com.openrac.hub.net.packets.in.IncomingResultsPacket;
 import com.openrac.hub.net.packets.in.IncomingServersPacket;
 import com.openrac.hub.net.packets.in.IncomingStatsPacket;
 import com.openrac.hub.net.packets.in.IncomingTimePacket;
@@ -29,6 +30,7 @@ public class PacketRouter {
         incoming.put(Packets.REGIONS, new IncomingRegionsPacket());
         incoming.put(Packets.SERVERS, new IncomingServersPacket());
         incoming.put(Packets.ACCOUNT, new IncomingAccountPacket());
+        incoming.put(Packets.RESULTS, new IncomingResultsPacket());
         incoming.put(Packets.STATS, new IncomingStatsPacket());
         incoming.put(Packets.TIME, new IncomingTimePacket());
     }

@@ -5,7 +5,10 @@ import com.openrac.hub.net.Connection;
 import com.openrac.hub.net.packets.model.IncomingPacket;
 import com.openrac.identity.Login;
 import com.openrac.identity.ServerKeys;
+import com.openrac.hub.indexer.Ingest;
+import com.openrac.hub.stats.StatsController;
 import com.openrac.net.NetworkConstants;
+import com.openrac.net.packets.Opcodes;
 import com.openrac.net.packets.model.AdmissionPolicy;
 import com.openrac.net.packets.model.HelloDetails;
 import com.openrac.net.packets.model.InputBuffer;
@@ -71,5 +74,11 @@ public class IncomingHelloPacket extends IncomingPacket {
 
         // The hub takes no datagrams, so token and port are 0.
         connection.getContext().writeAndFlush(new UdpPacket(0, 0, NetworkConstants.FEATURE_REGIONS | NetworkConstants.FEATURE_SERVERS | keys, 0));
+
+        Ingest index = Ingest.current();
+        if (keys != 0 && index != null && (details.features() & NetworkConstants.CLIENT_EXTENDED) != 0
+                && payload.size() == 4 && (payload.readInt() & Opcodes.EXT_RESULTS) != 0) {
+            StatsController.verified(connection.getChannel(), index);
+        }
     }
 }
