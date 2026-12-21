@@ -27,6 +27,7 @@ public final class Ingest implements Rankings.Source {
     private final TrustPolicy trust;
     private final Function<String, Profile> profiles;
     private final Map<UUID, SignedResult> records = new HashMap<>();
+    private final Map<UUID, Map<String, Delivery>> receipts = new HashMap<>();
     private final Set<UUID> removed = new HashSet<>();
     private final Set<Long> deleted = new HashSet<>();
     private Rankings rankings = new Rankings();
@@ -100,7 +101,13 @@ public final class Ingest implements Rankings.Source {
         Receipt validation = check(result, now);
         if (validation != Receipt.STORED) return validation;
         SignedResult prior = records.get(m.id());
-        if (prior != null) return prior.equals(result) ? Receipt.DUPLICATE : Receipt.CONFLICT;
+        if (prior != null) {
+            // Competing signatures never overwrite the original index entry.
+            Receipt status = prior.equals(result) ? Receipt.DUPLICATE : Receipt.CONFLICT;
+            record(sql, result, uploader, status, now);
+            return status;
+        }
+
 
         records.put(m.id(), result);
         try {
@@ -111,7 +118,10 @@ public final class Ingest implements Rankings.Source {
                 tx.update("INSERT INTO signed_results (match_id, issuer, ended_ms, envelope) VALUES (?, ?, ?, ?)",
                         m.id(), m.issuer(), m.end(), bytes);
                 persist(tx, changes);
+                record(tx, result, uploader, Receipt.STORED, now);
             });
+            // In-memory hubs use the same receipt projection without SQL.
+            else record(null, result, uploader, Receipt.STORED, now);
         } catch (RuntimeException failure) {
             records.remove(m.id());
             rebuildMemory();
@@ -131,10 +141,48 @@ public final class Ingest implements Rankings.Source {
         purge();
     }
 
+    /**
+     * @param tx Index transaction or null for the in-memory hub.
+     * @param result Validated envelope.
+     * @param uploader Zero for server delivery.
+     * @param status Index decision.
+     * @param now Hub receipt time in milliseconds.
+     */
+
+    private void record(Sql tx, SignedResult result, long uploader, Receipt status, long now) {
+        UUID id = result.match().id();
+        String issuer = result.match().issuer();
+        // Preserve the route without identifying the forwarding player.
+        String source = uploader == 0 ? "SERVER" : "PLAYER";
+        if (tx == null) {
+            Map<String, Delivery> log = receipts.computeIfAbsent(id, ignored -> new HashMap<>());
+            String key = source + status + result.signature();
+            Delivery next = new Delivery(source, status, issuer, result.signature(), now, now, 1);
+            log.merge(key, next, (old, update) -> new Delivery(source, status, issuer, result.signature(), old.first(), now, old.count() + 1));
+            return;
+        }
+
+        tx.update("""
+                INSERT INTO result_receipts VALUES (?, ?, ?, ?, ?, ?, ?, 1)
+                ON CONFLICT (match_id, source, status, signature) DO UPDATE
+                SET deliveries = result_receipts.deliveries + 1, last_ms = EXCLUDED.last_ms
+                """, id, source, status.name(), issuer, result.signature(), now, now);
+    }
+
+    /**
+     * @param id Stored match.
+     * @return Receipt counters for a co-located memory API.
+     */
+
+    public synchronized List<Delivery> deliveries(UUID id) {
+        return List.copyOf(receipts.getOrDefault(id, Map.of()).values());
+    }
+
     private void purge() {
         records.values().removeIf(result -> {
             Match match = result.match();
             if (match.roster().stream().noneMatch(row -> deleted.contains(row.seat().account()))) return false;
+            receipts.remove(match.id());
             removed.add(match.id());
             return true;
         });
@@ -222,4 +270,8 @@ public final class Ingest implements Rankings.Source {
     public synchronized Position position(long account, int index, boolean descending) {
         return rankings.position(account, index, descending);
     }
+
+    /** Only verified submissions can acquire a receipt linked to a match. */
+
+    public record Delivery(String source, Receipt status, String issuer, String signature, long first, long last, long count) {}
 }

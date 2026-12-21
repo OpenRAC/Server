@@ -120,7 +120,14 @@ public class PostgresStoreTests {
             Ingest recovered = new Ingest(sql, policy, profiles);
             Assertions.assertEquals(40, recovered.rank(1).points());
             Assertions.assertEquals(Opcodes.Receipt.DUPLICATE, recovered.accept(bytes, 1, now));
+            Assertions.assertEquals(Opcodes.Receipt.DUPLICATE, recovered.accept(bytes, 1, now + 1));
+            SignedResult.Match other = new SignedResult.Match(match.id(), match.issuer(), 42, match.mode(), match.rules(), true, 0,
+                    match.start(), now, match.hosts(), 1, 0, 0, -1, match.roster());
+            Assertions.assertEquals(Opcodes.Receipt.CONFLICT, recovered.accept(new SignedResult(other, key.sign(other.body())).bytes(), 0, now));
+            Assertions.assertEquals(3, (int) sql.queryOne("SELECT COUNT(*) FROM result_receipts", r -> r.getInt(1)));
+            Assertions.assertEquals(4, (int) sql.queryOne("SELECT SUM(deliveries) FROM result_receipts", r -> r.getInt(1)));
             recovered.delete(2);
+            Assertions.assertEquals(0, (int) sql.queryOne("SELECT COUNT(*) FROM result_receipts", r -> r.getInt(1)));
             Assertions.assertEquals(Opcodes.Receipt.DELETED, new Ingest(sql, policy, profiles).accept(bytes, 1, now));
             Assertions.assertEquals(0, (int) sql.queryOne("SELECT COUNT(*) FROM verified_rankings", r -> r.getInt(1)));
             Assertions.assertEquals(0, (int) sql.queryOne("SELECT COUNT(*) FROM signed_results", r -> r.getInt(1)));

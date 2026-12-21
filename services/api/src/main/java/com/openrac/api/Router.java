@@ -109,7 +109,7 @@ final class Router {
             input.target = input.parts[1];
             return "RESET_TOTP";
         }
-        if (input.parts.length > 1 && Set.of("servers", "rooms", "players", "matches", "analytics", "bans", "ban-lists").contains(input.parts[0])) {
+        if (input.parts.length > 1 && Set.of("servers", "rooms", "players", "matches", "analytics", "bans", "ban-lists", "signed-results", "verified-rankings").contains(input.parts[0])) {
             input.target = input.parts[1];
             path = "/v1/" + input.parts[0] + "/{}";
             if (input.parts.length > 2) path += "/" + input.parts[2];
@@ -153,6 +153,10 @@ final class Router {
             case "GET /v1/bans" -> "BANS";
             case "POST /v1/bans" -> "BAN";
             case "DELETE /v1/bans/{}" -> "UNBAN";
+            case "GET /v1/signed-results" -> "SIGNED_RESULTS";
+            case "GET /v1/signed-results/{}" -> "SIGNED_RESULT";
+            case "GET /v1/signed-results/{}/receipts" -> "RESULT_RECEIPTS";
+            case "GET /v1/verified-rankings/{}" -> "VERIFIED_RANKING";
             case "GET /v1/matches" -> "MATCHES";
             case "GET /v1/matches/{}" -> "MATCH";
             case "GET /v1/analytics/{}" -> "ANALYTICS";
@@ -216,6 +220,8 @@ final class Router {
                     input.limit() + 1, input.offset()));
             case "UNBAN" -> Moderation.revoke(input, sql, actor);
             case "AUDIT" -> Moderation.audit(input, sql);
+            case "SIGNED_RESULTS", "SIGNED_RESULT", "RESULT_RECEIPTS", "VERIFIED_RANKING" ->
+                    Results.read(input, sql, actor.role(), storage.memory());
             case "PLAYERS", "PLAYER", "MATCHES", "MATCH", "FAIRPLAY" -> new History(sql, storage.memory(), live).query(input);
             case "FAIRPLAY_FLAGS" -> FairPlay.flags(input, sql, live);
             case "FAIRPLAY_EVIDENCE" -> FairPlay.evidence(input, sql, live, storage.memory());

@@ -95,6 +95,9 @@ class DatabaseTests {
                                 SignedResult.Score.ZERO)));
                 SignedResult result = new SignedResult(match, key.sign(match.body()));
                 storage.sql.update("INSERT INTO signed_results VALUES (?, ?, ?, ?)", matchId, match.issuer(), now, result.bytes());
+                String signed = "/v1/signed-results/" + matchId;
+                Assertions.assertTrue(evidence(router, authorization, signed).get("verified").getAsBoolean());
+                Assertions.assertTrue(evidence(router, authorization, signed + "/receipts").getAsJsonArray("items").isEmpty());
                 JsonObject details = evidence(router, authorization, pathToEvidence).getAsJsonObject("signedResult");
                 Assertions.assertEquals(matchId.toString(), details.get("id").getAsString());
                 Assertions.assertEquals(55_000, details.get("playedMs").getAsInt());

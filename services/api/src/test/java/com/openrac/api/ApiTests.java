@@ -145,6 +145,39 @@ class ApiTests {
         sql.update("UPDATE admin_roles SET role_name = ? WHERE account_id = 1", role.name());
     }
 
+    /** Verifies the signed index independently from the legacy endpoints. */
+
+    @Nested
+    @DisplayName("Signed results")
+    class ResultTests {
+        @Test
+        @DisplayName("Viewers can detect corruption and inspect receipts and tied ranks")
+        void testSignedIndex() {
+            request(401, "GET", "signed-results", null);
+            enroll();
+            role(Role.VIEWER);
+            java.util.UUID id = java.util.UUID.randomUUID();
+            String path = "signed-results/" + id;
+            request(404, "GET", path, null);
+            request(422, "GET", "signed-results/bad", null);
+            request(404, "GET", "verified-rankings/2", null);
+            sql.update("INSERT INTO signed_results VALUES (?, ?, ?, ?)", id, PlayerKeys.hash("issuer"), 1, new byte[]{1});
+            sql.update("INSERT INTO result_receipts VALUES (?, 'SERVER', 'CONFLICT', ?, ?, 1, 2, 3)",
+                    id, PlayerKeys.hash("other"), PlayerKeys.hash("row").repeat(2));
+            Assertions.assertEquals(1, get("signed-results?limit=1").getAsJsonArray("items").size());
+            JsonObject detail = get(path);
+            Assertions.assertFalse(detail.get("verified").getAsBoolean());
+            Assertions.assertFalse(detail.has("roster"));
+            Assertions.assertEquals(1, detail.get("conflicts").getAsInt());
+            Assertions.assertEquals(3, get(path + "/receipts").getAsJsonArray("items").get(0).getAsJsonObject().get("count").getAsInt());
+            for (int account = 1; account <= 3; account++)
+                sql.update("INSERT INTO verified_rankings VALUES (?, ?, 1, 0, 0, 0, 0, 0, 1000)", account, Math.min(2, account));
+            Assertions.assertEquals(1, get("verified-rankings/2").get("position").getAsInt());
+            Assertions.assertEquals(3, get("verified-rankings/1").get("position").getAsInt());
+            Assertions.assertTrue(get("matches").getAsJsonArray("items").isEmpty());
+        }
+    }
+
     @Nested
     @DisplayName("Password, second factor and expiry")
     class AuthenticationTests {
