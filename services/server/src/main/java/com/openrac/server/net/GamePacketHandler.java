@@ -7,6 +7,7 @@ import com.openrac.net.packets.model.Admin;
 import com.openrac.server.hub.Telemetry;
 import com.openrac.net.limits.ConnectionLimit;
 import com.openrac.net.limits.RateLimit;
+import com.openrac.net.packets.Opcodes;
 import com.openrac.net.netty.handlers.PacketHandler;
 import com.openrac.net.packets.Packets;
 import com.openrac.net.packets.model.InputBuffer;
@@ -77,7 +78,7 @@ public class GamePacketHandler extends PacketHandler {
             connection.setAddress(remote.getAddress());
         }
 
-        Log.info("Connection from " + ctx.channel().remoteAddress() + ".");
+        Log.info("Connection " + ctx.channel().id().asShortText() + ".");
 
         // A connection that never says hello would hold a socket for nothing.
         ctx.executor().schedule(() -> {
@@ -108,8 +109,8 @@ public class GamePacketHandler extends PacketHandler {
             PartyController.dropped(session, Clock.now());
         }
 
-        // Without a hello there is only the address to name.
-        String who = session == null ? "Connection from " + ctx.channel().remoteAddress() : "Session " + session.getId() + " (" + session.getName() + ")";
+        // Without a hello there is only the channel to name.
+        String who = session == null ? "Connection " + ctx.channel().id().asShortText() : "Session " + session.getId() + " (" + session.getName() + ")";
 
         Log.info(who + " disconnected.");
 
@@ -145,6 +146,13 @@ public class GamePacketHandler extends PacketHandler {
         if (connection.getSession() != null) connection.getSession().touch();
 
         RateLimit limit = incoming.getRateLimit(connection);
+        if (packet == Packets.PARTY && connection.getSession().filters() && payload.size() > 0) {
+            var buffer = payload.buffer();
+            switch (Opcodes.Party.get(Byte.toUnsignedInt(buffer.get(buffer.position())))) {
+                case LIST2, RESERVED, CHANNEL2, ACTION -> limit = connection.getAdmissionLimit();
+                case null, default -> { }
+            }
+        }
 
         // Over its rate, a packet is dropped and counts as a strike.
         if (limit != null && !limit.take()) {

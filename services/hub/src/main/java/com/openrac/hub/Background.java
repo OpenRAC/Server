@@ -34,7 +34,7 @@ public class Background {
             try {
                 work.run();
             } catch (RuntimeException exception) {
-                Log.error("Request from " + channel.remoteAddress() + " failed: " + exception.getMessage() + ".");
+                Log.error("Request connection=" + channel.id().asShortText() + " failed: " + exception.getClass().getSimpleName() + ".");
                 channel.writeAndFlush(new ErrorPacket(Opcodes.Error.TRY_LATER));
             }
         });
@@ -51,7 +51,7 @@ public class Background {
             try {
                 work.run();
             } catch (RuntimeException exception) {
-                Log.error("Could not " + what + ": " + exception.getMessage() + ".");
+                Log.error("Could not " + what + ": " + exception.getClass().getSimpleName() + ".");
             }
         });
     }

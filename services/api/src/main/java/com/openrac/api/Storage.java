@@ -56,8 +56,14 @@ final class Storage implements AutoCloseable {
             keeper = source.getConnection();
             sql.update("CREATE TABLE accounts(id BIGINT PRIMARY KEY, name TEXT, password_hash TEXT, player_key TEXT, created_at TIMESTAMP, last_login TIMESTAMP)");
             sql.update("CREATE TABLE identity_log(sequence_number BIGINT PRIMARY KEY, entry TEXT)");
-            for (String name : java.util.List.of("V5__administration", "V7__telemetry_cursor", "V40__ban_list_subscriptions")) {
+            for (String name : java.util.List.of("V5__administration", "V7__telemetry_cursor", "V30__server_moderation", "V40__ban_list_subscriptions")) {
                 try (InputStreamReader schema = new InputStreamReader(Storage.class.getResourceAsStream("/db/migration/" + name + ".sql"), StandardCharsets.UTF_8)) {
+                    // PostgreSQL names the original inline CHECK. H2 assigns a random name.
+                    if (name.startsWith("V30")) {
+                        String check = sql.queryOne("SELECT constraint_name FROM information_schema.table_constraints WHERE table_name = 'bans' AND constraint_type = 'CHECK'",
+                                row -> row.getString(1));
+                        sql.update("ALTER TABLE bans RENAME CONSTRAINT \"" + check + "\" TO bans_target_check");
+                    }
                     RunScript.execute(keeper, schema);
                 }
             }

@@ -146,6 +146,83 @@ The API uses the TCP peer for rate limiting and audit by default. Set `API_TRUST
 only for exact, controlled immediate peers. Configure that peer to **overwrite** X-Forwarded-For
 with one verified numeric address. Address chains and untrusted peers are ignored.
 
+## Region authority and player reports
+
+Use the server's `scope` from `GET /v1/servers` for grants. It is the SHA-256
+hex digest of the UTF-8 string `region/name/port` from its registration. Keep
+that combination unique and stable. Changing it creates a new scope. Only a
+region authenticated with the official deployment credential and opted into
+admin actions receives scoped grants and can submit game decisions. The
+all-in-one process supplies its local credential. Treat every holder of this
+credential as a trusted operator. Keep it separate from public registration keys.
+
+A panel owner can call `POST /v1/server-roles` with `scope`, `account` and
+`role` or use the host command `server-role <account> <scope> <owner|admin|player>`.
+The player role clears a grant. This grants no panel login. The CLI and panel
+write the same role table. The API refreshes policies after changes and checks
+for host changes once a minute.
+
+| Authority in the region | Actions |
+|---|---|
+| Owner | Delegate and revoke region admins, ban a network, and perform admin actions |
+| Delegated admin | Ban a public key or installation, mute text or voice independently and kick |
+| Original game creator | Kick lower ranks from that game while a member |
+| Current simulation host | Kick ordinary players from that game |
+| Player | Report another member of the same lobby or party |
+
+A sanction requires a lower-ranked target. A web kick checks the affected
+region. Hub-wide sanctions check all regions. Web owners are protected from
+in-game sanctions, and only a region owner can sanction a web moderator or
+admin in game. Reports may concern any other rank.
+Election changes only the host. Creator rights stay with the original session
+through a verified resume and lapse on departure. A split-screen kick removes
+the target connection. The region binds actions to current session ids. The API
+serializes them with panel and CLI decisions, checks durable ranks again and
+writes the result to the existing audit transactionally. A retry of the same
+request returns the recorded outcome. A standalone deployment without the
+authenticated admin link supports only its existing host kick and local log.
+
+In-game mutes and bans last at most seven days and apply only to that scope.
+The current menus use one hour for a mute and one day for a ban. An installation
+ban follows that installation id. A new device has a different id. Use a key
+ban for a signed player across devices. Network bans affect shared addresses.
+In-game network bans use /24 for IPv4 and /64 for IPv6. The panel accepts
+numeric CIDR, normalizes host bits and requires owner access. The panel masks
+device and address values for viewers and moderators. An empty scope indicates
+a hub-wide decision.
+
+Staff with ban permission can transcribe an appeal using `POST /v1/appeals`
+with a ban id and message. An admin or owner decides it once with the appeal
+id, acceptance flag and reason. Accepting revokes the original ban and refreshes
+the policy. A banned player needs no account on the administration service.
+
+### Report evidence and retention
+
+Ordinary chat stays out of telemetry and durable storage. For each participating
+recipient the region holds a rolling two-minute ledger of at most 10 KiB of
+encoded evidence, including an allowance for framing. The server stamps each
+forwarded CHAT2 message before local language and content filters run. A report
+can cite up to twenty displayed messages from the target. The region verifies
+the ids and digests against that recipient's ledger. Recent membership events
+can fill remaining space for up to sixty seconds. Voice audio never enters the
+ledger. Report submission is the exception to ordinary chat privacy.
+
+`GET /v1/reports` requires personal-data access and records a reveal. Evidence
+is confined to this installation's authorized staff. The recorded bytes use
+standard Base64 with SHA-256 over that encoded string. The action audit contains
+the reason, scope, room and identifiers, without the message bodies. Reports
+also preserve both session ids to distinguish guests with account id zero. Duplicate
+submissions with the same reporter, target, reason and evidence share one report.
+The API removes submitted evidence after 90 days and audit records and request
+ids after 365 days on its minute sweep. The PostgreSQL trigger protects younger
+audit rows against deletion. Apply equivalent retention to backups. Keep peer
+addresses out of routine proxy access logs. The protected operator audit and
+live personal-data views have separate access controls.
+
+Flyway V30 and V31 extend the existing administration store. PostgreSQL
+transactions and policy reload on startup cover crash recovery. The local H2
+mode retains the existing process-lifetime limitation.
+
 ## Telemetry and retention
 
 The API polls every two seconds. Region heartbeats default to five seconds. The live

@@ -88,7 +88,7 @@ final class Router {
         // Only committed policy is distributed. Reconnect retries an interrupted update.
         boolean listChange = input.mutation && input.action.startsWith("BAN_LIST_");
         if (listChange) Log.info("BAN_LIST_CHANGE action=" + input.action + " target=" + input.target + " actor=" + input.actor + ".");
-        if (listChange || Set.of("BAN", "UNBAN", "MUTE", "UPDATE_SETTINGS").contains(input.action)) live.refreshPolicy();
+        if (listChange || Set.of("BAN", "UNBAN", "MUTE", "UPDATE_SETTINGS", "APPEAL", "SERVER_ROLE").contains(input.action)) live.refreshPolicy();
         if (input.mutation && !input.path.startsWith("/v1/auth/")) live.action(input);
 
         return result[0];
@@ -141,6 +141,11 @@ final class Router {
             case "POST /v1/ban-lists/{}/exceptions" -> "BAN_LIST_EXEMPT";
             case "DELETE /v1/ban-lists/{}/exceptions" -> "BAN_LIST_RESTORE";
             case "POST /v1/ban-list-revocations" -> "BAN_LIST_REVOKE";
+            case "GET /v1/reports" -> "REPORTS";
+            case "GET /v1/appeals" -> "APPEALS";
+            case "POST /v1/appeals" -> "APPEAL";
+            case "GET /v1/server-roles" -> "SERVER_ROLES";
+            case "POST /v1/server-roles" -> "SERVER_ROLE";
             case "GET /v1/bans" -> "BANS";
             case "POST /v1/bans" -> "BAN";
             case "DELETE /v1/bans/{}" -> "UNBAN";
@@ -196,6 +201,9 @@ final class Router {
             case "ADMINS", "GRANT", "REVOKE" -> Moderation.operators(input, sql, actor);
             case "SETTINGS", "UPDATE_SETTINGS" -> Moderation.settings(input, sql, actor.role());
             case "MUTE", "NOTES" -> Moderation.player(input, sql, actor, input.action.equals("NOTES"));
+            case "REPORTS" -> AdminService.reports(sql, input, actor);
+            case "APPEALS", "APPEAL" -> AdminService.appeals(sql, input, actor);
+            case "SERVER_ROLES", "SERVER_ROLE" -> AdminService.roles(sql, input, actor);
             case "BAN" -> Moderation.ban(input, sql, actor);
             case "BANS" -> input.slice(sql.queryAll("SELECT * FROM bans ORDER BY issued DESC, id LIMIT ? OFFSET ?", Moderation::banRow,
                     input.limit() + 1, input.offset()));
@@ -205,7 +213,7 @@ final class Router {
             case "ANALYTICS" -> Analytics.query(sql, input);
             case "STREAM" -> Map.of("ready", true);
             case "CATALOG" -> Names.catalog();
-            case "DRAIN", "NOTICE", "CLOSE_ROOM", "KICK" -> live.command(input, actor.role());
+            case "DRAIN", "NOTICE", "CLOSE_ROOM", "KICK" -> live.command(input, actor, sql);
             default -> live.read(input, sql);
         };
     }
@@ -233,7 +241,7 @@ final class Router {
             // holds PERSONAL_DATA and asked for them with reveal=true, and only then does a REVEAL record follow.
             boolean registration = key.equals("host") && (NetUtil.isValidIpV4Address(text) || NetUtil.isValidIpV6Address(text));
             boolean personal = key.equals("ip") || key.equals("clientIp") || key.equals("email")
-                    || key.equals("value") && object.has("target") && object.get("target").getAsString().equals("ip");
+                    || key.equals("value") && object.has("target") && Set.of("ip", "ip_prefix", "device").contains(object.get("target").getAsString());
             if (registration && !role.allows(Role.Permission.PERSONAL_DATA)) object.addProperty(key, "MASKED");
             if (!personal) continue;
 

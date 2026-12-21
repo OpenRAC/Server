@@ -138,6 +138,7 @@ class PlayerLoginTests {
         @ParameterizedTest
         @CsvSource({
                 // flags, game extensions, policy, chat, authenticated datagram grant
+                "254, 31, true,  true,  7",
                 "254, 15, true,  true,  7",
                 "222,  3, false, true,  3",
                 "190,  7, true,  false, 5",
@@ -157,7 +158,7 @@ class PlayerLoginTests {
                 // The policy hash is offered only when requested.
                 if (policy) Assertions.assertEquals(Status.settings().policy(), extra.readString());
                 // The chat byte follows the policy hash.
-                if (chat) Assertions.assertEquals(1, extra.readUnsignedByte());
+                if (chat) Assertions.assertEquals((mask & NetworkConstants.EXT_FILTERS) == 0 ? 1 : 3, extra.readUnsignedByte());
                 Assertions.assertEquals(0, extra.size());
                 Session session = SessionRegistry.get(player.id);
                 Assertions.assertEquals(mask, session.extensions());

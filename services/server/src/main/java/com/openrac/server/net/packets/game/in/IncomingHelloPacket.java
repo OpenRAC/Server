@@ -56,12 +56,6 @@ public class IncomingHelloPacket extends IncomingPacket {
             return;
         }
 
-        // A lock applies to old clients too.
-        if (Status.settings().locked()) {
-            connection.reject("tried to join a locked server");
-            return;
-        }
-
         String version = payload.readString();
         String name = payload.readStrictString(128).strip();
         HelloDetails details = HelloDetails.read(payload);
@@ -78,6 +72,12 @@ public class IncomingHelloPacket extends IncomingPacket {
 
         // Only clients that set the flag send an extension word.
         int extensions = (features & NetworkConstants.CLIENT_EXTENDED) != 0 ? payload.readInt() : 0;
+        boolean filters = (extensions & NetworkConstants.EXT_FILTERS) != 0 && (features & NetworkConstants.CLIENT_CHAT) != 0;
+        if (Status.settings().locked() && (!filters || !com.openrac.server.party.AdmissionPolicy.secureChannel(connection.getChannel()))) {
+            connection.reject("tried to join a locked server");
+            return;
+        }
+        if (!filters) extensions &= ~NetworkConstants.EXT_FILTERS;
         int protocol = details.protocol();
         String build = details.build();
         DiscRegion region = details.region();
@@ -92,7 +92,7 @@ public class IncomingHelloPacket extends IncomingPacket {
 
         // A protocol this server no longer relays is told so, then closed.
         if (protocol < Constants.MIN_CLIENT_PROTOCOL) {
-            Log.warning(connection.getChannel().remoteAddress() + " speaks relay protocol " + protocol + ", below " + Constants.MIN_CLIENT_PROTOCOL + ", closing.");
+            Log.warning(connection.getChannel().id().asShortText() + " speaks relay protocol " + protocol + ", below " + Constants.MIN_CLIENT_PROTOCOL + ", closing.");
             connection.getChannel().writeAndFlush(new ErrorPacket(Opcodes.Error.INCOMPATIBLE, "update " + Constants.MIN_CLIENT_PROTOCOL))
                     .addListener(ChannelFutureListener.CLOSE);
             return;
@@ -114,12 +114,12 @@ public class IncomingHelloPacket extends IncomingPacket {
         // Clients that opt in get their data checked.
         if ((features & NetworkConstants.CLIENT_INTEGRITY) != 0) session.enableDataChecks();
 
-        // Servers without key login only honour the ping extension.
-        session.setExtensions(keyFeature != 0 ? extensions : extensions & NetworkConstants.EXT_PING);
+        // Servers without key login also support public rooms and latency probes.
+        session.setExtensions(keyFeature != 0 ? extensions : extensions & (NetworkConstants.EXT_PING | NetworkConstants.EXT_FILTERS));
         connection.setSession(session);
 
         Log.info("Session " + session.getId() + " (" + name + ", version " + version + ", protocol " + protocol + ", " + region + ", width " + width
-                + (build.isEmpty() ? "" : ", build " + build) + ") from " + connection.getChannel().remoteAddress() + ".");
+                + (build.isEmpty() ? "" : ", build " + build) + ") connection=" + connection.getChannel().id().asShortText() + ".");
 
         SessionRegistry.add(session);
 
@@ -134,7 +134,8 @@ public class IncomingHelloPacket extends IncomingPacket {
         // Chat is offered only to clients that asked for it.
         if ((features & NetworkConstants.CLIENT_CHAT) != 0) {
             session.enableChat(keyFeature != 0);
-            offer.writeUnsignedByte(NetworkConstants.OFFER_CHAT);
+            offer.writeUnsignedByte(NetworkConstants.OFFER_CHAT | (filters ? NetworkConstants.OFFER_FILTERS : 0)
+                    | (Status.settings().locked() ? NetworkConstants.OFFER_LOCKED : 0));
         }
         Log.debug("Game offer session=" + session.getId() + " clientFlags=" + features + ".");
         session.send(offer);

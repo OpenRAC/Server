@@ -40,7 +40,9 @@ The hub and game server each log their certificate and Ed25519 public key finger
 | `SERVER_RULES` | as in .env.defaults | game server | short rules shown before joining, 1 to 1024 printable UTF-8 bytes |
 | `SERVER_PRIVACY` | as in .env.defaults | game server | privacy and retention notice under the same limit |
 | `SERVER_RECOMMENDS` | empty | game server | up to eight comma-separated host:port or [IPv6]:port recommendations. Private servers return none |
-| `SERVER_LOCKED` | false | game server | answer discovery but refuse all new logins |
+| `SERVER_LOCKED` | false | game server | keep discovery open but close admission if no password is configured |
+| `SERVER_PASSWORD` | empty | game server | require CHANNEL2 over TLS. Use a deployment secret of up to 16 printable ASCII characters for the disc keyboard |
+| `SERVER_ALLOW_KEYS` | empty | game server | comma-separated verified public player roots. A nonempty list excludes guests and legacy sessions without a root |
 | `HUB_ADDRESS` | `hub.openrac.dev:7177` | game server | The hub to register with |
 | `REGION` | `LOCAL` | game server | The region's code, from the [list below](#region-codes). An unknown code stops the server with an error. Clients turn it into a name ("United States") |
 | `SERVER_NAME` | empty | game server | The name clients show with the region, such as `Thyrannosis USA`: up to 32 printable ASCII characters (spaces allowed). Empty: clients show the region alone. Anything else stops the server with an error |

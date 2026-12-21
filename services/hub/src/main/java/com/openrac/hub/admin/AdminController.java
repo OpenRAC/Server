@@ -9,6 +9,7 @@ import com.openrac.hub.moderation.banlist.Eligibility;
 import com.openrac.hub.servers.GameServer;
 import com.openrac.hub.servers.ServerController;
 import com.openrac.identity.PlayerKeys;
+import com.openrac.net.NetworkConstants;
 import com.openrac.net.packets.Opcodes;
 import com.openrac.net.packets.model.Admin;
 import com.openrac.net.packets.out.AdminPacket;
@@ -40,6 +41,28 @@ public final class AdminController {
     private static final Map<Integer, Pending> pending = new ConcurrentHashMap<>();
     private static long sequence;
     private static long eligibleUntil;
+    private static final Map<String, Admin.Submission> submissions = new java.util.LinkedHashMap<>();
+
+    /** Preserve authenticated requests across a missed poll. The API acknowledges only committed writes. */
+    public static synchronized void submit(GameServer server, Admin.GameAction action) {
+        Admin.Server registered = server.snapshot();
+        if (!registered.official() || (registered.capabilities() & Admin.GAME_ACTIONS) == 0
+                || action.operation() == null || action.session() < 1 || action.actor() < 0 || action.target() < 0
+                || action.role() == null || action.targetRole() == null || action.member() <= 0
+                || !action.id().matches("[0-9a-f-]{36}") || action.subject().length() > 64 || !action.room().matches("[A-Z0-9]{0,6}")
+                || action.reason().isBlank() || action.reason().getBytes(StandardCharsets.UTF_8).length > NetworkConstants.ACTION_REASON_BYTES || action.reason().chars().anyMatch(Character::isISOControl)
+                || action.evidence().size() > NetworkConstants.MAX_EVIDENCE || !List.of("OK", "DENIED").contains(action.decision())) throw new BufferUnderflowException();
+        for (var proof : action.evidence())
+            if (!PlayerKeys.valid(proof.digest()) || proof.record().length() > 512) throw new BufferUnderflowException();
+        if (submissions.size() < 512) submissions.putIfAbsent(action.id(), new Admin.Submission(server.getId(), Admin.scope(registered), action));
+    }
+
+    private static synchronized boolean complete(Admin.Command command) {
+        Admin.Submission item = submissions.get(command.room());
+        if (item == null || item.server() != command.server() || item.action().session() != command.session()) return false;
+        submissions.remove(command.room());
+        return true;
+    }
     private static volatile String localKey = "";
     private static volatile String localRegion = "";
     private static volatile Admin.Policy policy = Admin.Policy.open;
@@ -168,7 +191,8 @@ public final class AdminController {
     public static Admin.Snapshot snapshot(long after) {
         List<Admin.Server> servers = ServerController.registered().stream().map(GameServer::snapshot).toList();
         synchronized (AdminController.class) {
-            return new Admin.Snapshot(boot, servers, AccountController.logins(), history.stream().filter(entry -> entry.sequence() > after).toList());
+            return new Admin.Snapshot(boot, servers, AccountController.logins(), history.stream().filter(entry -> entry.sequence() > after).toList(),
+                    submissions.values().stream().limit(32).toList());
         }
     }
 
@@ -178,6 +202,10 @@ public final class AdminController {
      */
 
     public static void execute(Channel api, Admin.Command command) {
+        if (command.action() == Admin.Action.GAME_RESULT && !complete(command)) {
+            reply(api, "ALREADY_RECEIVED");
+            return;
+        }
         // A policy replaces every previous rule, including revoked bans.
         if (command.action() == Admin.Action.POLICY) {
             install(command);
@@ -193,6 +221,11 @@ public final class AdminController {
                 return;
             }
 
+            if (command.action() == Admin.Action.GAME_RESULT) {
+                AdminPacket.send(server.getChannel(), Admin.Op.APPLY, command);
+                reply(api, "OK");
+                return;
+            }
             int id = requests.incrementAndGet();
             Pending request = new Pending(api, server);
             pending.put(id, request);
@@ -257,7 +290,9 @@ public final class AdminController {
         if ((server.getCapabilities() & Admin.ACTIONS) == 0) return;
 
         int request = Eligibility.required() ? ServerController.offerPolicy(server, requests.incrementAndGet(), eligibleUntil, unchanged) : 0;
-        AdminPacket.send(server.getChannel(), Admin.Op.APPLY, new Admin.Command(request, Admin.Action.POLICY, server.getId(), "", 0, "", policy));
+        // Bind grants to the authenticated registration before broadcasting policy.
+        String scope = (server.getCapabilities() & Admin.GAME_ACTIONS) == 0 ? "" : Admin.scope(server.snapshot());
+        AdminPacket.send(server.getChannel(), Admin.Op.APPLY, new Admin.Command(request, Admin.Action.POLICY, server.getId(), "", 0, "", policy.forScope(scope)));
     }
 
     /**

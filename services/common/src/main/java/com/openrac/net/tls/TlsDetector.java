@@ -62,7 +62,7 @@ final class TlsDetector extends ByteToMessageDecoder {
         }
 
         deadline = ctx.executor().schedule(() -> {
-            Log.warning(ctx.channel().remoteAddress() + " exceeded the TLS handshake deadline.");
+            Log.warning(ctx.channel().id().asShortText() + " exceeded the TLS handshake deadline.");
             ctx.close();
         }, ServerTls.HANDSHAKE_SECONDS, TimeUnit.SECONDS);
         ctx.channel().closeFuture().addListener(done -> release());
@@ -95,7 +95,7 @@ final class TlsDetector extends ByteToMessageDecoder {
                 if (result.isSuccess()) {
                     // TLS 1.3 completes one round trip after ClientHello.
                     ctx.channel().attr(ServerTls.handshakeMillis).set((int) TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
-                    Log.info(ctx.channel().remoteAddress() + " negotiated " + tls.engine().getSession().getProtocol() + ".");
+                    Log.info(ctx.channel().id().asShortText() + " negotiated " + tls.engine().getSession().getProtocol() + ".");
                 } else ctx.close();
             });
 

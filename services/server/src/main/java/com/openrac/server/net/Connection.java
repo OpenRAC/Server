@@ -25,6 +25,7 @@ public class Connection {
     private final RateLimit pingLimit = new RateLimit(12, 6);
     private final RateLimit cardLimit = new RateLimit(1, 0.5);
     private final RateLimit chatLimit = new RateLimit(Constants.CHAT_BURST, Constants.CHAT_PER_SECOND);
+    private final RateLimit admissionLimit = new RateLimit(Constants.PARTY_BURST, Constants.PARTY_PER_SECOND);
     private final RateLimit partyLimit = new RateLimit(Constants.PARTY_BURST, Constants.PARTY_PER_SECOND);
     private final RateLimit dataLimit = new RateLimit(Constants.DATA_BURST, Constants.DATA_PER_SECOND);
     private final RateLimit timeLimit = new RateLimit(Constants.TIME_BURST, Constants.TIME_PER_SECOND);
@@ -160,6 +161,11 @@ public class Connection {
 
     public RateLimit getChatLimit() {
         return chatLimit;
+    }
+
+    /** Authentication already takes two party credits. Give the negotiated control round trips their own budget. */
+    public RateLimit getAdmissionLimit() {
+        return admissionLimit;
     }
 
     /**

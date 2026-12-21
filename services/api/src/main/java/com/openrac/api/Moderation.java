@@ -1,5 +1,6 @@
 package com.openrac.api;
 
+import com.openrac.net.packets.model.IpPrefix;
 import io.netty.util.NetUtil;
 
 import com.openrac.hub.admin.Policies;
@@ -91,6 +92,7 @@ final class Moderation {
             sql.update("INSERT INTO player_notes(account_id, actor, issued, note) VALUES (?, ?, ?, ?)", account, actor.id(), now, input.text("note", 2048));
             return Map.of("ok", true);
         }
+        AdminService.target(sql, actor, account);
         input.fields("duration", "chat", "voice", "reason");
         input.reason = input.optional("reason", "", 512);
         boolean chat = input.flag("chat", true);
@@ -100,7 +102,7 @@ final class Moderation {
 
         String id = UUID.randomUUID().toString();
         long expires = now + duration * 1000L;
-        sql.update("INSERT INTO mutes VALUES (?, ?, ?, ?, ?, ?, ?, ?)", id, account, chat, voice, input.reason, actor.id(), now, expires);
+        mute(sql, id, account, chat, voice, input.reason, actor.id(), now, expires, "");
         return Map.of("id", id, "expiresAt", Instant.ofEpochMilli(expires).toString());
     }
 
@@ -111,8 +113,25 @@ final class Moderation {
         String target = input.text("target", 16).toUpperCase(Locale.ROOT);
         String subject = input.text("value", 64);
         switch (target) {
-            case "ACCOUNT" -> requirePlayer(sql, Input.id(subject));
+            case "ACCOUNT" -> {
+                requirePlayer(sql, Input.id(subject));
+                AdminService.target(sql, actor, Input.id(subject));
+            }
+            case "DEVICE" -> {
+                actor.role().require(Role.Permission.PERSONAL_DATA);
+                if (!PlayerKeys.valid(subject)) throw Problem.invalid();
+            }
+            case "IP_PREFIX" -> {
+                actor.role().require(Role.Permission.MANAGE_ADMINS);
+                try {
+                    subject = IpPrefix.canonical(subject);
+                } catch (IllegalArgumentException invalid) {
+                    throw Problem.invalid();
+                }
+            }
             case "PLAYER_KEY" -> {
+                Long account = sql.queryOne("SELECT id FROM accounts WHERE player_key = ?", row -> row.getLong(1), subject);
+                if (account != null) AdminService.target(sql, actor, account);
                 if (!PlayerKeys.valid(subject)) throw Problem.invalid();
             }
             case "IP" -> subject = address(subject);
@@ -125,10 +144,10 @@ final class Moderation {
         if (permanent || duration > WEEK) actor.role().require(Role.Permission.BAN_PERMANENT);
 
         String id = UUID.randomUUID().toString();
-        input.target = target.equals("IP") ? id : subject;
+        input.target = Set.of("IP", "IP_PREFIX", "DEVICE").contains(target) ? id : subject;
         long now = System.currentTimeMillis();
         long expires = permanent ? Long.MAX_VALUE : now + duration * 1000L;
-        sql.update("INSERT INTO bans VALUES (?, ?, ?, ?, ?, ?, ?, NULL)", id, target, subject, input.reason, actor.id(), now, expires);
+        ban(sql, id, target, subject, input.reason, actor.id(), now, expires, "");
         return sql.queryOne("SELECT * FROM bans WHERE id = ?", Moderation::banRow, id);
     }
 
@@ -138,8 +157,18 @@ final class Moderation {
      * @param account Target hub id.
      */
 
-    private static void requirePlayer(Sql sql, long account) {
+    static void requirePlayer(Sql sql, long account) {
         if (sql.queryOne("SELECT id FROM accounts WHERE id = ?", row -> row.getLong(1), account) == null) throw Problem.missing();
+    }
+
+    static void ban(Sql tx, String id, String type, String subject, String reason, long actor, long now, long expires, String scope) {
+        tx.update("INSERT INTO bans(id,target,subject,reason,actor,issued,expires,server_scope) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                id, type, subject, reason, actor, now, expires, scope);
+    }
+
+    static void mute(Sql tx, String id, long account, boolean chat, boolean voice, String reason, long actor, long now, long expires, String scope) {
+        tx.update("INSERT INTO mutes(id,account_id,chat,voice,reason,actor,issued,expires,server_scope) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                id, account, chat, voice, reason, actor, now, expires, scope);
     }
 
     static String address(String literal) {
@@ -172,6 +201,7 @@ final class Moderation {
         long expires = row.getLong("expires");
         Map<String, Object> ban = new LinkedHashMap<>();
         ban.put("id", row.getString("id"));
+        ban.put("scope", row.getString("server_scope"));
         ban.put("target", row.getString("target").toLowerCase(Locale.ROOT));
         ban.put("value", row.getString("subject"));
         ban.put("actor", row.getLong("actor"));

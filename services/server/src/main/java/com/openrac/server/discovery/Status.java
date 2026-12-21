@@ -29,7 +29,7 @@ import java.util.List;
 
 public final class Status extends IncomingPacket {
     private static final int VERSION = 1;
-    private static final Settings serverSettings = new Settings(Constants.MODE == Mode.PRIVATE, Environment.getBoolean("SERVER_LOCKED", false),
+    private static final Settings serverSettings = new Settings(Constants.MODE == Mode.PRIVATE, Environment.getBoolean("SERVER_LOCKED", false) || !Environment.getString("SERVER_PASSWORD", "").isEmpty(),
             Environment.getString("SERVER_RULES", "Respect other players. No cheating or harassment."),
             Environment.getString("SERVER_PRIVACY",
                     "The operator sees your IP address, public player identity and game traffic. Ask the operator about retention and deletion."),

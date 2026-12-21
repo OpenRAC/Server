@@ -1,5 +1,6 @@
 package com.openrac.server.party;
 
+import com.openrac.server.chat.PlayerCard;
 import com.openrac.server.hub.Telemetry;
 import com.openrac.net.packets.model.Admin;
 import com.openrac.net.NetworkConstants;
@@ -71,7 +72,12 @@ public class Party {
     private final Map<Session, Integer> slots = new ConcurrentHashMap<>(); // Each member's stable slot.
 
     private final List<Session> members = new CopyOnWriteArrayList<>();
-    private final Set<Integer> kicked = new HashSet<>(); // Only touched under the controller's lock.
+    private static final AtomicInteger revisions = new AtomicInteger();
+    final int creator;
+    PartyPolicy policy = PartyPolicy.OPEN;
+    boolean versioned;
+    int revision = revisions.incrementAndGet();
+    private final Set<String> kicked = new HashSet<>(); // Only touched under the controller's lock.
     private final Set<Integer> declined = new HashSet<>(); // Only touched under the controller's lock.
     private List<Integer> successors = List.of(); // Only touched under the controller's lock.
     private final Set<Integer> retired = new HashSet<>(); // Slots of leavers while a match runs; under the lock.
@@ -88,6 +94,7 @@ public class Party {
 
     public Party(String code, Session host, String description, String family, int size) {
         this.code = code;
+        creator = host.getId();
         this.host = host;
         this.description = description;
         this.family = family;
@@ -327,22 +334,11 @@ public class Party {
      */
 
     ErrorPacket check(Session session) {
-        // A party waiting for its host takes nobody.
-        if (isWaiting()) return new ErrorPacket(Opcodes.Error.PARTY_NOT_FOUND);
+        return AdmissionPolicy.check(this, session, session.getPlayers(), false, false);
+    }
 
-        // A running match takes newcomers only when its host lets it.
-        if (state == MatchState.STARTED && !admitsJoins) return new ErrorPacket(Opcodes.Error.MATCH_STARTED);
-
-        // Builds that relay differently cannot play together.
-        if (session.getProtocol() != host.getProtocol()) return new ErrorPacket(Opcodes.Error.INCOMPATIBLE, "protocol " + host.getProtocol());
-
-        // A game showing fewer slots than the room cannot seat everyone.
-        if (session.getWidth() > 0 && size > session.getWidth()) return new ErrorPacket(Opcodes.Error.INCOMPATIBLE, "width " + size);
-
-        // Each game only links so many players.
-        if (getPlayers() + session.getPlayers() > size || getFreeSlot() < 0) return new ErrorPacket(Opcodes.Error.PARTY_FULL);
-
-        return null;
+    boolean admitsJoins() {
+        return admitsJoins;
     }
 
     /**
@@ -403,7 +399,7 @@ public class Party {
      */
 
     void markKicked(Session session) {
-        kicked.add(session.getId());
+        kicked.add(AdmissionPolicy.identity(session));
     }
 
     /**
@@ -413,7 +409,11 @@ public class Party {
      */
 
     boolean hasKicked(Session session) {
-        return kicked.contains(session.getId());
+        return gameRelay != null && wasKicked(session);
+    }
+
+    boolean wasKicked(Session session) {
+        return kicked.contains(AdmissionPolicy.identity(session));
     }
 
     /**
@@ -474,6 +474,7 @@ public class Party {
         if (gameRelay != null) gameRelay.elect();
 
         host = session;
+        revision = revisions.incrementAndGet();
         refreshState();
 
         epoch++;
@@ -684,6 +685,7 @@ public class Party {
         if (gameRelay != null && this.state != state && state == MatchState.STAGING) gameRelay.staging();
 
         boolean changed = this.state != state;
+        if (changed) revision = revisions.incrementAndGet();
         this.state = state;
 
         // Voice and generation only follow a real change.
@@ -729,6 +731,14 @@ public class Party {
 
     public synchronized boolean observe(Session sender, boolean terminal, ByteBuffer data) {
         return match != null && members.contains(sender) && match.seated(seats()) && match.observe(sender, terminal, data, Clock.now());
+    }
+
+    public boolean matches(PlayerCard card) {
+        return policy.matches(card);
+    }
+
+    public int creator() {
+        return creator;
     }
 
     /**

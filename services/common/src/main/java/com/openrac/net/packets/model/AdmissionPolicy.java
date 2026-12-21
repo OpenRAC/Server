@@ -46,11 +46,11 @@ public final class AdmissionPolicy {
 
     public static boolean admit(Channel channel, InputBuffer payload) {
         // Operators need to see how many legacy clients still connect.
-        if (payload.size() == 0) Log.info("Missing mod state peer=" + channel.remoteAddress() + " allowed=" + ACCEPT_LEGACY + ".");
+        if (payload.size() == 0) Log.info("Missing mod state peer=" + channel.id().asShortText() + " allowed=" + ACCEPT_LEGACY + ".");
         // A client declaring no mods is the only one let through.
         if (accepts(payload, ACCEPT_LEGACY)) return true;
 
-        Log.warning("Admission refused peer=" + channel.remoteAddress() + " reason=MODS.");
+        Log.warning("Admission refused peer=" + channel.id().asShortText() + " reason=MODS.");
         channel.writeAndFlush(new ErrorPacket(Opcodes.Error.MODS, "Turn off mods to play online.")).addListener(ChannelFutureListener.CLOSE);
         return false;
     }

@@ -1,5 +1,8 @@
 package com.openrac.server;
 
+import com.openrac.net.NetworkConstants;
+import com.openrac.server.party.Latency;
+import com.openrac.server.moderation.Reports;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.Channel;
 import io.netty.channel.socket.DatagramPacket;
@@ -32,6 +35,14 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 
 public class Session {
+    public final Latency latency = new Latency();
+    public volatile boolean unlocked;
+    public final Reports reports = new Reports();
+
+    public boolean filters() {
+        return (extensions & NetworkConstants.EXT_FILTERS) != 0;
+    }
+
     // Starts at 1 because 0 is the broadcast target.
     private static final AtomicInteger nextId = new AtomicInteger(1);
 
@@ -256,7 +267,7 @@ public class Session {
     /** @return Whether this session may remain after a policy change. */
 
     public boolean refreshLimits() {
-        limits = RegionAdmin.policy().limits(accountId, playerKey, channel.remoteAddress());
+        limits = RegionAdmin.policy().limits(accountId, playerKey, installId, channel.remoteAddress());
         return !limits.banned();
     }
 
