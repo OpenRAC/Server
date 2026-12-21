@@ -6,6 +6,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import com.openrac.TestKeys;
 import com.openrac.hub.accounts.AccountController;
@@ -22,6 +24,7 @@ import com.openrac.net.packets.Packets;
 import com.openrac.net.packets.model.InputBuffer;
 import com.openrac.net.packets.out.AccountPacket;
 import com.openrac.net.packets.out.HelloPacket;
+import com.openrac.server.discovery.Status;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -127,27 +130,51 @@ class PlayerLoginTests {
         }
     }
 
-    @Test
-    void extendedHelloWaitsForAuthentication() {
+    /** PING travels over TCP. Its bit survives login but never enters the datagram grant. */
+    @ParameterizedTest
+    @CsvSource({
+            // flags, game extensions, policy, chat, authenticated datagram grant
+            "254, 15, true,  true,  7",
+            "222,  3, false, true,  3",
+            "190,  7, true,  false, 5",
+            "254,  8, true,  true,  0",
+            "126,  0, true,  true,  0"
+    })
+    void extendedHelloWaitsForAuthentication(int flags, int mask, boolean policy, boolean chat, int grant) {
         Client player = new Client();
         try {
-            HelloPacket hello = new HelloPacket("rac3-online-1", "Voice", 222, 1, "12345678", DiscRegion.PAL, 8);
+            HelloPacket hello = new HelloPacket("rac3-online-1", "Voice", flags, 1, "12345678", DiscRegion.PAL, 8);
             hello.writeString("none");
-            hello.writeInt(3);
+            if ((flags & 128) != 0) hello.writeInt(mask);
             player.send(hello);
-            player.readGreeting();
+            InputBuffer extra = player.readGreeting();
+            if (policy) Assertions.assertEquals(Status.settings().policy(), extra.readString());
+            if (chat) Assertions.assertEquals(1, extra.readUnsignedByte());
+            Assertions.assertEquals(0, extra.size());
+            Session session = SessionRegistry.get(player.id);
+            Assertions.assertEquals(mask, session.extensions());
+            Assertions.assertTrue(session.checksData() && session.canReadSlots() && session.hasKeepAlive());
+            Assertions.assertFalse(session.canChat());
+            Assertions.assertNull(session.datagrams());
             player.assertSilent();
             challenge(player);
             AccountPacket guest = new AccountPacket(Opcodes.Account.GUEST, "Voice");
             guest.writeString("d".repeat(64));
             player.send(guest);
-            player.receive(Packets.ACCOUNT);
+            Assertions.assertEquals(Opcodes.Account.LOGGED_IN, Opcodes.Account.get(player.receive(Packets.ACCOUNT).readUnsignedByte()));
+            Assertions.assertEquals(chat, session.canChat());
+            if (grant == 0) {
+                Assertions.assertNull(session.datagrams());
+                player.assertSilent();
+                return;
+            }
             InputBuffer offer = player.receive(Packets.SECURE_UDP);
             Assertions.assertEquals(1, offer.readUnsignedByte());
-            Assertions.assertEquals(3, offer.readInt());
+            Assertions.assertEquals(grant, offer.readInt());
             Assertions.assertEquals(player.id, offer.readInt());
             Assertions.assertEquals(Constants.PORT, offer.readInt());
             Assertions.assertEquals(68, offer.size());
+            Assertions.assertEquals((grant & 4) != 0, session.datagrams().state());
             player.assertSilent();
         } finally {
             player.channel.finishAndReleaseAll();
@@ -160,7 +187,8 @@ class PlayerLoginTests {
         Client legacy = new Client();
 
         try {
-            legacy.hello("Nick");
+            legacy.send(new HelloPacket("0.1.0", "Nick"));
+            Assertions.assertEquals(0, legacy.readGreeting().size());
             Session session = SessionRegistry.get(legacy.id);
 
             Assertions.assertEquals(Constants.FEATURES, legacy.features);
@@ -170,6 +198,10 @@ class PlayerLoginTests {
             Assertions.assertEquals("", session.getBuild());
             Assertions.assertFalse(session.canReadSlots());
             Assertions.assertFalse(session.hasKeepAlive());
+            Assertions.assertEquals(0, session.extensions());
+            Assertions.assertFalse(session.canChat());
+            Assertions.assertNull(session.datagrams());
+            legacy.assertSilent();
             Assertions.assertEquals("Guest Nick", session.getName());
         } finally {
             legacy.channel.close();

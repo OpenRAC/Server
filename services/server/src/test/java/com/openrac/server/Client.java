@@ -65,9 +65,10 @@ class Client extends EmbeddedPeer {
 
     /**
      * Reads the session id and the UDP offer.
+     * @return Optional offer fields after the resume token.
      */
 
-    void readGreeting() {
+    InputBuffer readGreeting() {
         id = receive(Packets.HELLO).readInt();
 
         InputBuffer udp = receive(Packets.UDP);
@@ -76,6 +77,7 @@ class Client extends EmbeddedPeer {
         Assertions.assertEquals(Constants.PORT, udp.readInt());
         features = udp.readUnsignedByte();
         resumeToken = udp.readLong();
+        return udp;
     }
 
     /**
