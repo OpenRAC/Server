@@ -30,7 +30,8 @@ public final class Opcodes {
         ADVERT, // Host sets the opaque bytes party lists show with its party.
         SLOTS, // Server tells slot readers each member's stable slot.
         STATE, // Host says whether its match is staging or started.
-        LOADING; // Client says it may be silent a while, loading a map.
+        LOADING, // Client says it may be silent a while, loading a map.
+        CREATE2, JOIN2, LIST2, CHANNEL2, RESERVED, ACTION, RECEIPT, EVIDENCE, ROLES;
 
         /**
          * Resolves a party opcode from its byte.
@@ -87,7 +88,8 @@ public final class Opcodes {
         INCOMPATIBLE, // The client cannot play with that party; what differs follows.
         ALREADY_PLAYING, // Another session needs signed consent to close.
         MODS, // Turn off mods before logging in.
-        GAME_DATA; // Match data differs or the check timed out.
+        GAME_DATA, // Match data differs or the check timed out.
+        ROOM_PASSWORD, POLICY_CHANGED, FILTERED, SECURE_ONLY, RESERVATION_EXPIRED;
 
         /**
          * Resolves an error reason from its byte.

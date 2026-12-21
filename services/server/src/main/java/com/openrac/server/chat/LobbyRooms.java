@@ -40,7 +40,7 @@ public final class LobbyRooms {
 
     public static void enter(Session session) {
         // Only chat-enabled, partyless, connected sessions join once.
-        if (session.card() == null || session.getParty() != null || !session.getChannel().isActive() || memberships.containsKey(session)) return;
+        if (!com.openrac.server.party.AdmissionPolicy.admitted(session) || session.card() == null || session.getParty() != null || !session.getChannel().isActive() || memberships.containsKey(session)) return;
 
         // Rooms fill up to 32 before a new one opens.
         List<Session> room = rooms.stream().filter(list -> list.size() < 32).findFirst().orElseGet(() -> {

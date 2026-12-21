@@ -37,6 +37,13 @@ public final class ChatRouter {
     public static void card(Session sender, PlayerCard card) {
         synchronized (PartyController.class) {
             Party party = sender.getParty();
+            // A switch to a disallowed input must not leave an old card authorizing play.
+            if (party != null && !party.matches(card)) {
+                sender.send(new ErrorPacket(sender.filters() ? Opcodes.Error.FILTERED : Opcodes.Error.PARTY_NOT_FOUND));
+                sender.send(new com.openrac.net.packets.out.PartyPacket(Opcodes.Party.KICKED));
+                PartyController.leave(sender);
+                party = null;
+            }
             // A city has no party, so the controller lock guards it.
             synchronized (party == null ? PartyController.class : party) {
                 // An unchanged card needs no new broadcast.

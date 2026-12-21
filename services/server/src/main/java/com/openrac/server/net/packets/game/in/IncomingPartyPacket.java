@@ -41,7 +41,17 @@ public class IncomingPartyPacket extends IncomingPacket {
     public void handle(Connection connection, InputBuffer payload) {
         Opcodes.Party opcode = Opcodes.Party.get(payload.readUnsignedByte());
 
+        Session session = connection.getSession();
+        if (opcode != Opcodes.Party.CHANNEL2 && !com.openrac.server.party.AdmissionPolicy.admitted(session)) {
+            session.send(new ErrorPacket(Opcodes.Error.PARTY_NOT_FOUND));
+            return;
+        }
+        if (session.filters() && (opcode == Opcodes.Party.CREATE || opcode == Opcodes.Party.FIND || opcode == Opcodes.Party.JOIN)) {
+            session.send(new ErrorPacket(Opcodes.Error.POLICY_CHANGED));
+            return;
+        }
         switch (opcode) {
+            case CREATE2, JOIN2, LIST2, CHANNEL2, RESERVED -> com.openrac.server.party.AdmissionPolicy.receive(session, opcode, payload);
             case CREATE -> handleCreate(connection, payload);
             case JOIN -> handleJoin(connection, payload);
             case FIND -> handleFind(connection, payload);

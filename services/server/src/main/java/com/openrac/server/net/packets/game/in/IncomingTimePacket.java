@@ -27,6 +27,15 @@ public class IncomingTimePacket extends IncomingPacket {
 
     @Override
     public void handle(Connection connection, InputBuffer payload) {
-        connection.getSession().send(new TimePacket(payload.readLong(), Clock.now()));
+        var session = connection.getSession();
+        long mark = payload.readLong();
+        long now = Clock.now();
+        if (session.filters() && mark == -1 && payload.size() == Long.BYTES) {
+            session.latency.echo(payload.readLong(), now);
+            return;
+        }
+        TimePacket reply = new TimePacket(mark, now);
+        if (session.filters()) reply.writeLong(session.latency.challenge(now));
+        session.send(reply);
     }
 }

@@ -32,6 +32,13 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 
 public class Session {
+    public final com.openrac.server.party.Latency latency = new com.openrac.server.party.Latency();
+    public volatile boolean unlocked;
+
+    public boolean filters() {
+        return (extensions & com.openrac.net.NetworkConstants.EXT_FILTERS) != 0;
+    }
+
     // Starts at 1 because 0 is the broadcast target.
     private static final AtomicInteger nextId = new AtomicInteger(1);
 
