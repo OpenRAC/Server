@@ -163,6 +163,58 @@ public class UiFlowTests {
         }
 
         @Test
+        @DisplayName("Version 2 orders local controls without exposing notice configuration")
+        void nativeControls() throws IOException {
+            write("rac3", """
+                    {"schema":2,"revision":27,"navigation":{
+                      "online_play":[{"kind":"button","key":"find"}],
+                      "create_game":[{"kind":"edit","key":"name"},{"kind":"choice","key":"map"}],
+                      "city_select":[{"kind":"list","key":"cities"}],
+                      "lobby":[{"kind":"edit","key":"chat"}],
+                      "staging":[{"kind":"list","key":"players"}],
+                      "player":[{"kind":"button","key":"actions"}],
+                      "picker":[{"kind":"choice","key":"skin"}],
+                      "chat":[{"kind":"button","key":"done"}]},
+                      "server":{"notices":{"vote":"Recorded"}}}
+                    """);
+            InputBuffer payload = get(connect("Ratchet"), "rac3-60-1");
+            Assertions.assertEquals(27, payload.readInt());
+            String json = new String(payload.readRemainingBytes(), StandardCharsets.UTF_8);
+            Assertions.assertTrue(json.contains("\"navigation\""));
+            Assertions.assertFalse(json.contains("Recorded"));
+        }
+
+        @Test
+        @DisplayName("A malformed family file cannot mask a valid game description")
+        void malformedControls() throws IOException {
+            write("rac3", """
+                    {"schema":1,"revision":18,"screens":[{"id":"game_list",
+                      "columns":[{"field":"name","width":100}],
+                      "items":[{"kind":"table","key":"games","action":"game:join"},
+                               {"kind":"button","label":"Rules","action":"open:rules"}]},
+                      {"id":"rules","items":[{"kind":"choice","key":"vote","label":"Vote",
+                        "choices":["A","B"],"action":"server:vote"}]}]}
+                    """);
+            for (String invalid : List.of(
+                    "\"schema\":1,\"schema\":1",
+                    "\"schema\":1.5",
+                    "\"schema\":1,\"revision\":1e30",
+                    "\"schema\":1,\"server\":{\"notices\":[]}",
+                    "\"schema\":1,\"name\":\"ééééééééééééééééééééé\"",
+                    "\"schema\":1,\"screens\":[{\"id\":\"x\",\"items\":[{\"kind\":\"button\",\"label\":\"X\",\"action\":\"game:kick\"}]}]",
+                    "\"schema\":1,\"navigation\":{}",
+                    "\"schema\":2,\"navigation\":{\"unknown\":[]}",
+                    "\"schema\":2,\"navigation\":{\"lobby\":[{\"kind\":\"list\",\"key\":\"chat\"}]}",
+                    "\"schema\":2,\"navigation\":{\"lobby\":[{\"kind\":\"edit\",\"key\":\"chat\",\"action\":\"server:ban\"}]}",
+                    "\"schema\":2,\"navigation\":{\"lobby\":[{\"kind\":\"edit\",\"key\":\"chat\"},{\"kind\":\"edit\",\"key\":\"chat\"}]}")) {
+                write("rac3-60-1", "{" + invalid + "}");
+                Client client = connect("Guest" + clients.size());
+                Assertions.assertEquals(18, get(client, "rac3-60-1").readInt(), invalid);
+                client.channel.close();
+            }
+        }
+
+        @Test
         @DisplayName("The server block never reaches clients")
         public void testServerBlockStays() throws IOException {
             write("rac3", "{\"schema\": 1, \"server\": {\"notices\": {\"vote\": \"Counted\"}}}");
@@ -180,6 +232,23 @@ public class UiFlowTests {
     @Nested
     @DisplayName("Action Tests")
     class ActionTests {
+
+        @Test
+        @DisplayName("A command-shaped action can only return its configured notice")
+        void actionIsOnlyANotice() throws IOException {
+            write("rac3", """
+                    {"schema":1,"server":{"notices":{"kick":"Just a notice"}}}
+                    """);
+            Client client = connect("Clank");
+            get(client, "rac3-60-1");
+            client.send(new UiPacket("kick", 1));
+            InputBuffer payload = client.receive(Packets.UI);
+            Assertions.assertEquals(Opcodes.Ui.NOTICE, Opcodes.Ui.get(payload.readUnsignedByte()));
+            Assertions.assertEquals("Just a notice", payload.readString());
+            Assertions.assertTrue(client.channel.isActive());
+            client.send(new UiPacket("ban", 1));
+            client.assertSilent();
+        }
 
         @Test
         @DisplayName("An action the description names is answered with its notice")
