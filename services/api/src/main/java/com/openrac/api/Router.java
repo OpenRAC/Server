@@ -1,0 +1,222 @@
+package com.openrac.api;
+
+import com.google.gson.Gson;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import io.netty.util.NetUtil;
+
+import com.openrac.hub.admin.Policies;
+import com.openrac.hub.database.Sql;
+import com.openrac.identity.ServerKey;
+
+import java.time.Clock;
+import java.util.Map;
+import java.util.Set;
+
+/** Authorizes, executes, projects and audits one complete request. */
+
+final class Router {
+    static final Gson json = new Gson();
+    private final Storage storage;
+    private final Auth auth;
+    final Dashboard live;
+
+    Router(Storage storage, ServerKey identity, HubLink hub, Clock clock) {
+        this.storage = storage;
+        auth = new Auth(identity, clock);
+        live = new Dashboard(hub, storage);
+    }
+
+    Response handle(String method, String uri, String ip, String authorization, boolean header, String content) {
+        Input input = null;
+        try {
+            input = new Input(method, uri, ip, authorization, header, content);
+            if (input.path.equals("/v1/health") && !input.mutation) return health();
+            if (input.path.equals("/v1/version") && !input.mutation) return ok(Map.of("version", "1.0.0", "api", "v1"));
+
+            if (input.mutation && !header) throw new Problem(403, "ADMIN_HEADER_REQUIRED", "Missing administrative request header.");
+            if (!input.mutation && !content.isEmpty() || input.mutation && !input.filters.isEmpty()) throw Problem.invalid();
+
+            storage.refresh();
+            return perform(input);
+        } catch (Problem problem) {
+            return failed(input, method, ip, problem);
+        } catch (RuntimeException unavailable) {
+            return failed(input, method, ip, Problem.unavailable());
+        }
+    }
+
+    private Response health() {
+        String db;
+        try {
+            storage.sql.queryOne("SELECT id FROM admin_settings WHERE id = 1", row -> row.getInt(1));
+            db = storage.memory() ? "MEMORY" : "UP";
+        } catch (RuntimeException unavailable) {
+            db = "DOWN";
+        }
+        return ok(Map.of("api", "UP", "db", db, "hub", live.online() ? "UP" : "DOWN"));
+    }
+
+    private Response perform(Input input) {
+        Response[] result = new Response[1];
+        storage.sql.transaction(tx -> {
+            if (input.mutation) Operators.lock(tx);
+
+            Object body;
+            if (input.method.equals("POST") && Set.of("/v1/auth/login", "/v1/auth/totp", "/v1/auth/totp/setup").contains(input.path)) {
+                input.action = input.path.substring(4).replace('/', '_').toUpperCase(java.util.Locale.ROOT);
+                body = auth.authenticate(input, tx);
+            } else {
+                Auth.Principal principal = auth.session(input, tx, true);
+                input.action = operation(input);
+                body = dispatch(input, tx, principal);
+                JsonElement safe = json.toJsonTree(body);
+                protect(safe, principal.role(), input);
+                body = safe;
+            }
+            if (input.mutation || input.reveal) audit(input, tx, "OK");
+
+            result[0] = ok(body);
+        });
+        // Only committed policy is distributed. Reconnect retries an interrupted update.
+        if (Set.of("BAN", "UNBAN", "MUTE", "UPDATE_SETTINGS").contains(input.action)) live.refreshPolicy();
+        if (input.mutation && !input.path.startsWith("/v1/auth/")) live.action(input);
+
+        return result[0];
+    }
+
+    private String operation(Input input) {
+        String path = input.path;
+        if (input.parts.length > 1 && Set.of("servers", "rooms", "players", "matches", "analytics", "bans").contains(input.parts[0])) {
+            input.target = input.parts[1];
+            path = "/v1/" + input.parts[0] + "/{}";
+            if (input.parts.length > 2) path += "/" + input.parts[2];
+            if (input.parts.length == 5 && input.parts[2].equals("members")) path += "/{}/" + input.parts[4];
+            else if (input.parts.length > 3) throw Problem.missing();
+        }
+        return switch (input.method + " " + path) {
+            case "GET /v1/auth/me" -> "ME";
+            case "POST /v1/auth/logout" -> "LOGOUT";
+            case "GET /v1/overview" -> "OVERVIEW";
+            case "GET /v1/servers" -> "SERVERS";
+            case "GET /v1/servers/{}" -> "SERVER";
+            case "POST /v1/servers/{}/drain" -> "DRAIN";
+            case "POST /v1/servers/{}/notice" -> "NOTICE";
+            case "GET /v1/rooms" -> "ROOMS";
+            case "GET /v1/rooms/{}" -> "ROOM";
+            case "POST /v1/rooms/{}/close" -> "CLOSE_ROOM";
+            case "POST /v1/rooms/{}/members/{}/kick" -> "KICK";
+            case "GET /v1/sessions/live" -> "SESSIONS";
+            case "GET /v1/events/stream" -> "STREAM";
+            case "GET /v1/players" -> "PLAYERS";
+            case "GET /v1/players/{}" -> "PLAYER";
+            case "POST /v1/players/{}/notes" -> "NOTES";
+            case "POST /v1/players/{}/mute" -> "MUTE";
+            case "GET /v1/bans" -> "BANS";
+            case "POST /v1/bans" -> "BAN";
+            case "DELETE /v1/bans/{}" -> "UNBAN";
+            case "GET /v1/matches" -> "MATCHES";
+            case "GET /v1/matches/{}" -> "MATCH";
+            case "GET /v1/analytics/{}" -> "ANALYTICS";
+            case "GET /v1/fairplay/events" -> "FAIRPLAY";
+            case "GET /v1/audit" -> "AUDIT";
+            case "GET /v1/admins" -> "ADMINS";
+            case "POST /v1/admins" -> "GRANT";
+            case "DELETE /v1/admins" -> "REVOKE";
+            case "GET /v1/settings" -> "SETTINGS";
+            case "PATCH /v1/settings" -> "UPDATE_SETTINGS";
+            default -> throw Problem.missing();
+        };
+    }
+
+    private Object dispatch(Input input, Sql sql, Auth.Principal actor) {
+        if (!Set.of("ROOMS", "AUDIT", "PLAYERS", "MATCHES", "FAIRPLAY", "ANALYTICS").contains(input.action)) input.query();
+
+        return switch (input.action) {
+            case "ME" -> actor.me();
+            case "LOGOUT" -> {
+                input.fields();
+                sql.update("DELETE FROM admin_sessions WHERE token_hash = ?", actor.hash());
+                yield Map.of("ok", true);
+            }
+            case "ADMINS", "GRANT", "REVOKE" -> Moderation.operators(input, sql, actor);
+            case "SETTINGS", "UPDATE_SETTINGS" -> Moderation.settings(input, sql, actor.role());
+            case "MUTE", "NOTES" -> Moderation.player(input, sql, actor, input.action.equals("NOTES"));
+            case "BAN" -> Moderation.ban(input, sql, actor);
+            case "BANS" -> input.slice(sql.queryAll("SELECT * FROM bans ORDER BY issued DESC, id LIMIT ? OFFSET ?", Moderation::banRow,
+                    input.limit() + 1, input.offset()));
+            case "UNBAN" -> Moderation.revoke(input, sql, actor);
+            case "AUDIT" -> Moderation.audit(input, sql);
+            case "PLAYERS", "PLAYER", "MATCHES", "MATCH", "FAIRPLAY" -> new History(sql, storage.memory(), live).query(input);
+            case "ANALYTICS" -> Analytics.query(sql, input);
+            case "STREAM" -> Map.of("ready", true);
+            case "DRAIN", "NOTICE", "CLOSE_ROOM", "KICK" -> live.command(input, actor.role());
+            default -> live.read(input, sql);
+        };
+    }
+
+    /** Apply the same reveal policy at every nesting depth. */
+
+    private void protect(JsonElement element, Role role, Input input) {
+        if (element.isJsonArray()) {
+            element.getAsJsonArray().forEach(child -> protect(child, role, input));
+            return;
+        }
+        if (!element.isJsonObject()) return;
+
+        JsonObject object = element.getAsJsonObject();
+        for (String key : object.keySet()) {
+            JsonElement value = object.get(key);
+            if (!value.isJsonPrimitive()) {
+                protect(value, role, input);
+                continue;
+            }
+            String text = value.getAsString();
+            if (text.isEmpty()) continue;
+
+            boolean personal = key.equals("ip") || key.equals("clientIp") || key.equals("email")
+                    || key.equals("value") && object.has("target") && object.get("target").getAsString().equals("ip")
+                    || key.equals("host") && (NetUtil.isValidIpV4Address(text) || NetUtil.isValidIpV6Address(text));
+            if (!personal) continue;
+
+            if (role.allows(Role.Permission.PERSONAL_DATA)) input.reveal = true;
+            else object.addProperty(key, "MASKED");
+        }
+    }
+
+    private void audit(Input input, Sql sql, String result) {
+        if (input.mutation) Operators.audit(sql, input.actor, input.action, input.target, input.reason, result, input.ip);
+        if (input.reveal) Operators.audit(sql, input.actor, "REVEAL", input.target, input.action, result, input.ip);
+    }
+
+    private Response failed(Input input, String method, String ip, Problem problem) {
+        try {
+            if (input == null && !method.equals("GET")) Operators.audit(storage.sql, "ANONYMOUS", "INVALID_REQUEST", "", "", problem.code, ip);
+            else if (input != null) audit(input, storage.sql, problem.code);
+        } catch (RuntimeException unavailable) {
+            problem = Problem.unavailable();
+        }
+        return new Response(problem.status, json.toJson(problem.body()));
+    }
+
+    private Response ok(Object body) {
+        return new Response(200, json.toJson(body));
+    }
+
+    void sweep() {
+        auth.expire(storage.sql);
+    }
+
+    boolean active(String authorization) {
+        try {
+            auth.session(new Input("GET", "/v1/events/stream", "", authorization, false, ""), storage.sql, false);
+            return true;
+        } catch (RuntimeException expired) {
+            return false;
+        }
+    }
+
+    /** Pre-encoded, bounded by pagination and input limits. */
+
+    record Response(int status, String body) {}
+}

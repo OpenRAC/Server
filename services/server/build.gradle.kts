@@ -11,7 +11,10 @@ application {
 
 dependencies {
     implementation(project(":common"))
-    implementation(project(":hub"))
+    implementation(project(":hub")) {
+        exclude(group = "com.h2database", module = "h2-mvstore")
+    }
+    implementation(project(":api"))
     implementation(libs.netty.codec.http)
     implementation(libs.gson)
 

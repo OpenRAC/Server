@@ -13,6 +13,7 @@ shadow = "9.5.1"
 
 [libraries]
 icu = { module = "com.ibm.icu:icu4j", version = "77.1" }
+h2 = { module = "com.h2database:h2", version = "2.3.232" }
 mvstore = { module = "com.h2database:h2-mvstore", version = "2.3.232" }
 # Framing, codecs and the NIO transport.
 netty-codec-base = { module = "io.netty:netty-codec-base", version.ref = "netty" }

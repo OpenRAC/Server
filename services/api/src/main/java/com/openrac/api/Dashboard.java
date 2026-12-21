@@ -1,0 +1,372 @@
+package com.openrac.api;
+
+import io.netty.channel.Channel;
+import io.netty.handler.codec.http.DefaultHttpContent;
+import io.netty.buffer.Unpooled;
+
+import com.openrac.hub.admin.Policies;
+import com.openrac.hub.database.Sql;
+import com.openrac.net.packets.model.Admin;
+
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+
+/** Read models shared by live HTTP requests, historical sampling and SSE. */
+
+final class Dashboard {
+    private final HubLink hub;
+    private final Storage storage;
+    private final Analytics analytics;
+    private final Map<Channel, String> subscribers = new ConcurrentHashMap<>();
+    private final Map<Integer, String> previous = new HashMap<>();
+    private final Set<String> down = new HashSet<>();
+    private volatile Admin.Snapshot current = new Admin.Snapshot("", List.of(), List.of(), List.of());
+    private volatile int offline;
+    private volatile long heard;
+    private volatile boolean dirty = true;
+    private long cursor;
+
+    Dashboard(HubLink hub, Storage storage) {
+        this.storage = storage;
+        this.hub = hub;
+        analytics = new Analytics(storage);
+    }
+
+    /** Each poll advances only past events already recorded. */
+
+    void poll() {
+        try {
+            Admin.Snapshot next = hub.snapshot(cursor);
+            if (!current.boot().equals(next.boot())) {
+                // A restarted hub has a new event sequence and registration ids.
+                if (cursor > 0) next = hub.snapshot(0);
+
+                cursor = 0;
+                dirty = true;
+                previous.clear();
+                down.clear();
+            }
+            current = next;
+            heard = System.currentTimeMillis();
+            if (dirty) refreshPolicy();
+
+            Set<Integer> registered = new HashSet<>();
+            for (Admin.Server server : next.servers()) {
+                String label = server.region() + "/" + server.name() + "/" + server.host() + "/" + server.port();
+                registered.add(server.id());
+                previous.put(server.id(), label);
+                down.remove(label);
+            }
+            previous.entrySet().removeIf(entry -> {
+                if (registered.contains(entry.getKey())) return false;
+
+                if (registered.stream().noneMatch(id -> entry.getValue().equals(previous.get(id))))
+                    down.add(entry.getValue());
+                return true;
+            });
+            offline = down.size();
+            analytics.sample(next, heard);
+            for (Admin.Entry entry : next.events()) {
+                cursor = entry.sequence();
+                publish(entry.event().type().name(), Map.of("server", entry.server(), "event", History.event(entry.event())));
+            }
+        } catch (RuntimeException failure) {
+            heard = 0;
+            dirty = true;
+        }
+    }
+
+    synchronized void refreshPolicy() {
+        dirty = true;
+        try {
+            Admin.Policy policy = Policies.load(storage.sql);
+            dirty = !"OK".equals(hub.execute(new Admin.Command(0, Admin.Action.POLICY, 0, "", 0, "", policy)));
+        } catch (RuntimeException offline) {
+            // Committed decisions will be retried by the next successful poll.
+            heard = 0;
+        }
+    }
+
+    boolean online() {
+        return heard > System.currentTimeMillis() - 15_000;
+    }
+
+    void subscribe(Channel channel, String authorization) {
+        subscribers.put(channel, authorization);
+        channel.closeFuture().addListener(ignored -> subscribers.remove(channel));
+        send(channel, "READY", "{}");
+    }
+
+    void heartbeat(Router router) {
+        subscribers.forEach((channel, authorization) -> {
+            // Keeping a dashboard open must not extend the idle deadline.
+            if (router.active(authorization)) send(channel, "HEARTBEAT", "{}");
+            else channel.close();
+        });
+    }
+
+    void action(Input input) {
+        publish("ADMIN_ACTION", Map.of("action", input.action, "target", input.target));
+    }
+
+    private void publish(String event, Object body) {
+        String data = Router.json.toJson(body);
+        subscribers.keySet().forEach(channel -> send(channel, event, data));
+    }
+
+    private void send(Channel channel, String event, String data) {
+        if (!channel.isWritable()) {
+            channel.close();
+            return;
+        }
+        String frame = "event: " + event + "\ndata: " + data + "\n\n";
+        channel.writeAndFlush(new DefaultHttpContent(Unpooled.copiedBuffer(frame, StandardCharsets.UTF_8)));
+    }
+
+    Object command(Input input, Role role) {
+        role.require(Role.Permission.valueOf(input.action));
+        Admin.Action action = input.action.equals("CLOSE_ROOM") ? Admin.Action.CLOSE : Admin.Action.valueOf(input.action);
+        String[] address = input.parts[1].split("-", -1);
+        boolean room = action == Admin.Action.KICK || action == Admin.Action.CLOSE;
+        if (address.length != (room ? 2 : 1) || room && !address[1].matches("[A-Z0-9]{6}")) throw Problem.invalid();
+
+        long server = Input.id(address[0]);
+        if (server > Integer.MAX_VALUE) throw Problem.invalid();
+
+        int session = 0;
+        String message = "";
+        if (action == Admin.Action.NOTICE) {
+            input.fields("message");
+            message = input.text("message", 256);
+            input.reason = message;
+        } else {
+            input.fields("reason");
+            input.reason = room ? input.text("reason", 512) : input.optional("reason", "", 512);
+        }
+        Admin.Server region = server((int) server);
+        if ((region.capabilities() & Admin.ACTIONS) == 0) throw new Problem(409, "ACTIONS_DISABLED", "This server does not accept actions.");
+
+        if (action == Admin.Action.KICK) {
+            String account = input.parts[3];
+            input.target = account;
+            // Resolve guests by explicit session handle, never account zero.
+            session = members(region).stream().filter(member -> member.room().equals(address[1]) && handle(member).equals(account))
+                    .findFirst().orElseThrow(Problem::missing).session();
+        }
+        String result = hub.execute(new Admin.Command(0, action, region.id(), room ? address[1] : "", session, message, null));
+        if (!result.equals("OK")) throw new Problem(result.endsWith("NOT_FOUND") ? 404 : 409, result, "The server did not confirm this action.");
+
+        return Map.of("ok", true);
+    }
+
+    private Admin.Server server(int id) {
+        if (!online()) throw Problem.unavailable();
+
+        return current.servers().stream().filter(server -> server.id() == id).findFirst().orElseThrow(Problem::missing);
+    }
+
+    static List<Admin.Member> members(Admin.Server server) {
+        return server.report() == null ? List.of() : server.report().sessions();
+    }
+
+    static List<Admin.Room> rooms(Admin.Server server) {
+        return server.report() == null ? List.of() : server.report().rooms();
+    }
+
+    static String iso(long millis) {
+        return Instant.ofEpochMilli(millis).toString();
+    }
+
+    private static String handle(Admin.Member member) {
+        return member.account() == 0 ? "guest-" + member.session() : Long.toString(member.account());
+    }
+
+    Object read(Input input, Sql sql) {
+        Admin.Snapshot snapshot = current;
+        if (input.action.equals("OVERVIEW")) return overview(snapshot, sql);
+        if (!online()) throw Problem.unavailable();
+
+        return switch (input.action) {
+            case "SERVERS" -> input.page(snapshot.servers().stream().map(this::describe).toList());
+            case "SERVER" -> describe(server(Math.toIntExact(Input.id(input.target))));
+            case "SESSIONS" -> input.page(sessions(0));
+            case "ROOMS", "ROOM" -> roomList(input, sql, snapshot);
+            default -> throw Problem.missing();
+        };
+    }
+
+    private Object roomList(Input input, Sql sql, Admin.Snapshot snapshot) {
+        input.query("server", "state");
+        String state = input.get("state");
+        if (!Set.of("", "STAGING", "STARTED").contains(state)) throw Problem.invalid();
+
+        long filter = input.get("server").isEmpty() ? 0 : Input.id(input.get("server"));
+        List<Object> list = new ArrayList<>();
+        for (Admin.Server region : snapshot.servers()) {
+            if (filter != 0 && filter != region.id()) continue;
+
+            for (Admin.Room room : rooms(region)) {
+                String id = region.id() + "-" + room.code();
+                if (!input.target.isEmpty() && !input.target.equals(id) || !state.isEmpty() && !state.equals(room.state().name())) continue;
+
+                Map<String, Object> dto = new LinkedHashMap<>();
+                dto.put("id", id);
+                dto.put("server", region.id());
+                dto.put("code", room.code());
+                dto.put("state", room.state());
+                dto.put("game", room.game());
+                dto.put("map", room.map());
+                dto.put("mode", room.mode());
+                dto.put("host", room.host());
+                dto.put("generation", room.generation());
+                dto.put("since", iso(room.since()));
+                dto.put("settings", Map.of("capacity", room.capacity(), "description", room.description(), "advert", room.advert()));
+                dto.put("members", members(region).stream().filter(member -> member.room().equals(room.code())).map(member -> member(region.id(), member)).toList());
+                if (input.action.equals("ROOM")) {
+                    dto.put("timeline", History.events(sql, region.id(), room.code(), room.since(), Long.MAX_VALUE));
+                    return dto;
+                }
+                list.add(dto);
+            }
+        }
+        if (input.action.equals("ROOM")) throw Problem.missing();
+
+        return input.page(list);
+    }
+
+    List<Map<String, Object>> sessions(long id) {
+        List<Map<String, Object>> sessions = new ArrayList<>();
+        Set<Long> seen = new HashSet<>();
+        for (Admin.Server region : current.servers()) {
+            for (Admin.Member member : members(region)) {
+                if (member.away() || id != 0 && member.account() != id) continue;
+
+                sessions.add(member(region.id(), member));
+                seen.add(member.account());
+            }
+        }
+        for (Admin.Member member : current.logins())
+            if (!seen.contains(member.account()) && (id == 0 || id == member.account())) sessions.add(member(0, member));
+
+        return sessions;
+    }
+
+    private Map<String, Object> member(int server, Admin.Member member) {
+        Map<String, Object> dto = new LinkedHashMap<>();
+        dto.put("server", server);
+        dto.put("session", member.session());
+        dto.put("account", member.account());
+        dto.put("handle", handle(member));
+        dto.put("name", member.name());
+        dto.put("ip", member.ip());
+        dto.put("playerKey", member.playerKey());
+        dto.put("disc", member.disc());
+        dto.put("version", member.version());
+        dto.put("build", member.build());
+        dto.put("modSet", member.modSet());
+        dto.put("since", iso(member.since()));
+        if (!member.room().isEmpty()) {
+            dto.put("room", server + "-" + member.room());
+            dto.put("roomSince", iso(member.roomSince()));
+        }
+        dto.put("rtt", member.rtt());
+        dto.put("jitter", member.jitter());
+        dto.put("udp", member.udp());
+        dto.put("udpSends", member.udpSends());
+        dto.put("tcpFallback", member.tcpFallback());
+        dto.put("sends", member.sends());
+        dto.put("received", member.received());
+        dto.put("drops", member.drops());
+        dto.put("integrity", member.integrity());
+        dto.put("voice", member.voice());
+        dto.put("chat", member.chat());
+        dto.put("pings", member.pings());
+        dto.put("away", member.away());
+        return dto;
+    }
+
+    private Object describe(Admin.Server server) {
+        Map<String, Object> dto = new LinkedHashMap<>();
+        dto.put("id", server.id());
+        dto.put("name", server.name());
+        dto.put("region", server.region());
+        dto.put("host", server.host());
+        dto.put("port", server.port());
+        dto.put("version", server.version());
+        dto.put("capabilities", server.capabilities());
+        dto.put("official", server.official());
+        dto.put("adminActions", (server.capabilities() & Admin.ACTIONS) != 0);
+        dto.put("players", server.players());
+        dto.put("rooms", server.rooms());
+        if (server.report() != null) {
+            dto.put("lastReport", iso(server.lastReport()));
+            dto.put("uptime", server.report().uptime());
+            dto.put("load", server.report().load());
+            dto.put("draining", server.report().draining());
+        }
+        Map<String, Long> drops = new HashMap<>();
+        List<Integer> samples = new ArrayList<>();
+        long fallback = 0;
+        long udp = 0;
+        for (Admin.Member member : members(server)) {
+            if (member.rtt() >= 0) samples.add(member.rtt());
+            member.drops().forEach((reason, count) -> drops.merge(reason, count, Long::sum));
+            fallback += member.tcpFallback();
+            udp += member.udpSends();
+        }
+        Collections.sort(samples);
+        dto.put("rtt", Map.of("samples", samples.size(), "p50", percentile(samples, 50), "p95", percentile(samples, 95), "p99", percentile(samples, 99)));
+        dto.put("udpSends", udp);
+        dto.put("tcpFallback", fallback);
+        dto.put("fallbackRate", fallback / Math.max(1.0, (double) fallback + udp));
+        dto.put("refusals", drops);
+        return dto;
+    }
+
+    private int percentile(List<Integer> samples, int percentile) {
+        return samples.isEmpty() ? -1 : samples.get((samples.size() * percentile - 1) / 100);
+    }
+
+    private Object overview(Admin.Snapshot snapshot, Sql sql) {
+        Map<String, Integer> games = new HashMap<>();
+        Map<String, Integer> discs = new HashMap<>();
+        Map<String, Integer> states = new HashMap<>();
+        List<String> alerts = new ArrayList<>();
+        if (!online()) alerts.add("HUB_DOWN");
+        if (dirty) alerts.add("POLICY_PENDING");
+        if (offline > 0) alerts.add("SERVER_DOWN");
+
+        for (Admin.Server region : snapshot.servers()) {
+            Map<String, String> families = new HashMap<>();
+            for (Admin.Room room : rooms(region)) {
+                states.merge(room.state().name(), 1, Integer::sum);
+                families.put(room.code(), room.game());
+            }
+            for (Admin.Member member : members(region)) {
+                if (member.away()) continue;
+
+                games.merge(families.getOrDefault(member.room(), "LOBBY"), 1, Integer::sum);
+                discs.merge(member.disc().name(), 1, Integer::sum);
+            }
+            if (region.lastReport() < System.currentTimeMillis() - 30_000) alerts.add("STALE_REPORT_" + region.id());
+        }
+        long errors = sql.queryOne("""
+                SELECT COALESCE(SUM(amount), 0) FROM telemetry_events WHERE happened >= ? AND
+                (event_type IN ('REFUSAL', 'MOD_REFUSAL', 'CRASH') OR (event_type = 'INTEGRITY' AND reason <> 'PASS'))
+                """, row -> row.getLong(1), System.currentTimeMillis() - 300_000);
+        if (errors > 0) alerts.add("RECENT_ERRORS");
+
+        return Map.of("playersOnline", sessions(0).size(), "playersByGame", games, "playersByDisc", discs, "roomsByState", states,
+                "matchesInProgress", states.getOrDefault("STARTED", 0), "serversUp", snapshot.servers().size(), "serversDown", offline,
+                "hub", online() ? "UP" : "DOWN", "errorsPerMinute", errors / 5.0, "alerts", alerts);
+    }
+}

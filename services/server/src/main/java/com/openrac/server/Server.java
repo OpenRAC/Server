@@ -12,6 +12,8 @@ import io.netty.channel.socket.nio.NioServerSocketChannel;
 import io.netty.handler.ssl.SslContext;
 import io.netty.util.concurrent.Future;
 
+import com.openrac.api.Api;
+import com.openrac.hub.admin.AdminController;
 import com.openrac.hub.Hub;
 import com.openrac.net.NetworkConstants;
 import com.openrac.net.tls.ServerTls;
@@ -50,6 +52,7 @@ public class Server {
     private Channel channel;
     private Channel udpChannel; // The one datagram socket every session shares.
     private Channel httpChannel; // The launcher's mod sets.
+    private Api api;
     private Hub hub; // Null unless this process runs its own hub.
 
     // Gives up on what waited too long, off the event loops.
@@ -87,6 +90,11 @@ public class Server {
         Log.setDebugging(Environment.getBoolean("DEBUGGING", false));
 
         // A server the hub or its players could not name never starts.
+        if (Constants.MODE == Mode.API) {
+            Api.main(args);
+            return;
+        }
+
         if (!checkSettings()) System.exit(1);
 
         Status.settings();
@@ -138,6 +146,10 @@ public class Server {
         if (Constants.MODE == Mode.ALL) {
             hub = new Hub(ServerTls.load("hub"));
             hub.start(host, com.openrac.hub.Constants.PORT);
+            ServerTls identity = ServerTls.load("api");
+            HubController.setLocalCredential(AdminController.local(identity.getIdentity().publicKey()));
+            api = new Api(identity, hub.getTls(), HubController.getAddress(Mode.ALL));
+            api.start();
         }
 
         // Only registered modes need hub TLS settings.
@@ -242,6 +254,7 @@ public class Server {
         workers.syncUninterruptibly();
 
         // Only "all" mode runs a hub of its own.
+        if (api != null) api.close();
         if (hub != null) hub.stop();
 
         Log.notice(Constants.NAME + " stopped.");

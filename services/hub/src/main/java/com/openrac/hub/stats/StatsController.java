@@ -19,6 +19,12 @@ import com.openrac.utils.logger.Log;
 public class StatsController {
     private static volatile StatsStore store = new MemoryStatsStore();
 
+    /** @return Local history when the hub runs without a database. */
+
+    public static MemoryStatsStore memory() {
+        return store instanceof MemoryStatsStore memory ? memory : null;
+    }
+
     /**
      * Stores a game a server reports as finished.
      * @param server The server that reported it.

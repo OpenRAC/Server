@@ -10,7 +10,8 @@ public enum Mode {
     ALL, // A region and the hub it registers with, in one process.
     REGION, // Lobbies and game rooms, registered with the hub at HUB_ADDRESS.
     STANDALONE, // Listed independently.
-    PRIVATE; // Invite by address only.
+    PRIVATE, // Invite by address only.
+    API; // Administrative HTTPS service only.
 
     /**
      * @return Whether to initialize a client, resolve a hub address and register.

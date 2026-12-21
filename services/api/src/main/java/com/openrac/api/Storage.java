@@ -1,0 +1,106 @@
+package com.openrac.api;
+
+import org.h2.jdbcx.JdbcDataSource;
+import org.h2.tools.RunScript;
+
+import com.openrac.hub.Constants;
+import com.openrac.hub.accounts.Account;
+import com.openrac.hub.accounts.AccountController;
+import com.openrac.hub.accounts.MemoryAccountStore;
+import com.openrac.hub.database.Database;
+import com.openrac.hub.database.Sql;
+
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.UUID;
+
+/** Uses the hub schema, or a private in-memory SQL database for LAN mode. */
+
+final class Storage implements AutoCloseable {
+    final Sql sql;
+    private final Database database;
+    private final Connection keeper;
+    private final Set<Long> mirrored = new HashSet<>();
+    private int entries;
+
+    /** Only a hub process may run migrations on PostgreSQL. */
+
+    Storage() {
+        this(Constants.DATABASE_URL, Constants.DATABASE_USER, Constants.DATABASE_PASSWORD);
+    }
+
+    /** Tests can choose a private database independently of service configuration. */
+
+    Storage(String url, String user, String password) {
+        if (!url.isBlank()) {
+            database = new Database(url, user, password, Constants.DATABASE_POOL_SIZE, false);
+            sql = new Sql(database.getPool());
+            keeper = null;
+            return;
+        }
+        database = null;
+        JdbcDataSource source = new JdbcDataSource();
+        source.setURL("jdbc:h2:mem:" + UUID.randomUUID() + ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE");
+        source.setPassword(UUID.randomUUID().toString());
+        sql = new Sql(source);
+        try {
+            keeper = source.getConnection();
+            sql.update("CREATE TABLE accounts(id BIGINT PRIMARY KEY, name TEXT, password_hash TEXT, player_key TEXT, created_at TIMESTAMP, last_login TIMESTAMP)");
+            sql.update("CREATE TABLE identity_log(sequence_number BIGINT PRIMARY KEY, entry TEXT)");
+            try (InputStreamReader schema = new InputStreamReader(Storage.class.getResourceAsStream("/db/migration/V5__administration.sql"),
+                    StandardCharsets.UTF_8)) {
+                RunScript.execute(keeper, schema);
+            }
+        } catch (Exception failure) {
+            throw new IllegalStateException("Cannot initialize in-memory administration.", failure);
+        }
+        refresh();
+    }
+
+    /** Release the pool or the final in-memory connection. */
+
+    @Override
+    public void close() {
+        if (database != null) database.close();
+        try {
+            if (keeper != null) keeper.close();
+        } catch (SQLException failure) {
+            throw new IllegalStateException(failure);
+        }
+    }
+
+    /** Reflect local identity changes without ever transporting account credentials. */
+
+    synchronized void refresh() {
+        if (!memory() || !(AccountController.getStore() instanceof MemoryAccountStore accounts)) return;
+
+        Set<Long> current = new HashSet<>();
+        for (MemoryAccountStore.Entry entry : accounts.entries()) {
+            Account account = entry.account();
+            current.add(account.id());
+            sql.update("MERGE INTO accounts KEY(id) VALUES (?, ?, ?, ?, ?, ?)", account.id(), account.name(), account.passwordHash(), entry.key(),
+                    Timestamp.from(entry.created()), entry.login() == null ? null : Timestamp.from(entry.login()));
+        }
+        mirrored.removeAll(current);
+        for (long deleted : mirrored) sql.update("DELETE FROM accounts WHERE id = ?", deleted);
+        mirrored.clear();
+        mirrored.addAll(current);
+
+        java.util.List<String> history = accounts.history();
+        while (entries < history.size()) {
+            sql.update("INSERT INTO identity_log VALUES (?, ?)", entries + 1, history.get(entries));
+            entries++;
+        }
+    }
+
+    /** @return Whether this database is scoped to one process. */
+
+    boolean memory() {
+        return keeper != null;
+    }
+}

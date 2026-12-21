@@ -1,0 +1,26 @@
+package com.openrac.api;
+
+import com.openrac.net.packets.model.Admin;
+
+/** Boundary between the HTTP service and the authenticated control stream. */
+
+interface HubLink extends AutoCloseable {
+    /**
+     * @param after Last committed event sequence.
+     * @return A coherent view of current registrations and reports.
+     */
+
+    Admin.Snapshot snapshot(long after);
+
+    /**
+     * @param command Operation to forward.
+     * @return Acknowledged status code.
+     */
+
+    String execute(Admin.Command command);
+
+    /** Disconnect on API shutdown. */
+
+    @Override
+    void close();
+}
