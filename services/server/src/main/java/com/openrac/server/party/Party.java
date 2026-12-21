@@ -65,7 +65,7 @@ public class Party {
     private final String description;
     private final String family; // The host's game family: only its own family sees or joins it.
     IntegrityRound integrity; // Under the controller lock for one started match.
-    private MatchTracker match;
+    private volatile MatchTracker match;
     private int epoch; // One more at each change of host.
     private volatile byte[] advert = new byte[0]; // Opaque to the server, set by the host.
     private final Rac3Relay gameRelay;
@@ -745,6 +745,14 @@ public class Party {
 
     synchronized void away(Session member, long now) {
         if (match != null) match.leave(member, Opcodes.Participation.AWAY, now);
+    }
+
+    /** @return The active signed match id, if the host negotiated results. */
+
+    public java.util.UUID resultId() {
+        MatchTracker current = match;
+        // Telemetry must never acquire the party lock under its event lock.
+        return current == null ? null : current.id();
     }
 
     MatchTracker match() {

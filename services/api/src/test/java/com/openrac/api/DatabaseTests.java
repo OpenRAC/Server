@@ -16,8 +16,10 @@ import com.openrac.hub.database.Database;
 import com.openrac.hub.database.Sql;
 import com.openrac.hub.stats.PostgresStatsStore;
 import com.openrac.identity.ServerKey;
+import com.openrac.net.packets.Opcodes;
 import com.openrac.net.packets.model.Admin;
 import com.openrac.net.packets.model.GameResult;
+import com.openrac.results.SignedResult;
 
 import java.security.KeyPairGenerator;
 import java.time.Clock;
@@ -75,13 +77,31 @@ class DatabaseTests {
                 byte[] sample = new byte[20];
                 sample[13] = 2;
                 Evidence evidence = new Evidence(2, 0, 44, 2, id, 10, 2, 0, java.util.Base64.getEncoder().encodeToString(sample));
-                Admin.Event claim = new Admin.Event(Admin.Kind.SUSPICIOUS, "ABCDEF", id + 1, 11, "DISPLACEMENT", Evidence.CLAIM, 1, 0, now, null, evidence);
+                UUID matchId = UUID.randomUUID();
+                Admin.Event claim = new Admin.Event(Admin.Kind.SUSPICIOUS, "ABCDEF", subject, 11, "DISPLACEMENT", Evidence.CLAIM, 1, 0, now, null, evidence, matchId);
                 new Analytics(storage).sample(new Admin.Snapshot("test", List.of(), List.of(), List.of(new Admin.Entry(1, 3, claim))), now);
                 Router.Response flags = router.handle("GET", "/v1/fairplay/flags?server=3", "127.0.0.1", authorization, false, "");
                 Assertions.assertEquals(200, flags.status());
                 long flag = JsonParser.parseString(flags.body()).getAsJsonObject().getAsJsonArray("items").get(0).getAsJsonObject().get("id").getAsLong();
                 String incident = "/v1/fairplay/flags/" + flag;
-                Assertions.assertEquals(200, router.handle("GET", incident + "/evidence", "127.0.0.1", authorization, false, "").status());
+                String pathToEvidence = incident + "/evidence";
+                Assertions.assertFalse(evidence(router, authorization, pathToEvidence).has("signedResult"));
+
+                SignedResult.Match match = new SignedResult.Match(matchId, key.publicKey(), 44, 2, 0, true, 0, now - 60_000, now,
+                        List.of(new SignedResult.Host(0, 0)), 1, 0, 0, -1, List.of(
+                        new SignedResult.Row(new SignedResult.Seat(0, 0, 0, -1, subject, key.publicKey()), 55_000, Opcodes.Participation.PRESENT,
+                                SignedResult.Score.ZERO),
+                        new SignedResult.Row(new SignedResult.Seat(1, 1, 0, -1, 0, SignedResult.GUEST), 55_000, Opcodes.Participation.PRESENT,
+                                SignedResult.Score.ZERO)));
+                SignedResult result = new SignedResult(match, key.sign(match.body()));
+                storage.sql.update("INSERT INTO signed_results VALUES (?, ?, ?, ?)", matchId, match.issuer(), now, result.bytes());
+                JsonObject details = evidence(router, authorization, pathToEvidence).getAsJsonObject("signedResult");
+                Assertions.assertEquals(matchId.toString(), details.get("id").getAsString());
+                Assertions.assertEquals(55_000, details.get("playedMs").getAsInt());
+
+                // The evidence row must never retain a deleted envelope.
+                storage.sql.update("DELETE FROM signed_results WHERE match_id = ?", matchId);
+                Assertions.assertFalse(evidence(router, authorization, pathToEvidence).has("signedResult"));
                 Assertions.assertEquals(403, router.handle("POST", incident + "/review", "127.0.0.1", authorization, true,
                         Router.json.toJson(Map.of("verdict", "CONFIRMED", "reason", "Own report"))).status());
                 post(router, authorization, "players/" + id + "/notes", Map.of("note", "Test"));
@@ -105,6 +125,19 @@ class DatabaseTests {
                         row -> row.getInt(1), username).intValue());
             }
         }
+    }
+
+    /**
+     * @param router Service under test.
+     * @param authorization Authenticated operator.
+     * @param path Evidence URL.
+     * @return The evidence projection at read time.
+     */
+
+    private JsonObject evidence(Router router, String authorization, String path) {
+        Router.Response response = router.handle("GET", path, "127.0.0.1", authorization, false, "");
+        Assertions.assertEquals(200, response.status());
+        return JsonParser.parseString(response.body()).getAsJsonObject();
     }
 
     /**

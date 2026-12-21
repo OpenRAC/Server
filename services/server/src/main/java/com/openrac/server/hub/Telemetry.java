@@ -72,8 +72,10 @@ public final class Telemetry {
      */
 
     public static synchronized void event(Admin.Kind type, Session session, Party room, String reason, int round) {
+        // Integrity rounds have no separate sample attachment.
+        java.util.UUID result = type == Admin.Kind.INTEGRITY && room != null ? room.resultId() : null;
         append(new Admin.Event(type, room == null ? "" : room.getCode(), session == null ? 0 : session.getAccountId(),
-                session == null ? 0 : session.getId(), reason, "", 1, round, System.currentTimeMillis()));
+                session == null ? 0 : session.getId(), reason, "", 1, round, System.currentTimeMillis(), null, null, result));
     }
 
     /**
@@ -93,7 +95,7 @@ public final class Telemetry {
             Log.debug("Fair drop session=" + discarded.session() + " slot=" + discarded.evidence().slot() + " reason=backlog.");
         }
         flags.add(new Admin.Event(Admin.Kind.SUSPICIOUS, room.getCode(), target.getAccountId(), target.getId(), reason, source,
-                1, 0, System.currentTimeMillis(), null, evidence));
+                1, 0, System.currentTimeMillis(), null, evidence, room.resultId()));
     }
 
     private static synchronized List<Admin.Event> drainFlags() {

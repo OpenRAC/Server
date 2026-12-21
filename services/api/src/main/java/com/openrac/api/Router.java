@@ -218,7 +218,7 @@ final class Router {
             case "AUDIT" -> Moderation.audit(input, sql);
             case "PLAYERS", "PLAYER", "MATCHES", "MATCH", "FAIRPLAY" -> new History(sql, storage.memory(), live).query(input);
             case "FAIRPLAY_FLAGS" -> FairPlay.flags(input, sql, live);
-            case "FAIRPLAY_EVIDENCE" -> FairPlay.evidence(input, sql, live);
+            case "FAIRPLAY_EVIDENCE" -> FairPlay.evidence(input, sql, live, storage.memory());
             case "FAIRPLAY_REVIEW" -> FairPlay.review(input, sql, actor);
             case "ANALYTICS" -> Analytics.query(sql, input);
             case "STREAM" -> Map.of("ready", true);

@@ -279,7 +279,12 @@ The original events view stays available.
   retained row has the same `id` in `GET /v1/fairplay/flags`. Filter flags by
   `server`, `source` and UTC `from`. Forward `nextCursor` as `cursor`.
 - `GET /v1/fairplay/flags/{id}/evidence` adds the relevant round, duration or
-  [sample history](protocol.md#fair-play-observations). Both reads require
+  [sample history](protocol.md#fair-play-observations). After V62 an official
+  observation with a matching indexed result can include `signedResult`.
+  The API checks its signature, UUID, time, account and available map, mode
+  and seat. The result establishes participation only. It does not validate
+  a claim. Delivery can lag the flag. A removed envelope, an untracked match
+  or a separate memory-only API leaves this field absent. Both reads require
   `READ`. The normal telemetry sweep deletes evidence, reporter linkage and
   retained match counts. No raw input values, voice or chat are collected.
 - `POST /v1/fairplay/flags/{id}/review` requires `FAIRPLAY_REVIEW` (admin or

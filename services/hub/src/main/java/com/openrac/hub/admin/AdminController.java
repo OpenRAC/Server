@@ -171,7 +171,15 @@ public final class AdminController {
             events.add(flag);
         }
         server.report(new Admin.Report(sample.uptime(), sample.load(), sample.draining(), sample.sessions(), sample.rooms(), List.of()));
-        for (Admin.Event event : events) publish(server.getId(), event);
+        boolean official = server.snapshot().official();
+        for (Admin.Event event : events) {
+            // Unmanaged observations cannot claim a verified match association.
+            if (!official && event.resultId() != null)
+                event = new Admin.Event(event.type(), event.room(), event.account(), event.session(), event.reason(), event.channel(),
+                        event.count(), event.round(), event.time(), event.match(), event.evidence());
+
+            publish(server.getId(), event);
+        }
     }
 
     /**

@@ -57,7 +57,7 @@ final class Storage implements AutoCloseable {
             sql.update("CREATE TABLE accounts(id BIGINT PRIMARY KEY, name TEXT, password_hash TEXT, player_key TEXT, created_at TIMESTAMP, last_login TIMESTAMP)");
             sql.update("CREATE TABLE identity_log(sequence_number BIGINT PRIMARY KEY, entry TEXT)");
             for (String name : java.util.List.of("V5__administration", "V7__telemetry_cursor", "V30__server_moderation",
-                    "V40__ban_list_subscriptions", "V50__fair_play")) {
+                    "V40__ban_list_subscriptions", "V50__fair_play", "V62__fair_play_result_reference")) {
                 try (InputStreamReader schema = new InputStreamReader(Storage.class.getResourceAsStream("/db/migration/" + name + ".sql"), StandardCharsets.UTF_8)) {
                     // PostgreSQL names the original inline CHECK. H2 assigns a random name.
                     if (name.startsWith("V30")) {

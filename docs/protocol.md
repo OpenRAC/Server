@@ -813,6 +813,8 @@ link. Malformed packets, wrong roles and interleaved fragments close the channel
   `IP:` plus numeric address or `IP_PREFIX:` plus canonical CIDR. The hub projects
   scoped grants and rules onto the corresponding registration before sending them.
   These digests are sensitive. No ban reasons or account password data travel to regions.
+- An integrity event or flag may include `resultId`, the UUID from RESULTS
+  START. The hub discards this link from unofficial registrations.
 - Bit 3 (`TRUST_SCORES`, 8) requires an official region with ACTIONS.
   The API sends a TRUST command with the server id and a scores object containing
   the hub boot, expiry in UTC milliseconds and account-to-score values. The hub

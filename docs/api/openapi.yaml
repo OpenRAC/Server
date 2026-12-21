@@ -2906,7 +2906,21 @@ components:
           reporterSession: {type: integer}
           durationMs: {type: integer, format: int64, minimum: 0}
           checks: {type: array, items: {type: string}}
-          score: {type: integer, minimum: 0, maximum: 100, description: Advisory only.}
+          score: {type: integer, minimum: 0, maximum: 100, description: Registration score for review and opt-in trusted rooms.}
+          signedResult:
+            type: object
+            description: Indexed signed participation for this account. It does not establish the truth of a claim.
+            additionalProperties: false
+            required: [id, complete, participation, playedMs, slot, kills, deaths, endedAt]
+            properties:
+              id: {type: string, format: uuid}
+              complete: {type: boolean}
+              participation: {type: string, enum: [PRESENT, LEFT, KICKED, AWAY]}
+              playedMs: {type: integer, minimum: 0}
+              slot: {type: integer, minimum: 0, maximum: 23}
+              kills: {type: integer, minimum: 0}
+              deaths: {type: integer, minimum: 0}
+              endedAt: {type: string, format: date-time}
           trust:
             type: object
             required: [ageDays, matches, kicks, flags, confirmed, upheld, dismissed]

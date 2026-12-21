@@ -157,6 +157,15 @@ public final class Ingest implements Rankings.Source {
         rankings = Rankings.rebuild(records.values().stream().filter(r -> check(r, now) == Receipt.STORED).map(SignedResult::match).toList());
     }
 
+    /**
+     * @param id Region-issued match identifier.
+     * @return The indexed envelope while its participants remain in the directory.
+     */
+
+    public synchronized SignedResult result(UUID id) {
+        return records.get(id);
+    }
+
     public synchronized List<SignedResult> results() {
         return List.copyOf(records.values());
     }

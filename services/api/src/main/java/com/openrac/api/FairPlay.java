@@ -3,7 +3,9 @@ package com.openrac.api;
 import com.openrac.fairplay.Evidence;
 import com.openrac.fairplay.Trust;
 import com.openrac.hub.database.Sql;
+import com.openrac.hub.indexer.Ingest;
 import com.openrac.net.packets.model.Admin;
+import com.openrac.results.SignedResult;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -13,6 +15,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 /** Review projections over the same retained event ids as fairplay/events. */
 final class FairPlay {
@@ -113,12 +116,12 @@ final class FairPlay {
     }
 
     /** A claim is explicitly attributed. Gap durations and integrity rounds are region evidence. */
-    static Object evidence(Input input, Sql sql, Dashboard live) {
+    static Object evidence(Input input, Sql sql, Dashboard live, boolean memory) {
         Map<String, Object> result = sql.queryOne("SELECT * FROM telemetry_events WHERE id = ? AND fair_source <> ''", row -> {
             Map<String, Object> dto = describe(row, live);
             String json = row.getString("fair_evidence");
-            if (json != null) {
-                Evidence e = Router.json.fromJson(json, Evidence.class);
+            Evidence e = Router.json.fromJson(json, Evidence.class);
+            if (e != null) {
                 dto.put("generation", Integer.toUnsignedLong(e.generation()));
                 dto.put("slot", e.slot());
                 dto.put("map", e.map());
@@ -137,11 +140,60 @@ final class FairPlay {
                 Trust trust = trust(sql, row.getString("registration"), account, System.currentTimeMillis());
                 dto.put("trust", trust);
                 dto.put("score", trust.score());
+                UUID id = row.getObject("result_id", UUID.class);
+                // Guests and untracked matches cannot establish signed participation.
+                if (id != null) attach(dto, indexed(sql, memory, id), id, account, row.getLong("happened"), e);
             }
             return dto;
         }, Input.id(input.target));
         if (result == null) throw Problem.missing();
         return result;
+    }
+
+    /**
+     * @param sql Request transaction.
+     * @param memory Whether to use the co-located hub index.
+     * @param id Exact result reference from the region.
+     * @return The envelope accepted by the hub, absent after deletion.
+     */
+
+    private static SignedResult indexed(Sql sql, boolean memory, UUID id) {
+        // A separate memory API has no access to the hub's index.
+        if (memory) {
+            Ingest index = Ingest.current();
+            return index == null ? null : index.result(id);
+        }
+
+        return sql.queryOne("SELECT envelope FROM signed_results WHERE match_id = ?", row -> SignedResult.read(row.getBytes(1)), id);
+    }
+
+    /**
+     * @param dto Evidence response.
+     * @param result Accepted envelope, possibly still awaiting delivery.
+     * @param id Match identifier recorded with the observation.
+     * @param account Subject's authenticated account.
+     * @param time Observation time in UTC milliseconds.
+     * @param evidence Optional samples, absent for challenge rounds.
+     */
+
+    private static void attach(Map<String, Object> dto, SignedResult result, UUID id, long account, long time, Evidence evidence) {
+        // The signed scoreboard establishes participation only.
+        if (result == null || !result.verified()) return;
+
+        SignedResult.Match match = result.match();
+        if (!id.equals(match.id()) || time < match.start() || time > match.end()) return;
+
+        // The two disc overlays share the same level within each decade.
+        if (evidence != null && (evidence.mode() != match.mode() || evidence.map() % 10 != match.map() % 10)) return;
+
+        for (SignedResult.Row row : match.roster()) {
+            // Never attribute a local guest's samples to the primary player.
+            if (row.seat().account() != account || evidence != null && evidence.slot() >= 0 && evidence.slot() != row.seat().slot()) continue;
+
+            dto.put("signedResult", Map.of("id", id, "complete", match.complete(), "participation", row.state(), "playedMs", row.played(),
+                    "slot", row.seat().slot(), "kills", row.score().kills(), "deaths", row.score().deaths(), "endedAt", Dashboard.iso(match.end())));
+            return;
+        }
     }
 
     /** A single human decision, in the router's audited mutation transaction. Never issues a command. */

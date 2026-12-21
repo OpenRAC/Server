@@ -8,6 +8,7 @@ import java.net.InetSocketAddress;
 import java.net.SocketAddress;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 /** Versioned, private messages exchanged over authenticated service links. */
 
@@ -77,7 +78,17 @@ public final class Admin {
     /** A reason count, never a chat body, voice frame or client credential. */
 
     public record Event(Kind type, String room, long account, int session, String reason, String channel, long count, int round,
-                        long time, Completed match, com.openrac.fairplay.Evidence evidence) {
+                        long time, Completed match, com.openrac.fairplay.Evidence evidence, UUID resultId) {
+        /** Observations outside a tracked match have no result reference. */
+
+        public Event(Kind type, String room, long account, int session, String reason, String channel, long count, int round, long time, Completed match,
+                     com.openrac.fairplay.Evidence evidence) {
+            this(type, room, account, session, reason, channel, count, round, time, match, evidence, null);
+        }
+
+        /** A completed game without an observation attachment. */
+
+
         public Event(Kind type, String room, long account, int session, String reason, String channel, long count, int round, long time, Completed match) {
             this(type, room, account, session, reason, channel, count, round, time, match, null);
         }

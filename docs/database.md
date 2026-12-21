@@ -63,6 +63,7 @@ The hub applies the following additional versions in numeric order. Version gaps
 | V50 | [Fair-play evidence](admin.md#fair-play-and-evidence), reviews and registration-specific participation |
 | V60 | [Social homes](SOCIAL_HOMES.md), encrypted inboxes and recovery state |
 | V61 | Permanent statement-level protection against audit deletion |
+| V62 | Optional signed match reference on retained fair-play events |
 
 Give the API an independent database user in production. Grant reads on account, game and signed result
 tables, reads and writes on administration, moderation, ban-list and telemetry tables, sequence usage

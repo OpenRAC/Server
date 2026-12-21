@@ -209,12 +209,12 @@ final class Analytics {
         var evidence = event.evidence();
         sql.update("""
                 INSERT INTO telemetry_events(happened, server_id, room, account_id, session_id, event_type, reason, channel, amount, round_no,
-                    registration, fair_source, fair_evidence, reporter, report_weight, verdict)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    registration, fair_source, fair_evidence, reporter, report_weight, verdict, result_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, time, server, event.room(), event.account(), event.session(), event.type().name(), event.reason(), event.channel(), event.count(),
                 event.round(), registration, FairPlay.source(event), evidence == null ? null : Router.json.toJson(evidence),
                 evidence == null ? 0 : evidence.reporter(), FairPlay.weight(sql, registration, evidence, time),
-                evidence != null && evidence.mask() != 0 ? "PENDING" : "OBSERVED");
+                evidence != null && evidence.mask() != 0 ? "PENDING" : "OBSERVED", event.resultId());
     }
 
     /**
