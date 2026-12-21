@@ -37,7 +37,7 @@ operator access. Use `GET /v1/health` to check the API, DB and hub individually.
 5. Start each region in `MODE=region`. Set `ADMIN_ACTIONS=true` on participating regions.
    Give trusted deployments a separate, randomly generated `OFFICIAL_SERVER_KEY` matching the
    hub's setting to display the official flag. Keep that credential private to these machines.
-   A region can opt in without being official. Legacy registrations remain visible with no
+   A region can opt in without being official. Private hubs also list legacy registrations with no
    extension bits. Set `ALLOW_PLAIN=false` once all game clients support TLS.
 
 ```sh
@@ -102,6 +102,13 @@ running, with the same `TLS_DIRECTORY`. A private Unix socket under `api/local` 
 the in-memory store. All mode shares the hub accounts. Separate memory processes receive
 only public directory information, so provision the admin password locally. Roles, sessions,
 audit and history in this mode are ephemeral. Use PostgreSQL on a live service.
+
+## Signed ban lists
+
+Owners can manage [signed account subscriptions](ban-lists.md) through the
+API and CLI. Viewers can inspect freshness and preview the last verified
+entries. Official hubs require at least one approved, current subscription
+without exceptions and a region policy receipt.
 
 ## Login and recovery
 

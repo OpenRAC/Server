@@ -3,6 +3,7 @@ package com.openrac.api;
 import com.openrac.hub.moderation.banlist.ListFetcher;
 import com.openrac.hub.moderation.banlist.SubscriptionStore;
 import com.openrac.hub.moderation.banlist.SubscriptionStore.Subscription;
+import com.openrac.identity.PlayerKeys;
 import com.openrac.utils.logger.Log;
 
 import java.util.Set;
@@ -64,8 +65,11 @@ final class BanListPoller implements AutoCloseable {
             result[0] = store.finish(source, response, System.currentTimeMillis());
             if (result[0] == null) return;
 
-            long serial = store.find(source.issuer()).serial();
-            Operators.audit(tx, "SYSTEM", "BAN_LIST_FETCH", source.issuer(), "serial=" + serial, result[0], "LOCAL");
+            Subscription current = store.find(source.issuer());
+            String revision = "serial=" + current.serial();
+            // Keep the accepted revision identifiable after the next replacement.
+            if (result[0].equals("UPDATED")) revision += " sha256=" + PlayerKeys.hash(current.document());
+            Operators.audit(tx, "SYSTEM", "BAN_LIST_FETCH", source.issuer(), revision, result[0], "LOCAL");
         });
         if (result[0] == null) return;
 

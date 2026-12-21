@@ -7,6 +7,7 @@ import io.netty.util.NetUtil;
 
 import com.openrac.hub.database.Sql;
 import com.openrac.identity.ServerKey;
+import com.openrac.utils.logger.Log;
 
 import java.time.Clock;
 import java.util.Map;
@@ -85,7 +86,9 @@ final class Router {
             result[0] = ok(body);
         });
         // Only committed policy is distributed. Reconnect retries an interrupted update.
-        if (Set.of("BAN", "UNBAN", "MUTE", "UPDATE_SETTINGS").contains(input.action)) live.refreshPolicy();
+        boolean listChange = input.mutation && input.action.startsWith("BAN_LIST_");
+        if (listChange) Log.info("BAN_LIST_CHANGE action=" + input.action + " target=" + input.target + " actor=" + input.actor + ".");
+        if (listChange || Set.of("BAN", "UNBAN", "MUTE", "UPDATE_SETTINGS").contains(input.action)) live.refreshPolicy();
         if (input.mutation && !input.path.startsWith("/v1/auth/")) live.action(input);
 
         return result[0];
@@ -102,7 +105,7 @@ final class Router {
             input.target = input.parts[1];
             return "RESET_TOTP";
         }
-        if (input.parts.length > 1 && Set.of("servers", "rooms", "players", "matches", "analytics", "bans").contains(input.parts[0])) {
+        if (input.parts.length > 1 && Set.of("servers", "rooms", "players", "matches", "analytics", "bans", "ban-lists").contains(input.parts[0])) {
             input.target = input.parts[1];
             path = "/v1/" + input.parts[0] + "/{}";
             if (input.parts.length > 2) path += "/" + input.parts[2];
@@ -127,6 +130,16 @@ final class Router {
             case "GET /v1/players/{}" -> "PLAYER";
             case "POST /v1/players/{}/notes" -> "NOTES";
             case "POST /v1/players/{}/mute" -> "MUTE";
+            case "GET /v1/ban-lists" -> "BAN_LIST_SUBSCRIPTIONS";
+            case "POST /v1/ban-lists" -> "BAN_LIST_ADD";
+            case "DELETE /v1/ban-lists/{}" -> "BAN_LIST_REMOVE";
+            case "PATCH /v1/ban-lists/{}" -> "BAN_LIST_ROTATE";
+            case "GET /v1/ban-lists/{}/status" -> "BAN_LIST_STATUS";
+            case "GET /v1/ban-lists/{}/preview" -> "BAN_LIST_PREVIEW";
+            case "GET /v1/ban-lists/{}/exceptions" -> "BAN_LIST_EXCEPTIONS";
+            case "POST /v1/ban-lists/{}/exceptions" -> "BAN_LIST_EXEMPT";
+            case "DELETE /v1/ban-lists/{}/exceptions" -> "BAN_LIST_RESTORE";
+            case "POST /v1/ban-list-revocations" -> "BAN_LIST_REVOKE";
             case "GET /v1/bans" -> "BANS";
             case "POST /v1/bans" -> "BAN";
             case "DELETE /v1/bans/{}" -> "UNBAN";
@@ -153,6 +166,8 @@ final class Router {
 
     private Object dispatch(Input input, Sql sql, Auth.Principal actor) {
         if (!Set.of("ROOMS", "AUDIT", "PLAYERS", "MATCHES", "FAIRPLAY", "ANALYTICS").contains(input.action)) input.query();
+
+        if (input.action.startsWith("BAN_LIST_")) return BanLists.dispatch(input, sql, actor.role());
 
         return switch (input.action) {
             case "ME" -> actor.me();

@@ -5,6 +5,133 @@ fetches complete account restrictions from each publisher. The hub and the API p
 verified copies into the existing admission and mute policy. The subscription cache
 contains signed documents. Local bans, mutes, device blocks and IP rules remain local.
 
+## Subscribe and inspect
+
+Start the hub before its [admin API](admin.md). Use one API per hub. A viewer
+can inspect subscriptions, previews and exceptions. Only owners with `SETTINGS`
+can change them or read source URLs. Every mutation requires a reason. The API
+uses the existing admin session, mutation header and append-only audit.
+
+Run [the CLI](../scripts/ban-lists.py) from the repository root with Python 3.10+
+and TLS 1.3. On macOS use a TLS-capable Python installation if the system Python
+lacks TLS 1.3. For the private self-signed API, securely copy its public leaf
+certificate from `data/tls/api/public/cert.pem` to the operator machine. Verify
+the certificate with the API operator before trusting it. For a public CA and a
+matching host, omit `--pin` and set `--api https://admin.example.org:7180`.
+
+The default origin is `https://127.0.0.1:7180`. Supply a current admin session
+token at the hidden prompt or through `OPENRAC_ADMIN_TOKEN` in a private service
+environment. To sign in for one command, put `--user NAME` before the command
+and enter the password and TOTP for an enrolled administrator. The CLI logs out
+that temporary session on completion. Keep tokens and passwords out of command
+arguments. Use `--json` for machine-readable list output.
+
+For an interactive administration screen, run
+`python3 scripts/ban-lists.py --pin "$PIN" --user NAME --interactive`.
+Enter `help` to see commands. Press Enter to refresh, type `status league` or
+`preview league` to inspect a subscription and `quit` to leave. Commands
+also work individually as shown below.
+
+```sh
+# Set PIN to the trusted API leaf file and KEY to the publisher's public key.
+python3 scripts/ban-lists.py --pin "$PIN" add league https://league.example/bans.json "$KEY" --reason "Approved league policy"
+python3 scripts/ban-lists.py --pin "$PIN" list
+python3 scripts/ban-lists.py --pin "$PIN" status league
+python3 scripts/ban-lists.py --pin "$PIN" preview league
+```
+
+The status screen shows the last attempt, highest accepted serial and eligibility.
+A new source starts `PENDING`. Check `lastResult`, `lastSuccess` and `expiresAt`
+before relying on it. The preview shows the last verified snapshot, including
+expired and revoked entries. An empty preview can also mean that the first fetch
+has yet to succeed. A preview's `active` field describes that issuer alone.
+Policy distribution can lag while the hub is unavailable. Check the dashboard's
+`POLICY_PENDING` alert and the hub's `SERVER_PUBLISHED` and `SERVER_WITHDRAWN` logs.
+
+## Conflicts, appeals and changes of trust
+
+A ban from any issuer denies admission. Chat and voice mutes are independent.
+The longest applicable deadline wins for each action. Release by one issuer
+cannot remove another issuer's restriction or a local decision. The regular
+`/v1/bans` resource manages local decisions only. Shared entries go through
+the same policy on login, token checks, session updates and resume.
+
+For a local appeal, exempt a specific account root from one issuer. The
+exception suppresses that issuer's actions for that root across refreshes and
+key rotations until restored or unsubscribed. Local rules still apply. A list
+with exceptions does not count toward official publication.
+
+```sh
+python3 scripts/ban-lists.py --pin "$PIN" exempt league "$ROOT" --reason "Appeal allowed locally"
+python3 scripts/ban-lists.py --pin "$PIN" exceptions league
+python3 scripts/ban-lists.py --pin "$PIN" restore league "$ROOT" --reason "Review complete"
+```
+
+For planned rotation, obtain the new key separately and arrange for the next
+serial to exceed the previous one. Update approved pairs on both services and
+restart them for configuration changes. Rotating the pin clears the old copy
+and ETag immediately. The next fetch uses the new key. A planned rotation
+affects only that issuer. For a compromised authority, revoke the key first.
+Revocation permanently disables the key across all issuers on this hub,
+withdraws their decisions and stops their fetches. Recovery requires a
+different pin. Protect the PostgreSQL backup containing this revocation state.
+
+```sh
+python3 scripts/ban-lists.py --pin "$PIN" revoke "$KEY" --reason "Issuer reported compromise"
+python3 scripts/ban-lists.py --pin "$PIN" rotate league "$NEW_KEY" --reason "Replacement confirmed"
+python3 scripts/ban-lists.py --pin "$PIN" remove league --reason "Retired subscription"
+```
+
+Removal drops this issuer's cache, exceptions and policy contribution. The
+serial floor survives rotation, revocation and removal. Resubscribing needs a
+higher signed revision. A delayed response from before a change is discarded.
+
+## API resources
+
+See the [v1 contract](api/openapi.yaml) for request bodies and pagination.
+Each change is audited in the same transaction. Filter the audit by issuer
+or, for a key revocation, by public key. Automatic fetches use actor `SYSTEM`
+and action `BAN_LIST_FETCH`.
+
+| Resource | Use |
+|---|---|
+| `GET /v1/ban-lists` | List subscriptions and status |
+| `POST /v1/ban-lists` | Add issuer, URL and public key |
+| `GET /v1/ban-lists/{issuer}/status` | Read fetch state and signed dates |
+| `GET /v1/ban-lists/{issuer}/preview` | Inspect cached entries and their local effect |
+| `PATCH /v1/ban-lists/{issuer}` | Rotate the pin |
+| `DELETE /v1/ban-lists/{issuer}` | Unsubscribe |
+| `GET`, `POST`, `DELETE /v1/ban-lists/{issuer}/exceptions` | List, add or remove local exceptions |
+| `POST /v1/ban-list-revocations` | Revoke a public key permanently |
+
+## Official hub publication
+
+Set `OFFICIAL_HUB=true` on the official hub. Set `BAN_LIST_AUTHORITIES` on
+the hub and API to the same comma-separated `issuer=publicKey` pairs. The hub
+checks its own allowlist. An empty allowlist with official mode enabled
+publishes no servers. The default private hub keeps its existing publication
+behavior. The `OFFICIAL_SERVER_KEY` credential controls the region badge
+independently of this rule.
+
+A region must enable `ADMIN_ACTIONS=true` and acknowledge the hub's current
+policy on its TLS registration. The hub publishes the region only while
+at least one approved subscription has a fresh, signature-verified copy
+and no local exceptions. A signed empty list qualifies. Each region follows
+the hub's shared subscriptions. A receipt confirms application by a cooperating
+server and cannot attest to the behavior of a modified game server.
+
+A failed fetch, exception, key rotation, revocation or removal can disqualify
+the last eligible source. When the hub receives that policy, it removes the
+region from both REGIONS and SERVERS, keeping its admin connection active.
+An expired listing also disappears on the hub's one-second sweep without API
+contact. When eligibility returns the hub publishes the region after a new
+receipt. A confirmed unchanged policy needs no new receipt during a refresh.
+
+Upgrade the hub and API together. A legacy API supplies no eligibility claims.
+A legacy region without admin actions can still register but remains hidden
+on official hubs. The [operator protocol](protocol.md#operator-link-and-telemetry)
+uses the existing authenticated command and reply frames.
+
 ## Publisher format
 
 Serve a UTF-8 JSON object at a stable HTTPS URL. Here is the unsigned `list` object
@@ -63,31 +190,3 @@ history. The API and hub recheck signatures when loading policies after a restar
 Without PostgreSQL, the API's in-memory subscriptions, revocations and audit
 disappear when the API stops. Regions can enforce already received deadlines
 during an outage. New decisions reach them when the administrative link recovers.
-
-## Official hub publication
-
-Set `OFFICIAL_HUB=true` on the official hub. Set `BAN_LIST_AUTHORITIES` on
-the hub and API to the same comma-separated `issuer=publicKey` pairs. The hub
-checks its own allowlist. An empty allowlist with official mode enabled
-publishes no servers. The default private hub keeps its existing publication
-behavior. The `OFFICIAL_SERVER_KEY` credential controls the region badge
-independently of this rule.
-
-A region must enable `ADMIN_ACTIONS=true` and acknowledge the hub's current
-policy on its TLS registration. The hub publishes the region only while
-at least one approved subscription has a fresh, signature-verified copy
-and no local exceptions. A signed empty list qualifies. Each region follows
-the hub's shared subscriptions. A receipt confirms application by a cooperating
-server and cannot attest to the behavior of a modified game server.
-
-A failed fetch, exception, key rotation, revocation or removal can disqualify
-the last eligible source. When the hub receives that policy, it removes the
-region from both REGIONS and SERVERS, keeping its admin connection active.
-An expired listing also disappears on the hub's one-second sweep without API
-contact. When eligibility returns the hub publishes the region after a new
-receipt. A confirmed unchanged policy needs no new receipt during a refresh.
-
-Upgrade the hub and API together. A legacy API supplies no eligibility claims.
-A legacy region without admin actions can still register but remains hidden
-on official hubs. The [operator protocol](protocol.md#operator-link-and-telemetry)
-uses the existing authenticated command and reply frames.

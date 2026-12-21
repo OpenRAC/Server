@@ -810,6 +810,337 @@ paths:
           $ref: '#/components/responses/Error422'
         '429':
           $ref: '#/components/responses/Error429'
+  /v1/ban-lists:
+    get:
+      operationId: banLists
+      tags: [Moderation]
+      summary: List subscriptions and freshness in issuer order
+      x-permission: READ
+      parameters:
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BanListPage'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+    post:
+      operationId: subscribeBanList
+      tags: [Moderation]
+      summary: Pin an issuer and schedule its first fetch
+      x-permission: SETTINGS
+      parameters:
+      - $ref: '#/components/parameters/Header'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateBanList'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/ban-lists/{issuer}:
+    parameters:
+    - $ref: '#/components/parameters/BanListIssuer'
+    patch:
+      operationId: rotateBanListKey
+      tags: [Moderation]
+      summary: Replace the pin and discard the previous signed copy
+      x-permission: SETTINGS
+      parameters:
+      - $ref: '#/components/parameters/Header'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BanListKeyChange'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+    delete:
+      operationId: removeBanList
+      tags: [Moderation]
+      summary: Remove a subscription and its exceptions while retaining the serial floor
+      x-permission: SETTINGS
+      parameters:
+      - $ref: '#/components/parameters/Header'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Reason'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/ban-lists/{issuer}/status:
+    parameters:
+    - $ref: '#/components/parameters/BanListIssuer'
+    get:
+      operationId: banListStatus
+      tags: [Moderation]
+      summary: Inspect last attempt, signed expiry, freshness and eligibility
+      x-permission: READ
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BanListStatus'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/ban-lists/{issuer}/preview:
+    parameters:
+    - $ref: '#/components/parameters/BanListIssuer'
+    get:
+      operationId: previewBanList
+      tags: [Moderation]
+      summary: Preview the last verified entries including releases and exemptions
+      x-permission: READ
+      parameters:
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BanListPreviewPage'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/ban-lists/{issuer}/exceptions:
+    parameters:
+    - $ref: '#/components/parameters/BanListIssuer'
+    get:
+      operationId: banListExceptions
+      tags: [Moderation]
+      summary: List roots exempted from this issuer
+      x-permission: READ
+      parameters:
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BanListExceptionPage'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+    post:
+      operationId: exemptFromBanList
+      tags: [Moderation]
+      summary: Exempt a root from this issuer only
+      x-permission: SETTINGS
+      parameters:
+      - $ref: '#/components/parameters/Header'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BanListExceptionChange'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+    delete:
+      operationId: restoreBanListAccount
+      tags: [Moderation]
+      summary: Remove a local exception for this issuer
+      x-permission: SETTINGS
+      parameters:
+      - $ref: '#/components/parameters/Header'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BanListExceptionChange'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/ban-list-revocations:
+    post:
+      operationId: revokeBanListAuthority
+      tags: [Moderation]
+      summary: Permanently withdraw one signing key across all subscriptions
+      x-permission: SETTINGS
+      parameters:
+      - $ref: '#/components/parameters/Header'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BanListKeyChange'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
   /v1/bans:
     get:
       operationId: bans
@@ -1417,6 +1748,12 @@ components:
       scheme: bearer
       bearerFormat: Opaque session
   parameters:
+    BanListIssuer:
+      name: issuer
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/BanListIssuer'
     Header:
       name: X-OpenRAC-Admin
       in: header
@@ -1486,7 +1823,7 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
     Error409:
-      description: LAST_OWNER, HOST_PASSWORD_REQUIRED, ACTIONS_DISABLED, ACTION_TIMEOUT, ACTION_FAILED, UNAVAILABLE
+      description: BAN_LIST_CONFLICT, LAST_OWNER, HOST_PASSWORD_REQUIRED, ACTIONS_DISABLED, ACTION_TIMEOUT, ACTION_FAILED, UNAVAILABLE
       content:
         application/json:
           schema:
@@ -2229,6 +2566,128 @@ components:
       - chat
       - voice
       - reason
+    BanListIssuer:
+      type: string
+      pattern: '^[a-z][a-z0-9_-]{0,63}$'
+    BanListPublicKey:
+      type: string
+      description: Raw Ed25519 public key as lower-case hex.
+      pattern: '^[0-9a-f]{64}$'
+    CreateBanList:
+      type: object
+      additionalProperties: false
+      required: [issuer, url, publicKey, reason]
+      properties:
+        issuer:
+          $ref: '#/components/schemas/BanListIssuer'
+        url:
+          type: string
+          format: uri
+          maxLength: 1024
+          description: Absolute HTTPS URL without credentials, query or fragment.
+        publicKey:
+          $ref: '#/components/schemas/BanListPublicKey'
+        reason: {type: string, minLength: 1, maxLength: 512}
+    BanListKeyChange:
+      type: object
+      additionalProperties: false
+      required: [publicKey, reason]
+      properties:
+        publicKey:
+          $ref: '#/components/schemas/BanListPublicKey'
+        reason: {type: string, minLength: 1, maxLength: 512}
+    BanListExceptionChange:
+      type: object
+      additionalProperties: false
+      required: [account, reason]
+      properties:
+        account:
+          $ref: '#/components/schemas/BanListPublicKey'
+        reason: {type: string, minLength: 1, maxLength: 512}
+    BanListStatus:
+      type: object
+      additionalProperties: false
+      required: [issuer, publicKey, serial, status, lastResult, stale, eligible, entries, exceptions]
+      properties:
+        issuer:
+          $ref: '#/components/schemas/BanListIssuer'
+        url:
+          type: string
+          format: uri
+          description: Visible only with SETTINGS.
+        publicKey:
+          $ref: '#/components/schemas/BanListPublicKey'
+        serial:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Highest accepted issuer revision, zero before first acceptance.
+        status:
+          type: string
+          enum: [PENDING, FRESH, STALE, EXPIRED, INVALID, REVOKED]
+        lastResult:
+          type: string
+          description: Last HTTP or validation result, or PENDING or REVOKED.
+        stale: {type: boolean}
+        eligible:
+          type: boolean
+          description: Meets the API host's configured approval and freshness checks. The hub checks its own pins.
+        lastFetch: {type: string, format: date-time}
+        lastSuccess: {type: string, format: date-time}
+        issuedAt: {type: string, format: date-time}
+        expiresAt: {type: string, format: date-time}
+        entries: {type: integer, minimum: 0, maximum: 256}
+        exceptions: {type: integer, minimum: 0}
+    BanListEntry:
+      type: object
+      additionalProperties: false
+      required: [account, action, reason, startsAt, duration, expiresAt, appeal, revoked, exempt, active]
+      properties:
+        account:
+          $ref: '#/components/schemas/BanListPublicKey'
+        action:
+          type: string
+          enum: [BAN, MUTE_CHAT, MUTE_VOICE]
+        reason: {type: string}
+        startsAt: {type: string, format: date-time}
+        duration: {type: integer, format: int64, minimum: 1}
+        expiresAt: {type: string, format: date-time}
+        appeal: {type: string}
+        revoked: {type: boolean}
+        exempt: {type: boolean}
+        active:
+          type: boolean
+          description: This issuer contributes this rule to the effective policy.
+    BanListPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/BanListStatus'
+        nextCursor: {type: string}
+    BanListPreviewPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/BanListEntry'
+        nextCursor: {type: string}
+    BanListExceptionPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/BanListPublicKey'
+        nextCursor: {type: string}
     Ban:
       type: object
       additionalProperties: false

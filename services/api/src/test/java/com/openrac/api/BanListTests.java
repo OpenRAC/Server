@@ -14,13 +14,16 @@ import com.openrac.hub.database.Database;
 import com.openrac.hub.database.Sql;
 import com.openrac.hub.moderation.banlist.BanList;
 import com.openrac.hub.moderation.banlist.ListFetcher;
+import com.openrac.hub.moderation.banlist.ListPolicy;
 import com.openrac.hub.moderation.banlist.SubscriptionStore;
 import com.openrac.hub.moderation.banlist.SubscriptionStore.Subscription;
 import com.openrac.identity.ServerKey;
 import com.openrac.net.packets.model.Admin;
 
 import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
 import java.security.KeyPairGenerator;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
@@ -144,6 +147,21 @@ class BanListTests {
     @DisplayName("Canonical signed snapshots")
     class ValidationTests {
         @Test
+        @DisplayName("The documented publisher encoding verifies independently of the reference encoder")
+        void testFormat() {
+            String body = """
+                    {"issuer":"one","serial":1,"issuedAt":%d,"expiresAt":%d,"entries":[{"account":"%s","action":"MUTE_CHAT",\
+                    "reason":"Test","startsAt":%d,"duration":300,"appeal":"Contact the operator","revoked":false}]}\
+                    """.formatted(now - 1, now + 3600, ROOT, now - 1);
+            String signature = first.sign(("openrac-ban-list-v1:" + body).getBytes(StandardCharsets.UTF_8));
+            String document = "{\"list\":" + body + ",\"signature\":\"" + signature + "\"}";
+            Assertions.assertEquals("UPDATED", receive("one", document));
+            Assertions.assertEquals(document, signed("one", 1, first, entry(BanList.Action.MUTE_CHAT, 300, false)));
+            Assertions.assertEquals((now + 299) * 1000, limits().chat());
+            Assertions.assertFalse(limits().banned());
+        }
+
+        @Test
         @DisplayName("Reject altered bytes, duplicate properties, non-account scopes, wrong issuers and invalid deadlines")
         void testRejections() {
             BanList.Entry ban = entry(BanList.Action.BAN, 120, false);
@@ -202,6 +220,9 @@ class BanListTests {
                 Assertions.assertTrue(limits().banned());
                 Assertions.assertEquals("EXPIRED", store.finish(stale, new ListFetcher.Response(304, null, ""), start + 3_600_000));
                 Assertions.assertEquals(doc, store.find("one").document());
+                List<Admin.Rule> rules = new ArrayList<>();
+                Assertions.assertEquals("", ListPolicy.append(storage.sql, start + 3_600_000, rules));
+                Assertions.assertTrue(rules.isEmpty());
             }
         }
     }
