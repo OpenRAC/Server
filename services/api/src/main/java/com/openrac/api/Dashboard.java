@@ -178,7 +178,8 @@ final class Dashboard {
         return Map.of("ok", true);
     }
 
-    private Admin.Server server(int id) {
+    private Admin.Server server(long id) {
+        if (id > Integer.MAX_VALUE) throw Problem.invalid();
         if (!online()) throw Problem.unavailable();
 
         return current.servers().stream().filter(server -> server.id() == id).findFirst().orElseThrow(Problem::missing);
@@ -207,7 +208,7 @@ final class Dashboard {
 
         return switch (input.action) {
             case "SERVERS" -> input.page(snapshot.servers().stream().map(this::describe).toList());
-            case "SERVER" -> describe(server(Math.toIntExact(Input.id(input.target))));
+            case "SERVER" -> describe(server(Input.id(input.target)));
             case "SESSIONS" -> input.page(sessions(0));
             case "ROOMS", "ROOM" -> roomList(input, sql, snapshot);
             default -> throw Problem.missing();
@@ -265,7 +266,7 @@ final class Dashboard {
             }
         }
         for (Admin.Member member : current.logins())
-            if (!seen.contains(member.account()) && (id == 0 || id == member.account())) sessions.add(member(0, member));
+            if (seen.add(member.account()) && (id == 0 || id == member.account())) sessions.add(member(0, member));
 
         return sessions;
     }
@@ -350,6 +351,7 @@ final class Dashboard {
         Map<String, Integer> games = new HashMap<>();
         Map<String, Integer> discs = new HashMap<>();
         Map<String, Integer> states = new HashMap<>();
+        Set<Long> seen = new HashSet<>();
         List<String> alerts = new ArrayList<>();
         if (!online()) alerts.add("HUB_DOWN");
         if (dirty) alerts.add("POLICY_PENDING");
@@ -364,10 +366,17 @@ final class Dashboard {
             for (Admin.Member member : members(region)) {
                 if (member.away()) continue;
 
+                seen.add(member.account());
                 games.merge(families.getOrDefault(member.room(), "LOBBY"), 1, Integer::sum);
                 discs.merge(member.disc().name(), 1, Integer::sum);
             }
             if (region.lastReport() < System.currentTimeMillis() - 30_000) alerts.add("STALE_REPORT_" + region.id());
+        }
+        for (Admin.Member member : snapshot.logins()) {
+            if (!seen.add(member.account())) continue;
+
+            games.merge("LOBBY", 1, Integer::sum);
+            discs.merge(member.disc().name(), 1, Integer::sum);
         }
         long errors = sql.queryOne("""
                 SELECT COALESCE(SUM(amount), 0) FROM telemetry_events WHERE happened >= ? AND
@@ -375,7 +384,7 @@ final class Dashboard {
                 """, row -> row.getLong(1), System.currentTimeMillis() - 300_000);
         if (errors > 0) alerts.add("RECENT_ERRORS");
 
-        return Map.of("playersOnline", sessions(0).size(), "playersByGame", games, "playersByDisc", discs, "roomsByState", states,
+        return Map.of("playersOnline", games.values().stream().mapToInt(Integer::intValue).sum(), "playersByGame", games, "playersByDisc", discs, "roomsByState", states,
                 "matchesInProgress", states.getOrDefault("STARTED", 0), "serversUp", snapshot.servers().size(), "serversDown", offline,
                 "hub", online() ? "UP" : "DOWN", "errorsPerMinute", errors / 5.0, "alerts", alerts);
     }

@@ -68,6 +68,9 @@ final class Analytics {
             for (Admin.Member login : snapshot.logins()) {
                 if (accounts.add(login.account())) {
                     activity(sql, login, now);
+                    groups.merge("game:LOBBY", 1, Integer::sum);
+                    groups.merge("disc:" + login.disc().name(), 1, Integer::sum);
+                    groups.merge("region:HUB", 1, Integer::sum);
                     hubOnly++;
                 }
             }

@@ -13,6 +13,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -177,10 +178,16 @@ final class Moderation {
         String actor = input.get("actor");
         String action = input.get("action");
         String target = input.get("target");
-        return input.slice(sql.queryAll("""
+        // Reading addresses appends a reveal. Seek below the last visible id.
+        long before = input.get("cursor").isEmpty() ? Long.MAX_VALUE : Input.id(input.get("cursor"));
+        int limit = input.limit();
+        List<Map<String, Object>> rows = sql.queryAll("""
                 SELECT * FROM admin_audit WHERE (? = '' OR actor = ?) AND (? = '' OR action = ?) AND (? = '' OR target = ?) AND happened >= ?
-                ORDER BY id DESC LIMIT ? OFFSET ?
-                """, Moderation::auditRow, actor, actor, action, action, target, target, input.time("from", 0), input.limit() + 1, input.offset()));
+                AND id < ? ORDER BY id DESC LIMIT ?
+                """, Moderation::auditRow, actor, actor, action, action, target, target, input.time("from", 0), before, limit + 1);
+        if (rows.size() <= limit) return Map.of("items", rows);
+
+        return Map.of("items", rows.subList(0, limit), "nextCursor", rows.get(limit - 1).get("id").toString());
     }
 
     static Map<String, Object> auditRow(ResultSet row) throws SQLException {

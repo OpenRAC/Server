@@ -226,7 +226,20 @@ class ApiTests {
             request(422, "GET", "matches?from=bad", null);
             request(404, "GET", "players/999", null);
             request(404, "GET", "servers/999", null);
+            request(422, "GET", "servers/2147483648", null);
             request(404, "GET", "matches/999", null);
+        }
+
+        @Test
+        @DisplayName("Revealing audit addresses cannot move a page underneath its reader")
+        void testAuditCursor() {
+            get("sessions/live");
+            JsonObject first = get("audit?limit=1");
+            JsonObject second = get("audit?limit=1&cursor=" + first.get("nextCursor").getAsString());
+            long newest = first.getAsJsonArray("items").get(0).getAsJsonObject().get("id").getAsLong();
+            long older = second.getAsJsonArray("items").get(0).getAsJsonObject().get("id").getAsLong();
+            Assertions.assertTrue(older < newest);
+            request(422, "GET", "audit?cursor=bad", null);
         }
 
         @Test
