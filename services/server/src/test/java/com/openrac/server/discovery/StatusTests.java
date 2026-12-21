@@ -8,9 +8,13 @@ import io.netty.channel.embedded.EmbeddedChannel;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
+import com.openrac.hub.net.HubChannelInitializer;
 import com.openrac.net.EmbeddedPeer;
 import com.openrac.net.NetworkConstants;
+import com.openrac.net.packets.DiscRegion;
 import com.openrac.net.packets.Packets;
 import com.openrac.net.packets.model.InputBuffer;
 import com.openrac.net.packets.out.HelloPacket;
@@ -61,25 +65,49 @@ class StatusTests {
             Assertions.assertThrows(IllegalArgumentException.class, () -> new Status.Settings(false, false, bad, "Privacy", List.of()));
     }
 
+    private static HelloPacket hello(int flags) {
+        HelloPacket packet = new HelloPacket("rac3-online-1", "Player", flags, 1, "12345678", DiscRegion.PAL, 16);
+        packet.writeString("none");
+        return packet;
+    }
+
+    @ParameterizedTest
+    @CsvSource({"126, true, true", "62, true, false", "94, false, true", "30, false, false", "0, false, false"})
+    void gameOfferAppendsOnlyRequestedFieldsInWireOrder(int flags, boolean policy, boolean chat) {
+        EmbeddedPeer peer = new EmbeddedPeer(new ServerChannelInitializer());
+        try {
+            peer.send(flags == 0 ? new HelloPacket("1", "Player") : hello(flags));
+            int id = peer.receive(Packets.HELLO).readInt();
+            InputBuffer offer = peer.receive(Packets.UDP);
+
+            offer.readLong();
+            offer.readInt();
+            offer.readUnsignedByte();
+            offer.readLong();
+            if (policy) Assertions.assertEquals(Status.settings().policy(), offer.readString());
+            if (chat) Assertions.assertEquals(1, offer.readUnsignedByte());
+            Assertions.assertEquals(0, offer.size());
+            Assertions.assertEquals(chat, SessionRegistry.get(id).canChat());
+            peer.assertSilent();
+        } finally {
+            peer.channel.finishAndReleaseAll();
+        }
+    }
+
     @Test
-    void policyTrailerRequiresTheClientBit() {
-        for (int features : List.of(30, 30 | NetworkConstants.CLIENT_POLICY)) {
-            EmbeddedPeer peer = new EmbeddedPeer(new ServerChannelInitializer());
-
-            try {
-                peer.send(new HelloPacket("rac3-online-1", "Player", features));
-                peer.receive(Packets.HELLO);
-                InputBuffer offer = peer.receive(Packets.UDP);
-
-                offer.readLong();
-                offer.readInt();
-                offer.readUnsignedByte();
-                offer.readLong();
-                if (features == 62) Assertions.assertEquals(Status.settings().policy(), offer.readString());
-                Assertions.assertEquals(0, offer.size());
-            } finally {
-                peer.channel.finishAndReleaseAll();
-            }
+    void hubOfferEndsAtTheResumeTokenEvenWhenBothExtensionsAreRequested() {
+        EmbeddedPeer peer = new EmbeddedPeer(new HubChannelInitializer());
+        try {
+            peer.send(hello(126));
+            peer.receive(Packets.HELLO);
+            InputBuffer offer = peer.receive(Packets.UDP);
+            Assertions.assertEquals(0, offer.readLong());
+            Assertions.assertEquals(0, offer.readInt());
+            Assertions.assertNotEquals(0, offer.readUnsignedByte() & NetworkConstants.FEATURE_SERVERS);
+            Assertions.assertEquals(0, offer.readLong());
+            Assertions.assertEquals(0, offer.size());
+        } finally {
+            peer.channel.finishAndReleaseAll();
         }
     }
 

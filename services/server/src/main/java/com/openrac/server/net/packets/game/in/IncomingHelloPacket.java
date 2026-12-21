@@ -105,12 +105,13 @@ public class IncomingHelloPacket extends IncomingPacket {
 
         // Shipped clients read hello as it was, so UDP comes separately.
         UdpPacket offer = new UdpPacket(session.getToken(), Constants.PORT, Constants.FEATURES | keyFeature, session.getResumeToken());
-        // The client removes the final chat byte before checking the policy from discovery.
+        // Clients consume the final chat byte before checking the discovery policy.
         if ((features & NetworkConstants.CLIENT_POLICY) != 0) offer.writeString(Status.settings().policy());
         if ((features & NetworkConstants.CLIENT_CHAT) != 0) {
             session.enableChat(keyFeature != 0);
             offer.writeUnsignedByte(NetworkConstants.OFFER_CHAT);
         }
+        Log.debug("Game offer session=" + session.getId() + " clientFlags=" + features);
         session.send(offer);
     }
 
