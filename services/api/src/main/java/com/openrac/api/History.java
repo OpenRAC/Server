@@ -141,7 +141,10 @@ final class History {
                         "voice", row.getBoolean("voice"), "reason", row.getString("reason")), id));
         profile.put("kicks", sql.queryAll("SELECT * FROM admin_audit WHERE target = ? AND action = 'KICK' AND result = 'OK' ORDER BY id DESC LIMIT 100",
                 Moderation::auditRow, Long.toString(id)));
-        profile.put("fairplay", sql.queryAll("SELECT * FROM telemetry_events WHERE account_id = ? ORDER BY id DESC LIMIT 100", History::rowEvent, id));
+        profile.put("fairplay", sql.queryAll("""
+                SELECT * FROM telemetry_events WHERE account_id = ? AND (event_type IN ('REFUSAL','MOD_REFUSAL','SUSPICIOUS')
+                OR (event_type = 'INTEGRITY' AND reason <> 'PASS')) ORDER BY id DESC LIMIT 100
+                """, History::rowEvent, id));
         if (memory) {
             MemoryStatsStore store = StatsController.memory();
             profile.put("stats", store.rows(id, false));
