@@ -105,7 +105,7 @@ public class UiController {
         // A session that never asked for screens has no description.
         Description description = session.getUiFamily() == null ? null : find(session.getUiFamily());
 
-        // Even an action named like an administration command only looks up a notice.
+        /* Even an action named like an administration command only looks up a notice. */
         if (description == null || !UiSchema.identifier(key) || !description.notices().containsKey(key)) {
             Log.info("UI drop=unknown-action session=" + session.getId());
             return;
@@ -155,7 +155,7 @@ public class UiController {
         if (!block.has("notices")) return notices;
         if (!block.get("notices").isJsonObject()) throw new JsonParseException("invalid notices");
 
-        for (var entry : block.getAsJsonObject("notices").entrySet()) {
+        for (Map.Entry<String, JsonElement> entry : block.getAsJsonObject("notices").entrySet()) {
             if (!UiSchema.identifier(entry.getKey())) throw new JsonParseException("invalid notice key");
             notices.put(entry.getKey(), UiSchema.text(entry.getValue(), Constants.MAX_CHAT_LENGTH));
         }

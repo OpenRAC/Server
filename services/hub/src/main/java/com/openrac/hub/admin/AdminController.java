@@ -3,8 +3,8 @@ package com.openrac.hub.admin;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelFutureListener;
 
-import com.openrac.hub.accounts.MemoryAccountStore;
 import com.openrac.hub.accounts.AccountController;
+import com.openrac.hub.accounts.MemoryAccountStore;
 import com.openrac.hub.moderation.banlist.Eligibility;
 import com.openrac.hub.servers.GameServer;
 import com.openrac.hub.servers.ServerController;
@@ -52,7 +52,7 @@ public final class AdminController {
                 || !action.id().matches("[0-9a-f-]{36}") || action.subject().length() > 64 || !action.room().matches("[A-Z0-9]{0,6}")
                 || action.reason().isBlank() || action.reason().getBytes(StandardCharsets.UTF_8).length > NetworkConstants.ACTION_REASON_BYTES || action.reason().chars().anyMatch(Character::isISOControl)
                 || action.evidence().size() > NetworkConstants.MAX_EVIDENCE || !List.of("OK", "DENIED").contains(action.decision())) throw new BufferUnderflowException();
-        for (var proof : action.evidence())
+        for (Admin.Evidence proof : action.evidence())
             if (!PlayerKeys.valid(proof.digest()) || proof.record().length() > 512) throw new BufferUnderflowException();
         if (submissions.size() < 512) submissions.putIfAbsent(action.id(), new Admin.Submission(server.getId(), Admin.scope(registered), action));
     }
@@ -161,7 +161,7 @@ public final class AdminController {
             }
             events.add(event);
         }
-        // A separate optional field keeps old hubs from processing claims as server observations.
+        /* A separate optional field keeps old hubs from processing claims as server observations. */
         for (Admin.Event flag : sample.flags()) {
             if (flag == null || flag.room() == null || flag.type() != Admin.Kind.SUSPICIOUS || flag.match() != null || flag.evidence() == null
                     || flag.count() != 1 || flag.round() != 0 || flag.account() < 0 || !flag.room().matches("[A-Z0-9]{6}")

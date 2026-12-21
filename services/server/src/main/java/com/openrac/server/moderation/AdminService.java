@@ -58,7 +58,7 @@ public final class AdminService {
             packet.writeUnsignedByte(members.size());
             for (Session member : members) {
                 int actions = 0;
-                for (var operation : Admin.Operation.values()) if (permitted(viewer, member, operation)) actions |= 1 << operation.ordinal();
+                for (Admin.Operation operation : Admin.Operation.values()) if (permitted(viewer, member, operation)) actions |= 1 << operation.ordinal();
                 packet.writeInt(member.getId());
                 packet.writeShort((short)actions);
                 packet.writeString(member.getPlayerKey());
@@ -109,7 +109,7 @@ public final class AdminService {
     private static boolean submit(Session actor, Session target, int id, Admin.Operation op, int seconds, String reason,
                                   List<Admin.Evidence> evidence, boolean ok) {
         Log.info("Moderation session=" + actor.getId() + " target=" + id + " action=" + op + " allowed=" + ok);
-        // Standalone servers have no panel or durable roles. Preserve their native host kick.
+        /* Standalone servers have no panel or durable roles. Preserve their native host kick. */
         if (!HubController.moderates()) {
             // A disconnected managed region must not silently become a standalone moderator.
             if (HubController.requiresAudit()) return false;
@@ -141,8 +141,8 @@ public final class AdminService {
         if (actor == null || actor.getAccountId() != action.actor()) return;
         boolean accepted = result.message().equals("OK") || result.message().equals("DUPLICATE");
         if (accepted && action.operation() == Admin.Operation.KICK) {
-            // Search the original party, including seats waiting to resume. A late result
-            // must never follow the target into another party or remove a replacement.
+            /* Search the original party, including seats waiting to resume. A late result
+             * must never follow the target into another party or remove a replacement. */
             Party party = actor.getParty();
             Session target = party == null || !party.getCode().equals(action.room()) ? null : party.getMembers().stream()
                     .filter(member -> member.getId() == action.member() && member.getAccountId() == action.target()).findFirst().orElse(null);

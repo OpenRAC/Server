@@ -1,5 +1,6 @@
 package com.openrac.api;
 
+import com.openrac.fairplay.Evidence;
 import com.openrac.hub.database.Sql;
 import com.openrac.net.packets.model.Admin;
 import com.openrac.system.Environment;
@@ -206,7 +207,7 @@ final class Analytics {
             event.match().players().stream().map(Admin.Participant::account).filter(id -> id > 0).distinct()
                     .forEach(id -> sql.update("INSERT INTO fair_matches VALUES (?, ?, ?)", registration, id, time));
         }
-        var evidence = event.evidence();
+        Evidence evidence = event.evidence();
         sql.update("""
                 INSERT INTO telemetry_events(happened, server_id, room, account_id, session_id, event_type, reason, channel, amount, round_no,
                     registration, fair_source, fair_evidence, reporter, report_weight, verdict, result_id)

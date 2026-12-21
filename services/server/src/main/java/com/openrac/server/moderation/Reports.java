@@ -17,6 +17,7 @@ import java.util.Base64;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 
 /** Recipient-local receipts for canonical records before the display filter. Never retain audio. */
@@ -39,7 +40,7 @@ public final class Reports {
 
     public synchronized void add(int sender, boolean chat, Admin.Evidence proof) {
         expire(proof.time());
-        // Base64 is ASCII. Account for the digest, id, timestamps and JSON framing as well.
+        /* Base64 is ASCII. Account for the digest, id, timestamps and JSON framing as well. */
         int size = proof.record().length() + 192;
         if (size > NetworkConstants.EVIDENCE_BYTES) return;
         while (bytes + size > NetworkConstants.EVIDENCE_BYTES) bytes -= ledger.removeFirst().size;
@@ -49,7 +50,7 @@ public final class Reports {
 
     /** Capture the server-observed change once, without recording a name or chat in telemetry. */
     public static void event(List<Session> audience, Opcodes.Party op, int session, int value) {
-        var event = record(ByteBuffer.allocate(9).put((byte)op.ordinal()).putInt(session).putInt(value).array(), System.currentTimeMillis());
+        Admin.Evidence event = record(ByteBuffer.allocate(9).put((byte)op.ordinal()).putInt(session).putInt(value).array(), System.currentTimeMillis());
         for (Session peer : audience) if (peer.filters() && !peer.isAway()) peer.reports.add(session, false, event);
     }
 
@@ -70,7 +71,7 @@ public final class Reports {
         int count = in.readUnsignedByte();
         if (count > NetworkConstants.MAX_EVIDENCE || in.size() != count * (Long.BYTES + NetworkConstants.EVIDENCE_DIGEST_BYTES)) throw new BufferUnderflowException();
         List<Admin.Evidence> selected = new ArrayList<>();
-        var seen = new HashSet<Long>();
+        Set<Long> seen = new HashSet<Long>();
         while (count-- > 0) {
             long id = in.readLong();
             byte[] digest = new byte[NetworkConstants.EVIDENCE_DIGEST_BYTES];

@@ -4,8 +4,8 @@ import at.favre.lib.crypto.bcrypt.BCrypt;
 
 import com.openrac.hub.Constants;
 import com.openrac.hub.database.Sql;
-import com.openrac.system.Environment;
 import com.openrac.net.packets.model.Roles;
+import com.openrac.system.Environment;
 
 import java.io.Console;
 import java.io.DataInputStream;
@@ -21,8 +21,8 @@ import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.Arrays;
 import java.util.Locale;
-import java.util.Set;
 import java.util.Map;
+import java.util.Set;
 
 /** Host-only role management. In memory mode a private local socket reaches the running store. */
 
@@ -102,7 +102,7 @@ public final class AdminCli {
                 Operators.lock(tx);
                 long account = Operators.resolve(tx, fields[1]);
                 if (operation.equals("server-role")) {
-                    var role = Roles.valueOf(fields[3].toUpperCase(Locale.ROOT));
+                    Roles role = Roles.valueOf(fields[3].toUpperCase(Locale.ROOT));
                     AdminService.assign(tx, fields[2], account, role);
                     Operators.audit(tx, "HOST", "SERVER_ROLE", fields[2] + "/" + account, role.name(), "OK", "LOCAL");
                     return;

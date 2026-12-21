@@ -85,9 +85,8 @@ public final class ResultOutbox implements AutoCloseable {
                 OutgoingPacket copy = packet(result);
                 Channel hub = links.get(0L);
                 if (hub != null && hub.isWritable()) hub.writeAndFlush(copy);
-                for (Session session : members) {
+                for (Session session : members)
                     if ((session.extensions() & Opcodes.EXT_RESULTS) != 0) session.send(copy);
-                }
                 Log.info("Result stored match=" + match.id() + " slots=" + match.roster().size() + ".");
             } catch (RuntimeException e) {
                 Log.error("Result persistence failed match=" + match.id() + " reason=" + e + ".");

@@ -1,7 +1,5 @@
 package com.openrac.server.hub;
 
-import com.openrac.server.chat.LobbyRooms;
-import com.openrac.server.moderation.AdminService;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelFutureListener;
 
@@ -11,8 +9,13 @@ import com.openrac.net.packets.out.UiPacket;
 import com.openrac.server.Constants;
 import com.openrac.server.Session;
 import com.openrac.server.SessionRegistry;
+import com.openrac.server.chat.LobbyRooms;
+import com.openrac.server.moderation.AdminService;
+import com.openrac.server.party.Party;
 import com.openrac.server.party.PartyController;
 import com.openrac.system.Environment;
+
+import java.util.List;
 
 /** Administrative operations are available only to a consenting region's hub handler. */
 
@@ -53,9 +56,9 @@ public final class RegionAdmin {
                         PartyController.leave(session);
                         session.close();
                     }
-                    for (var room : PartyController.parties()) AdminService.roster(room.getMembers());
+                    for (Party room : PartyController.parties()) AdminService.roster(room.getMembers());
                     for (Session member : SessionRegistry.members()) {
-                        var lobby = LobbyRooms.members(member);
+                        List<Session> lobby = LobbyRooms.members(member);
                         if (!lobby.isEmpty() && lobby.getFirst() == member) AdminService.roster(lobby);
                     }
                     Admin.Settings next = policy.settings();

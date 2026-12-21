@@ -5,8 +5,6 @@ import com.openrac.identity.PlayerKeys;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-import static com.openrac.hub.home.ProfileStore.require;
-
 /** A single pending invitation of each kind per sender. Expiry uses authority time. */
 public final class Inbox {
     static final int LIMIT = 16;
@@ -29,9 +27,9 @@ public final class Inbox {
     void send(ProfileStore.Command command, String text, long now, long expires) {
         expire(now);
         String key = command.action() + command.root();
-        require(!items.containsKey(key) && items.size() < LIMIT, "quota");
+        ProfileStore.require(!items.containsKey(key) && items.size() < LIMIT, "quota");
         long max = command.action().equals("join") ? 600 : 7 * 86400;
-        require(now < expires && expires <= now + max, "expired");
+        ProfileStore.require(now < expires && expires <= now + max, "expired");
         items.put(key, new Message(command.root(), command.action(), command.signed(), text, expires));
     }
 

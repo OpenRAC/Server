@@ -29,14 +29,15 @@ import com.openrac.net.packets.out.ChatPacket;
 import com.openrac.net.packets.out.HelloPacket;
 import com.openrac.net.packets.out.PartyPacket;
 import com.openrac.server.Server;
-import com.openrac.server.hub.HubController;
+import com.openrac.server.Session;
 import com.openrac.server.SessionRegistry;
+import com.openrac.server.hub.HubController;
 import com.openrac.system.Environment;
 
+import java.io.BufferedReader;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.InputStream;
-import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.net.ServerSocket;
 import java.net.Socket;
@@ -201,7 +202,7 @@ class NetworkTests {
                 Assertions.assertEquals("3", audit.get(0).getAsJsonObject().get("actor").getAsString());
                 // The policy broadcast follows the commit receipt. Voice must leave text intact.
                 if (op != Admin.Operation.REPORT) {
-                    var member = SessionRegistry.get(target);
+                    Session member = SessionRegistry.get(target);
                     boolean chat = op == Admin.Operation.MUTE_CHAT;
                     for (int i = 0; i < 200 && (!member.voiceMuted() || member.chatMuted() != chat); i++) Thread.sleep(10);
                     Assertions.assertTrue(member.voiceMuted());
@@ -268,7 +269,7 @@ class NetworkTests {
     private int enterLobby(Socket socket, MemoryAccountStore accounts, long account) throws Exception {
         String token = Factors.token();
         accounts.addSession(PlayerKeys.hash(token), account, Instant.now().plusSeconds(60));
-        var hello = new HelloPacket("1", "Player", NetworkConstants.CLIENT_CHAT | NetworkConstants.CLIENT_EXTENDED, 1, "build", DiscRegion.PAL, 8);
+        HelloPacket hello = new HelloPacket("1", "Player", NetworkConstants.CLIENT_CHAT | NetworkConstants.CLIENT_EXTENDED, 1, "build", DiscRegion.PAL, 8);
         hello.writeString("none");
         hello.writeInt(NetworkConstants.EXT_FILTERS);
         send(socket, hello);
@@ -276,7 +277,7 @@ class NetworkTests {
         receive(socket, Packets.UDP);
         send(socket, new AccountPacket(Opcodes.Account.TOKEN, token));
         Assertions.assertEquals(Opcodes.Account.LOGGED_IN.ordinal(), receive(socket, Packets.ACCOUNT).readUnsignedByte());
-        var card = new OutgoingPacket(Packets.CARD.ordinal());
+        OutgoingPacket card = new OutgoingPacket(Packets.CARD.ordinal());
         card.writeUnsignedByte(1);
         card.writeString("");
         card.writeUnsignedByte(0);
@@ -298,7 +299,7 @@ class NetworkTests {
             int packet = frame.readUnsignedByte();
             if (packet == Packets.ROSTER.ordinal()) continue;
             Assertions.assertEquals(Packets.PARTY.ordinal(), packet);
-            var op = Opcodes.Party.get(frame.readUnsignedByte());
+            Opcodes.Party op = Opcodes.Party.get(frame.readUnsignedByte());
             if (op == expected) return frame;
             Assertions.assertEquals(Opcodes.Party.ROLES, op);
         }

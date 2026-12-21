@@ -41,7 +41,7 @@ public final class Flags {
             if (!capable(member)) continue;
             OutgoingPacket packet = new OutgoingPacket(Packets.INTEGRITY.ordinal(), Opcodes.Integrity.OBSERVE.ordinal());
             packet.writeInt(next);
-            // A default server has no use for input summaries. Do not request them.
+            /* A default server has no use for input summaries. Do not request them. */
             if (detectIdle && next != 0) packet.writeUnsignedByte(1);
             member.send(packet);
         }
@@ -69,9 +69,9 @@ public final class Flags {
         if (op == Opcodes.Integrity.ACTIVITY.ordinal() && body.size() == 2) {
             int slot = body.readUnsignedByte();
             int active = body.readUnsignedByte();
-            if (active > 1 || !seated(seats, sender, slot)) {
+            if (active > 1 || !seated(seats, sender, slot))
                 drop(sender, slot, "activity");
-            } else if (detectIdle) {
+            else if (detectIdle) {
                 long duration = traffic.activity(sender.getId(), slot, active == 1, now);
                 if (duration > 0) emit(party, sender, Evidence.IDLE, "AFK", new Evidence(generation, slot, map, mode, 0, 0, 0, duration, ""));
             }
@@ -104,7 +104,7 @@ public final class Flags {
             drop(sender, slot, "evidence");
             return;
         }
-        // One incident per subject in a sliding minute, regardless of masks, seats or number of peers.
+        /* One incident per subject in a sliding minute, regardless of masks, seats or number of peers. */
         Long last = claims.get(target);
         if (last != null && now - last < 60_000_000_000L) {
             drop(sender, slot, "correlated");

@@ -1,5 +1,6 @@
 package com.openrac.server.results;
 
+import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandlerContext;
 
 import com.openrac.hub.Constants;
@@ -45,16 +46,16 @@ public final class ResultPackets extends IncomingPacket {
 
         @Override
         public void handle(Connection connection, InputBuffer payload) {
-            var channel = connection.getChannel();
+            Channel channel = connection.getChannel();
             Opcodes.Stats op = Opcodes.Stats.get(payload.readUnsignedByte());
             String family = payload.readString();
             if (StatsController.index(channel, family) == null) {
                 connection.strike("STATS");
                 return;
             }
-            if (op == Opcodes.Stats.LADDER_READ && payload.size() == 12) {
+            if (op == Opcodes.Stats.LADDER_READ && payload.size() == 12)
                 StatsController.readLadder(channel, family, payload.readLong(), payload.readInt());
-            } else if (op == Opcodes.Stats.LADDER_PAGE && payload.size() == 11) {
+            else if (op == Opcodes.Stats.LADDER_PAGE && payload.size() == 11) {
                 int type = payload.readInt(), index = payload.readUnsignedByte();
                 boolean descending = payload.readUnsignedByte() != 0;
                 int start = Math.max(1, payload.readInt());

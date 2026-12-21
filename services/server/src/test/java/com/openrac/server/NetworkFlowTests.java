@@ -310,7 +310,7 @@ public class NetworkFlowTests {
             if ((features & NetworkConstants.FEATURE_KEYS) != 0) {
                 client.send(new AccountPacket(Opcodes.Account.BEGIN));
                 Assertions.assertEquals(Opcodes.Account.CHALLENGE, Opcodes.Account.get(client.receive(Packets.ACCOUNT).readUnsignedByte()));
-                var guest = new AccountPacket(Opcodes.Account.GUEST, "Tester");
+                AccountPacket guest = new AccountPacket(Opcodes.Account.GUEST, "Tester");
                 guest.writeString(digit.repeat(64));
                 client.send(guest);
                 Assertions.assertEquals(Opcodes.Account.LOGGED_IN, Opcodes.Account.get(client.receive(Packets.ACCOUNT).readUnsignedByte()));
@@ -318,7 +318,7 @@ public class NetworkFlowTests {
             if (!channel.isEmpty()) {
                 client.send(request(Opcodes.Party.LIST2));
                 Assertions.assertEquals(Opcodes.Error.PARTY_NOT_FOUND, client.receiveError());
-                authenticateChannel(client, "Wrong", Opcodes.Error.ROOM_PASSWORD.ordinal() + 1);
+                authenticateChannel(client, incorrectPassword, Opcodes.Error.ROOM_PASSWORD.ordinal() + 1);
             }
             authenticateChannel(client, channel, 0);
             return client;
@@ -344,20 +344,23 @@ public class NetworkFlowTests {
 
         @Test
         void lockedRoomAcceptsOnlyTheRightPasswordOverTls() throws InterruptedException {
-            var output = new ByteArrayOutputStream();
-            var previous = System.out;
-            try (var stream = new PrintStream(output)) {
+            ByteArrayOutputStream output = new ByteArrayOutputStream();
+            PrintStream previous = System.out;
+            try (PrintStream stream = new PrintStream(output)) {
                 System.setOut(stream);
                 joinWithPassword();
             } finally {
                 System.setOut(previous);
             }
             String log = output.toString();
-            Assertions.assertFalse(log.contains("Room secret"));
-            Assertions.assertFalse(log.contains("Wrong"));
+            Assertions.assertFalse(log.contains(roomPassword));
+            Assertions.assertFalse(log.contains(incorrectPassword));
             Assertions.assertFalse(log.lines().filter(line -> line.contains("connection=") || line.contains("Session ")
                     || line.contains("Connection ") || line.contains("Admission drop")).anyMatch(line -> line.contains("127.0.0.1")));
         }
+
+        private final String roomPassword = java.util.UUID.randomUUID().toString().substring(0, 24);
+        private final String incorrectPassword = java.util.UUID.randomUUID().toString().substring(0, 24);
 
         private void joinWithPassword() throws InterruptedException {
             SocketClient host = policyClient("a"), wrong = policyClient("b"), guest = policyClient("c");
@@ -369,17 +372,17 @@ public class NetworkFlowTests {
             create.writeUnsignedByte(NetworkConstants.INPUT_MASK);
             create.writeUnsignedByte(0);
             create.writeUnsignedByte(0);
-            create.writeString("Room secret");
+            create.writeString(roomPassword);
             host.send(create);
             InputBuffer info = host.receive(Packets.PARTY);
             Assertions.assertEquals(Opcodes.Party.INFO.ordinal(), info.readUnsignedByte());
             String code = info.readString();
-            for (var peer : List.of(wrong, guest)) {
+            for (SocketClient peer : List.of(wrong, guest)) {
                 PartyPacket join = request(Opcodes.Party.JOIN2);
                 join.writeUnsignedByte(peer == wrong ? NetworkConstants.JOIN_DIRECT : NetworkConstants.JOIN_INVITE);
                 join.writeString(code);
                 join.writeInt(0);
-                join.writeString(peer == wrong ? "Wrong" : "Room secret");
+                join.writeString(peer == wrong ? incorrectPassword : roomPassword);
                 peer.send(join);
                 if (peer == wrong) {
                     Assertions.assertEquals(Opcodes.Error.ROOM_PASSWORD, peer.receiveError());
@@ -395,7 +398,7 @@ public class NetworkFlowTests {
                 Assertions.assertEquals(Opcodes.Party.INFO.ordinal(), info.readUnsignedByte());
                 Assertions.assertEquals(code, info.readString());
             }
-            // Await both leaves before shutting down the event loop shared by the test clients.
+            /* Await both leaves before shutting down the event loop shared by the test clients. */
             guest.send(new PartyPacket(Opcodes.Party.LEAVE));
             host.send(new PartyPacket(Opcodes.Party.LEAVE));
             for (int i = 0; i < 200 && PartyController.exists(code); i++) Thread.sleep(10);

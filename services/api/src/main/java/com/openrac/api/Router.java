@@ -247,8 +247,8 @@ final class Router {
             String text = value.getAsString();
             if (text.isEmpty()) continue;
 
-            // A registration's host is not player data and is never audited. Player addresses are masked unless the reader
-            // holds PERSONAL_DATA and asked for them with reveal=true, and only then does a REVEAL record follow.
+            /* A registration's host is not player data and is never audited. Player addresses are masked unless the reader
+             * holds PERSONAL_DATA and asked for them with reveal=true, and only then does a REVEAL record follow. */
             boolean registration = key.equals("host") && (NetUtil.isValidIpV4Address(text) || NetUtil.isValidIpV6Address(text));
             boolean personal = key.equals("ip") || key.equals("clientIp") || key.equals("email")
                     || key.equals("value") && object.has("target") && Set.of("ip", "ip_prefix", "device").contains(object.get("target").getAsString());

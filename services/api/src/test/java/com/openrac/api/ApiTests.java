@@ -1,6 +1,7 @@
 package com.openrac.api;
 
 import at.favre.lib.crypto.bcrypt.BCrypt;
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import org.junit.jupiter.api.AfterEach;
@@ -29,6 +30,8 @@ import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Future;
 
 /** Exercises every HTTP resource at the routing boundary with an in-process hub double. */
 
@@ -242,7 +245,7 @@ class ApiTests {
         void scopedActionsRecheckRankAndAuditExactlyOnce() throws Exception {
             String scope = PlayerKeys.hash("region");
             long now = System.currentTimeMillis();
-            var action = game(scope, Admin.Operation.BAN_DEVICE, PlayerKeys.hash("installation"), List.of());
+            Admin.Submission action = game(scope, Admin.Operation.BAN_DEVICE, PlayerKeys.hash("installation"), List.of());
             Assertions.assertEquals("FORBIDDEN", AdminService.accept(sql, action, now));
             AdminService.assign(sql, scope, 1, Roles.OWNER);
             post("server-roles", Map.of("scope", scope, "account", 2, "role", "owner"));
@@ -250,18 +253,18 @@ class ApiTests {
             Assertions.assertEquals("FORBIDDEN", AdminService.accept(sql, game(scope, Admin.Operation.MUTE_CHAT, "", List.of()), now));
             request(403, "POST", "bans", Map.of("target", "account", "value", "2", "duration", 60, "reason", "Policy"));
             post("server-roles", Map.of("scope", scope, "account", 2, "role", "player"));
-            var ban = game(scope, Admin.Operation.BAN_DEVICE, PlayerKeys.hash("installation"), List.of());
-            var key = game(scope, Admin.Operation.BAN_KEY, PlayerKeys.hash("root"), List.of());
-            try (var pool = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
-                var first = pool.submit(() -> AdminService.accept(sql, ban, now));
-                var retry = pool.submit(() -> AdminService.accept(sql, ban, now));
-                var second = pool.submit(() -> AdminService.accept(sql, key, now));
-                for (var answer : List.of(first, retry, second)) Assertions.assertEquals("OK", answer.get());
+            Admin.Submission ban = game(scope, Admin.Operation.BAN_DEVICE, PlayerKeys.hash("installation"), List.of());
+            Admin.Submission key = game(scope, Admin.Operation.BAN_KEY, PlayerKeys.hash("root"), List.of());
+            try (ExecutorService pool = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+                Future<String> first = pool.submit(() -> AdminService.accept(sql, ban, now));
+                Future<String> retry = pool.submit(() -> AdminService.accept(sql, ban, now));
+                Future<String> second = pool.submit(() -> AdminService.accept(sql, key, now));
+                for (Future<String> answer : List.of(first, retry, second)) Assertions.assertEquals("OK", answer.get());
             }
             Assertions.assertEquals(2, sql.queryOne("SELECT count(*) FROM bans WHERE server_scope = ?", row -> row.getInt(1), scope).intValue());
             Assertions.assertEquals(2, get("audit?action=BAN_DEVICE").getAsJsonArray("items").size());
             Assertions.assertEquals("OK", AdminService.accept(sql, game(scope, Admin.Operation.MUTE_VOICE, "", List.of()), now));
-            var policy = com.openrac.hub.admin.Policies.load(sql);
+            Admin.Policy policy = com.openrac.hub.admin.Policies.load(sql);
             Assertions.assertEquals(now + 3600000, policy.forScope(scope).limits(2, "", null).voice());
             Assertions.assertEquals(0, policy.forScope(scope).limits(2, "", null).chat());
             Assertions.assertEquals(0, policy.forScope("other").limits(2, "", null).voice());
@@ -270,7 +273,7 @@ class ApiTests {
         @Test
         void scopedKickChecksOnlyThatServerAndProtectsWebOperators() {
             String first = PlayerKeys.hash("A"), second = PlayerKeys.hash("B");
-            var owner = new Auth.Principal(1, "Operator", Role.OWNER, "");
+            Auth.Principal owner = new Auth.Principal(1, "Operator", Role.OWNER, "");
             AdminService.assign(sql, first, 2, Roles.OWNER);
             Assertions.assertThrows(Problem.class, () -> AdminService.target(sql, owner, 2, first));
             Assertions.assertThrows(Problem.class, () -> AdminService.target(sql, owner, 2));
@@ -284,15 +287,15 @@ class ApiTests {
         void reportsDeduplicateExpireAndStayRestricted() {
             String scope = PlayerKeys.hash("region");
             long now = System.currentTimeMillis();
-            var proof = new Admin.Evidence(1, now, PlayerKeys.hash("cHJvb2Y="), "cHJvb2Y=");
-            var report = game(scope, Admin.Operation.REPORT, "", List.of(proof));
+            Admin.Evidence proof = new Admin.Evidence(1, now, PlayerKeys.hash("cHJvb2Y="), "cHJvb2Y=");
+            Admin.Submission report = game(scope, Admin.Operation.REPORT, "", List.of(proof));
             Assertions.assertEquals("OK", AdminService.accept(sql, report, now));
             Assertions.assertEquals("DUPLICATE", AdminService.accept(sql, game(scope, Admin.Operation.REPORT, "", List.of(proof)), now));
-            var invalid = new Admin.Evidence(1, now, proof.digest(), "forged");
+            Admin.Evidence invalid = new Admin.Evidence(1, now, proof.digest(), "forged");
             Assertions.assertEquals("INVALID_INPUT", AdminService.accept(sql, game(scope, Admin.Operation.REPORT, "", List.of(invalid)), now));
-            var reports = get("reports").getAsJsonArray("items");
+            JsonArray reports = get("reports").getAsJsonArray("items");
             Assertions.assertEquals(1, reports.size());
-            var saved = reports.get(0).getAsJsonObject();
+            JsonObject saved = reports.get(0).getAsJsonObject();
             Assertions.assertEquals("ABCDEF", saved.get("room").getAsString());
             Assertions.assertEquals(10, saved.get("reporterSession").getAsInt());
             Assertions.assertEquals(20, saved.get("subjectSession").getAsInt());
@@ -310,7 +313,7 @@ class ApiTests {
         void appealsUseTheSameBanAndCanOnlyBeDecidedOnce() {
             String id = post("bans", Map.of("target", "ip_prefix", "value", "2001:db8::2/64", "duration", 300, "reason", "Review")).get("id").getAsString();
             String appeal = post("appeals", Map.of("ban", id, "message", "Shared network")).get("id").getAsString();
-            var body = Map.of("id", appeal, "accept", true, "reason", "Verified");
+            Map<String, Object> body = Map.of("id", appeal, "accept", true, "reason", "Verified");
             role(Role.MODERATOR);
             request(403, "POST", "appeals", body);
             role(Role.ADMIN);

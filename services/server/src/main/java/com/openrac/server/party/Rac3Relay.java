@@ -160,7 +160,7 @@ final class Rac3Relay {
             // Application sends are judged per channel.
             case 1 -> {
                 boolean accepted = application(m, sender, index, host, target, endTarget);
-                // func_L39_00670C50 broadcasts reliably. A unicast or an unreliable typed frame cannot certify a finish.
+                /* func_L39_00670C50 broadcasts reliably. A unicast or an unreliable typed frame cannot certify a finish. */
                 if (accepted && host && target == 0 && party.match() != null && m.u(1) == 5 && m.u(14) == 0x82
                         && (data[0] == 1 || (data[1] & 0x40) != 0) && party.reaches(sender, target)) {
                     party.match().corroborate(Observation.retail(m.body(), slots.length > 8 ? extra.body() : null));

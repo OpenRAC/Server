@@ -1,11 +1,11 @@
 package com.openrac.server.party;
 
-import com.openrac.net.packets.model.Admin;
-import com.openrac.server.hub.RegionAdmin;
-import com.openrac.server.hub.Telemetry;
+import io.netty.channel.Channel;
+
 import com.openrac.net.NetworkConstants;
 import com.openrac.net.packets.MatchState;
 import com.openrac.net.packets.Opcodes;
+import com.openrac.net.packets.model.Admin;
 import com.openrac.net.packets.model.OutputBuffer;
 import com.openrac.net.packets.out.ErrorPacket;
 import com.openrac.net.packets.out.HelloPacket;
@@ -15,6 +15,8 @@ import com.openrac.server.Constants;
 import com.openrac.server.Session;
 import com.openrac.server.SessionRegistry;
 import com.openrac.server.chat.LobbyRooms;
+import com.openrac.server.hub.RegionAdmin;
+import com.openrac.server.hub.Telemetry;
 import com.openrac.server.moderation.AdminService;
 import com.openrac.server.moderation.Reports;
 import com.openrac.server.net.SecureDatagram;
@@ -22,11 +24,9 @@ import com.openrac.server.relay.RelayStats;
 import com.openrac.utils.Clock;
 import com.openrac.utils.logger.Log;
 
-import io.netty.channel.Channel;
-
+import java.nio.ByteBuffer;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
-import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -47,7 +47,7 @@ public class PartyController {
 
     private record Reservation(Party party, int players, int revision, String identity, long token, long until) {}
     private static final Map<Session, Reservation> reservations = new LinkedHashMap<>();
-    // Password derivation can finish after LEAVE or a newer request. Only the original attempt can reserve.
+    /* Password derivation can finish after LEAVE or a newer request. Only the original attempt can reserve. */
     private static final Map<Session, Object> verifying = new LinkedHashMap<>();
 
     private static boolean cancelReservation(Session session) {
@@ -57,7 +57,7 @@ public class PartyController {
 
     static int reserved(Party party, Session except, long now) {
         int count = 0;
-        for (var entry : reservations.entrySet()) {
+        for (Map.Entry<Session, Reservation> entry : reservations.entrySet()) {
             Reservation hold = entry.getValue();
             if (hold.party == party && entry.getKey() != except && hold.until > now && hold.revision == party.revision) count += hold.players;
         }

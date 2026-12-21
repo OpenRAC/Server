@@ -2,6 +2,7 @@ package com.openrac.hub.home;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+
 import com.openrac.hub.accounts.identity.Change;
 import com.openrac.hub.accounts.identity.NameLog;
 import com.openrac.hub.accounts.identity.Profile;
@@ -88,8 +89,8 @@ public final class ProfileStore {
                 if (!state.pending.isEmpty()) dirty.add(slot);
             }
         });
-        // The identity journal commits first. A crash between that and the
-        // outbox transaction must not leave an old policy or a live deleted row.
+        /* The identity journal commits first. A crash between that and the
+         * outbox transaction must not leave an old policy or a live deleted row. */
         for (String root : List.copyOf(players.keySet())) reconcile(root);
     }
 
@@ -200,8 +201,8 @@ public final class ProfileStore {
                     State state = players.get(root);
                     dirty.remove(root);
                     if (!state.pending.isEmpty()) dirty.add(root);
-                    // The public journal can advance just before identity() obtains
-                    // this lock. Never sign two images at the same social revision.
+                    /* The public journal can advance just before identity() obtains
+                     * this lock. Never sign two images at the same social revision. */
                     Profile account = log.profile(root);
                     if (account.version() != state.identity) continue;
                     jobs = state.pending.stream().filter(destinations::contains)

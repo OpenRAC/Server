@@ -2,12 +2,12 @@ package com.openrac.hub.accounts.identity;
 
 import at.favre.lib.crypto.bcrypt.BCrypt;
 
-import com.openrac.hub.admin.AdminController;
 import com.openrac.hub.Constants;
-import com.openrac.hub.home.ProfileStore;
 import com.openrac.hub.accounts.Account;
 import com.openrac.hub.accounts.AccountController;
 import com.openrac.hub.accounts.AccountStore;
+import com.openrac.hub.admin.AdminController;
+import com.openrac.hub.home.ProfileStore;
 import com.openrac.hub.indexer.Ingest;
 import com.openrac.identity.PlayerKeys;
 import com.openrac.identity.ServerKey;
@@ -193,8 +193,8 @@ public final class Directory {
 
     private Profile apply(Change change, String password, long now) {
         Profile before = log.profile(change.root());
-        // Complete an interrupted home transaction before the next identity
-        // event can supersede the corresponding policy change or veto.
+        /* Complete an interrupted home transaction before the next identity
+         * event can supersede the corresponding policy change or veto. */
         if (before != null) homes.reconcile(change.root());
 
         // A first claim has no account id yet.

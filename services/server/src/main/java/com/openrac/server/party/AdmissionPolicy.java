@@ -1,10 +1,14 @@
 package com.openrac.server.party;
 
+import io.netty.channel.Channel;
+import io.netty.handler.ssl.SslHandler;
+
 import com.openrac.net.NetworkConstants;
 import com.openrac.net.packets.MatchState;
 import com.openrac.net.packets.Opcodes;
 import com.openrac.net.packets.model.Admin;
 import com.openrac.net.packets.model.InputBuffer;
+import com.openrac.net.packets.model.Invitation;
 import com.openrac.net.packets.out.ErrorPacket;
 import com.openrac.net.packets.out.PartyPacket;
 import com.openrac.server.Constants;
@@ -12,13 +16,9 @@ import com.openrac.server.Session;
 import com.openrac.server.chat.LobbyRooms;
 import com.openrac.server.discovery.Status;
 import com.openrac.server.hub.Telemetry;
-import com.openrac.net.packets.model.Invitation;
 import com.openrac.system.Environment;
 import com.openrac.utils.Clock;
 import com.openrac.utils.logger.Log;
-
-import io.netty.channel.Channel;
-import io.netty.handler.ssl.SslHandler;
 
 import java.nio.BufferUnderflowException;
 import java.util.Arrays;
@@ -57,7 +57,7 @@ public final class AdmissionPolicy {
 
     static boolean begin(Session session, long now) {
         churn.values().removeIf(until -> until <= now);
-        // A fast loop of cancellations must not pin the last place in a game.
+        /* A fast loop of cancellations must not pin the last place in a game. */
         return churn.size() < 8192 && churn.putIfAbsent(identity(session), now + 750) == null;
     }
 
@@ -80,7 +80,7 @@ public final class AdmissionPolicy {
     }
 
     static ErrorPacket check(Party party, Session session, int players, boolean passwordGrant, boolean resume, boolean creator) {
-        // A verified creator renewing its own seat was never a guest on its invitation list.
+        /* A verified creator renewing its own seat was never a guest on its invitation list. */
         boolean eligible = creator && resume ? party.policy.admitsTrust(session) : party.policy.permits(session);
         if (!admitted(session) || party.hasKicked(session) || !eligible
                 || !resume && party.isWaiting())

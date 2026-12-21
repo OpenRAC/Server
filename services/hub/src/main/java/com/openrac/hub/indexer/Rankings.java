@@ -136,9 +136,8 @@ public final class Rankings {
         if (rank == null) return new Position(0, ranks.size());
         int place = 1;
         int value = rank.value(index);
-        for (Rank other : ranks.values()) {
+        for (Rank other : ranks.values())
             if (descending ? other.value(index) > value : other.value(index) < value) place++;
-        }
         return new Position(place, ranks.size());
     }
 }

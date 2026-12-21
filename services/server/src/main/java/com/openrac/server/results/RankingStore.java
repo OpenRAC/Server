@@ -4,6 +4,7 @@ import com.google.gson.Gson;
 import org.h2.mvstore.MVMap;
 import org.h2.mvstore.MVStore;
 
+import com.openrac.hub.accounts.identity.Profile;
 import com.openrac.hub.indexer.Rankings;
 import com.openrac.hub.stats.StatsStore.LadderPage;
 import com.openrac.hub.stats.StatsStore.Position;
@@ -60,7 +61,7 @@ public final class RankingStore implements AutoCloseable, Rankings.Source {
 
     public synchronized LadderPage page(int index, boolean descending, int start, int count) {
         return projection.page(index, descending, start, count, root -> {
-            var profile = NameReplica.current().profile(root);
+            Profile profile = NameReplica.current().profile(root);
             return profile == null ? "Player" : profile.display();
         });
     }
@@ -95,9 +96,8 @@ public final class RankingStore implements AutoCloseable, Rankings.Source {
         try {
             matches.put(id, result.bytes());
             pending.put("0/" + result.signature(), id);
-            for (var row : match.roster()) {
+            for (SignedResult.Row row : match.roster())
                 if (row.seat().account() > 0) pending.put(row.seat().account() + "/" + result.signature(), id);
-            }
             if (projection.ordered(match)) {
                 Set<Long> changed = projection.append(match);
                 for (long account : changed) ranks.put(account, JSON.toJson(projection.get(account)));
@@ -136,9 +136,8 @@ public final class RankingStore implements AutoCloseable, Rankings.Source {
             removed.put(id, true);
             matches.remove(id);
         }
-        for (String key : new ArrayList<>(pending.keySet())) {
+        for (String key : new ArrayList<>(pending.keySet()))
             if (removed.containsKey(pending.get(key))) pending.remove(key);
-        }
         rebuild();
         commit();
     }

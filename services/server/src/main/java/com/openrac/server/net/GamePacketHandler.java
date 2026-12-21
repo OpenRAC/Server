@@ -3,17 +3,17 @@ package com.openrac.server.net;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.WriteBufferWaterMark;
 
-import com.openrac.net.packets.model.Admin;
-import com.openrac.server.hub.Telemetry;
 import com.openrac.net.limits.ConnectionLimit;
 import com.openrac.net.limits.RateLimit;
-import com.openrac.net.packets.Opcodes;
 import com.openrac.net.netty.handlers.PacketHandler;
+import com.openrac.net.packets.Opcodes;
 import com.openrac.net.packets.Packets;
+import com.openrac.net.packets.model.Admin;
 import com.openrac.net.packets.model.InputBuffer;
 import com.openrac.server.Constants;
 import com.openrac.server.Session;
 import com.openrac.server.SessionRegistry;
+import com.openrac.server.hub.Telemetry;
 import com.openrac.server.net.packets.PacketRouter;
 import com.openrac.server.net.packets.model.IncomingPacket;
 import com.openrac.server.party.PartyController;
@@ -21,6 +21,7 @@ import com.openrac.utils.Clock;
 import com.openrac.utils.logger.Log;
 
 import java.net.InetSocketAddress;
+import java.nio.ByteBuffer;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -147,7 +148,7 @@ public class GamePacketHandler extends PacketHandler {
 
         RateLimit limit = incoming.getRateLimit(connection);
         if (packet == Packets.PARTY && connection.getSession().filters() && payload.size() > 0) {
-            var buffer = payload.buffer();
+            ByteBuffer buffer = payload.buffer();
             switch (Opcodes.Party.get(Byte.toUnsignedInt(buffer.get(buffer.position())))) {
                 case LIST2, RESERVED, CHANNEL2, ACTION -> limit = connection.getAdmissionLimit();
                 case null, default -> { }

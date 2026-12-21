@@ -15,6 +15,7 @@ import java.io.IOException;
 import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 
 /** Matches port/mpui/description.cpp. Validate before a file can mask a working default. */
@@ -122,7 +123,7 @@ final class UiSchema {
     /** Only Tab order is configurable. No client addresses, actions, input or labels. */
     private static void navigation(JsonElement value) {
         require(value != null && value.isJsonObject() && !value.getAsJsonObject().isEmpty(), "navigation");
-        for (var surface : value.getAsJsonObject().entrySet()) {
+        for (Map.Entry<String, JsonElement> surface : value.getAsJsonObject().entrySet()) {
             Set<String> seen = new HashSet<>();
             require(identifier(surface.getKey()), "surface");
             for (JsonElement entry : list(surface.getValue(), 24)) {
@@ -142,9 +143,7 @@ final class UiSchema {
         if (schema == 2) {
             object(client, "schema", "name", "revision", "limits", "text", "screens", "navigation");
             navigation(client.get("navigation"));
-        } else {
-            object(client, "schema", "name", "revision", "limits", "text", "screens");
-        }
+        } else object(client, "schema", "name", "revision", "limits", "text", "screens");
         text(client.get("name"), 40);
         if (client.has("limits")) {
             JsonObject limits = object(client.get("limits"), "max_players");
@@ -187,9 +186,8 @@ final class UiSchema {
             width += share;
             require(share > 0 && width <= 100, "width");
         }
-        if (name.equals("scoreboard")) {
+        if (name.equals("scoreboard"))
             require(fields.containsAll(Set.of("score", "deaths", "objective", "detail")), "scoreboard");
-        }
         require(bound ? fields.contains("name") : rows == 0, "table fields");
         JsonArray items = list(screen.get("items"), 24);
         int tables = 0;

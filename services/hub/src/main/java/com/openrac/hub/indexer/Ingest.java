@@ -54,7 +54,7 @@ public final class Ingest implements Rankings.Source {
                 if (profile != null && profile.deleted()) deleted.add(profile.id());
             }
         }
-        // Recover if a process stopped after committing a directory deletion but before its notification.
+        /* Recover if a process stopped after committing a directory deletion but before its notification. */
         purge();
     }
 

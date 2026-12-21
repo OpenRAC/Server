@@ -103,7 +103,7 @@ final class AdminService {
         String id = UUID.randomUUID().toString();
         if (a.operation() == Admin.Operation.REPORT) {
             if (a.evidence().size() > NetworkConstants.MAX_EVIDENCE) throw Problem.invalid();
-            for (var evidence : a.evidence())
+            for (Admin.Evidence evidence : a.evidence())
                 if (!PlayerKeys.hash(evidence.record()).equals(evidence.digest())) throw Problem.invalid();
             String evidence = Router.json.toJson(a.evidence());
             if (evidence.getBytes(StandardCharsets.UTF_8).length > NetworkConstants.EVIDENCE_BYTES) throw Problem.invalid();

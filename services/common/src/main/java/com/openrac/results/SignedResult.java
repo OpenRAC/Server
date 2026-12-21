@@ -126,9 +126,8 @@ public record SignedResult(Match match, String signature) {
             }
             if (clients.size() < 2) return false;
             int epoch = hosts.getFirst().epoch;
-            for (Host host : hosts) {
+            for (Host host : hosts)
                 if (host.epoch < 0 || host.epoch != epoch++ || !clients.contains(host.client)) return false;
-            }
             if (!complete()) return winner == -1 && blue == 0 && red == 0;
             if (first[hosts.getLast().client()].state != Participation.PRESENT || winner != -1 && !sides.contains(winner)) return false;
             // func_L39_00670438 uses separate end conditions for the three game modes.

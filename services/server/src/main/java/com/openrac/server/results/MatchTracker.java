@@ -196,9 +196,8 @@ public final class MatchTracker {
             if (!result.plausible(wall + now - start)) return false;
             finish(result);
         } else {
-            for (Seat seat : roster) {
+            for (Seat seat : roster)
                 if (players.get(seat.client()).state == Participation.PRESENT) scores[seat.slot()] = report.scores().get(seat.slot());
-            }
             checkpoint = now;
             Log.debug("Result checkpoint match=" + id + " epoch=" + hosts.getLast().epoch() + " seq=" + next + ".");
         }

@@ -1,5 +1,12 @@
 package com.openrac.server.party;
 
+import io.netty.channel.embedded.EmbeddedChannel;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
 import com.openrac.TestKeys;
 import com.openrac.hub.accounts.identity.NameLog;
 import com.openrac.hub.indexer.Rankings;
@@ -17,12 +24,6 @@ import com.openrac.server.results.Observation;
 import com.openrac.server.results.RankingStore;
 import com.openrac.server.results.ResultOutbox;
 
-import io.netty.channel.embedded.EmbeddedChannel;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.file.Path;
@@ -31,8 +32,6 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
-
-import static org.junit.jupiter.api.Assertions.*;
 
 class MatchTrackerTests {
     private final Session host = member("Host", 1), next = member("Next", 2), third = member("Third", 3);
@@ -60,7 +59,7 @@ class MatchTrackerTests {
         settings.putInt(437, 1).order(ByteOrder.LITTLE_ENDIAN);
         settings.putShort(397, (short) 41).putInt(401, 2);
         for (int i = 0; i < 8; i++) settings.putShort(241 + i * 2, (short) (i < 3 ? i : -1));
-        assertTrue(party.relay(host, 0, new RelayFrame(host, settings.array()), settings.array()));
+        Assertions.assertTrue(party.relay(host, 0, new RelayFrame(host, settings.array()), settings.array()));
         tracker = new MatchTracker(party, 0, 41, 2, 0, 0, true, key.publicKey(), 0, saved::add);
         for (Session member : party.getMembers()) tracker.ready(member, 1000);
     }
@@ -89,74 +88,74 @@ class MatchTrackerTests {
     void takeoverKeepsStartingSlotsAndRejectsStaleFrames() {
         UUID id = tracker.id();
         Observation checkpoint = scores(0, 3, 2, 0);
-        assertTrue(tracker.observe(host, false, report(id, 0, 1, checkpoint), 20_000));
-        assertFalse(tracker.observe(host, false, report(id, 0, 1, checkpoint), 21_000));
-        assertFalse(tracker.observe(host, false, report(UUID.randomUUID(), 0, 2, checkpoint), 21_000));
-        assertFalse(tracker.observe(host, false, report(id, 0, 2, scores(0, 0, 0, 0)), 21_000));
+        Assertions.assertTrue(tracker.observe(host, false, report(id, 0, 1, checkpoint), 20_000));
+        Assertions.assertFalse(tracker.observe(host, false, report(id, 0, 1, checkpoint), 21_000));
+        Assertions.assertFalse(tracker.observe(host, false, report(UUID.randomUUID(), 0, 2, checkpoint), 21_000));
+        Assertions.assertFalse(tracker.observe(host, false, report(id, 0, 2, scores(0, 0, 0, 0)), 21_000));
         tracker.leave(host, Participation.LEFT, 25_000);
         party.remove(host);
         tracker.elect(next, 1, 25_000);
         tracker.leave(third, Participation.AWAY, 26_000);
         tracker.resume(third, 31_000);
-        assertFalse(tracker.observe(host, false, report(id, 1, 1, checkpoint), 32_000));
-        assertFalse(tracker.observe(next, false, report(id, 0, 1, checkpoint), 32_000));
+        Assertions.assertFalse(tracker.observe(host, false, report(id, 1, 1, checkpoint), 32_000));
+        Assertions.assertFalse(tracker.observe(next, false, report(id, 0, 1, checkpoint), 32_000));
         Observation end = scores(1, 99, 7, 2);
         tracker.corroborate(end);
-        assertTrue(tracker.observe(next, true, report(id, 1, 1, end), 48_000));
-        assertFalse(tracker.observe(next, true, report(id, 1, 2, end), 49_000));
+        Assertions.assertTrue(tracker.observe(next, true, report(id, 1, 1, end), 48_000));
+        Assertions.assertFalse(tracker.observe(next, true, report(id, 1, 2, end), 49_000));
         tracker.partial(50_000);
-        assertEquals(1, saved.size());
+        Assertions.assertEquals(1, saved.size());
         Match match = saved.getFirst();
-        assertEquals(List.of(new Host(0, 0), new Host(1, 1)), match.hosts());
-        assertEquals(3, match.roster().getFirst().score().kills());
-        assertEquals(24_000, match.roster().getFirst().played());
-        assertEquals(42_000, match.roster().getLast().played());
-        assertEquals(1, match.winner());
-        assertEquals(1, Rankings.rebuild(saved).get(2).wins());
+        Assertions.assertEquals(List.of(new Host(0, 0), new Host(1, 1)), match.hosts());
+        Assertions.assertEquals(3, match.roster().getFirst().score().kills());
+        Assertions.assertEquals(24_000, match.roster().getFirst().played());
+        Assertions.assertEquals(42_000, match.roster().getLast().played());
+        Assertions.assertEquals(1, match.winner());
+        Assertions.assertEquals(1, Rankings.rebuild(saved).get(2).wins());
     }
 
     @Test
     void departureCostsOnlyTheVoluntaryHost() {
         Observation first = scores(1, 6, 2, 0);
         tracker.corroborate(first);
-        assertTrue(tracker.observe(host, true, report(tracker.id(), 0, 1, first), 60_000));
+        Assertions.assertTrue(tracker.observe(host, true, report(tracker.id(), 0, 1, first), 60_000));
         MatchTracker rematch = new MatchTracker(party, 0, 41, 2, 0, 0, true, key.publicKey(), 0, saved::add);
         for (Session member : party.getMembers()) rematch.ready(member, 0);
-        assertTrue(rematch.observe(host, false, report(rematch.id(), 0, 1, scores(0, 2, 1, 0)), 20_000));
+        Assertions.assertTrue(rematch.observe(host, false, report(rematch.id(), 0, 1, scores(0, 2, 1, 0)), 20_000));
         rematch.leave(next, Participation.KICKED, 25_000);
         rematch.leave(third, Participation.AWAY, 26_000);
         rematch.leave(host, Participation.LEFT, 30_000);
         rematch.partial(70_000);
         Rankings rebuilt = Rankings.rebuild(saved);
-        assertEquals(90, rebuilt.get(1).points());
-        assertEquals(10, rebuilt.get(2).points());
-        assertEquals(10, rebuilt.get(3).points());
-        assertEquals(1, rebuilt.get(1).games());
-        assertEquals(1, rebuilt.get(1).partials());
+        Assertions.assertEquals(90, rebuilt.get(1).points());
+        Assertions.assertEquals(10, rebuilt.get(2).points());
+        Assertions.assertEquals(10, rebuilt.get(3).points());
+        Assertions.assertEquals(1, rebuilt.get(1).games());
+        Assertions.assertEquals(1, rebuilt.get(1).partials());
     }
 
     @Test
     void kickAndConflictingFinalKeepOnlyTheCheckpoint() {
-        assertTrue(tracker.observe(host, false, report(tracker.id(), 0, 1, scores(0, 1, 2, 3)), 20_000));
+        Assertions.assertTrue(tracker.observe(host, false, report(tracker.id(), 0, 1, scores(0, 1, 2, 3)), 20_000));
         tracker.leave(third, Participation.KICKED, 21_000);
         tracker.corroborate(scores(1, 6, 2, 0));
-        assertFalse(tracker.observe(host, true, report(tracker.id(), 0, 2, scores(1, 7, 2, 0)), 40_000));
+        Assertions.assertFalse(tracker.observe(host, true, report(tracker.id(), 0, 2, scores(1, 7, 2, 0)), 40_000));
         tracker.partial(42_000);
         Match partial = saved.getFirst();
-        assertFalse(partial.complete());
-        assertEquals(-1, partial.winner());
-        assertEquals(1, partial.roster().getFirst().score().kills());
-        assertEquals(3, partial.roster().getLast().score().kills());
-        assertEquals(Participation.KICKED, partial.roster().getLast().state());
+        Assertions.assertFalse(partial.complete());
+        Assertions.assertEquals(-1, partial.winner());
+        Assertions.assertEquals(1, partial.roster().getFirst().score().kills());
+        Assertions.assertEquals(3, partial.roster().getLast().score().kills());
+        Assertions.assertEquals(Participation.KICKED, partial.roster().getLast().state());
         Rankings ranks = Rankings.rebuild(saved);
-        assertEquals(1, ranks.get(3).partials());
-        assertEquals(0, ranks.get(1).points());
+        Assertions.assertEquals(1, ranks.get(3).partials());
+        Assertions.assertEquals(0, ranks.get(1).points());
     }
 
     @Test
     void noFinalOrCheckpointCannotInventAResult() {
         tracker.partial(45_000);
-        assertTrue(saved.isEmpty());
+        Assertions.assertTrue(saved.isEmpty());
     }
 
     @Test
@@ -168,19 +167,19 @@ class MatchTrackerTests {
             party.setState(MatchState.STARTED, false);
             id = party.match().id();
             party.setState(MatchState.STARTED, false);
-            assertEquals(id, party.match().id());
+            Assertions.assertEquals(id, party.match().id());
             ByteBuffer frame = ByteBuffer.allocate(108).order(ByteOrder.LITTLE_ENDIAN);
             frame.put((byte) 10).put((byte) 0xC0).put((byte) 2).put((byte) 5).put((byte) 1);
             frame.put(16, (byte) 0x82).putInt(32, -1);
             for (int i = 0; i < 3; i++) frame.putShort(36 + 4 * i, (short) i).putShort(38 + 4 * i, (short) 1);
-            assertTrue(party.relay(host, 0, new RelayFrame(host, frame.array()), frame.array()));
-            assertTrue(party.match().observe(host, true, report(id, 0, 1, scores(1, 0, 1, 2)), com.openrac.utils.Clock.now() + 1000));
+            Assertions.assertTrue(party.relay(host, 0, new RelayFrame(host, frame.array()), frame.array()));
+            Assertions.assertTrue(party.match().observe(host, true, report(id, 0, 1, scores(1, 0, 1, 2)), com.openrac.utils.Clock.now() + 1000));
             party.setState(MatchState.STAGING, false);
         }
         try (RankingStore store = new RankingStore(file)) {
-            assertTrue(store.result(id).verified());
-            assertEquals(2, store.result(id).match().winner());
-            assertEquals(1, store.pending(0, "", 10).size());
+            Assertions.assertTrue(store.result(id).verified());
+            Assertions.assertEquals(2, store.result(id).match().winner());
+            Assertions.assertEquals(1, store.pending(0, "", 10).size());
         }
     }
 
@@ -192,10 +191,10 @@ class MatchTrackerTests {
         wide.put(0, (byte) 24).putShort(61, (short) 42).putShort(63, (short) 9).putShort(95, (short) 2);
         wide.put(112, (byte) 3).put(128, (byte) 4).put(144, (byte) 5);
         Observation end = Observation.retail(frame, wide);
-        assertEquals(0x123, end.scores().getFirst().kills());
-        assertEquals(new Score(42, 9, 2, 3, 4, 5), end.scores().getLast());
-        assertEquals(1, SignedResult.decide(1, end.reason(), end.blue(), end.red(), -1, List.of()));
-        assertEquals(-1, SignedResult.decide(0, 1, 0, 1, 0, List.of()));
-        assertEquals(0, SignedResult.decide(0, 3, 0, 1, 0, List.of()));
+        Assertions.assertEquals(0x123, end.scores().getFirst().kills());
+        Assertions.assertEquals(new Score(42, 9, 2, 3, 4, 5), end.scores().getLast());
+        Assertions.assertEquals(1, SignedResult.decide(1, end.reason(), end.blue(), end.red(), -1, List.of()));
+        Assertions.assertEquals(-1, SignedResult.decide(0, 1, 0, 1, 0, List.of()));
+        Assertions.assertEquals(0, SignedResult.decide(0, 3, 0, 1, 0, List.of()));
     }
 }

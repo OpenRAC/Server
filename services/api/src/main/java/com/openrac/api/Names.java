@@ -38,7 +38,7 @@ final class Names {
         modSets.put("NONE", "No mods");
         modSets.put("UNKNOWN", "Not reported");
 
-        // Up Your Arsenal's multiplayer maps are its levels 40 to 55 (the settings' map byte); 50 on are the split-screen copies.
+        /* Up Your Arsenal's multiplayer maps are its levels 40 to 55 (the settings' map byte); 50 on are the split-screen copies. */
         Map<Integer, String> rac3 = new LinkedHashMap<>();
         rac3.put(40, "Bakisi Isles");
         rac3.put(41, "Hoven Gorge");
@@ -87,7 +87,7 @@ final class Names {
     }
 
     static String modSet(String code) {
-        // A mod set that is not NONE or UNKNOWN is the short code the launcher gave it, which is already a name.
+        /* A mod set that is not NONE or UNKNOWN is the short code the launcher gave it, which is already a name. */
         return modSets.getOrDefault(code, code);
     }
 

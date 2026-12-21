@@ -47,8 +47,8 @@ public record Profile(String root, long version, long id, Set<String> devices, S
         RecoveryWait pending = waitState;
         boolean removed = false;
 
-        // Replicas enforce the same delay as the authority. The public log contains
-        // the candidate and decision, never backup material or a friendship graph.
+        /* Replicas enforce the same delay as the authority. The public log contains
+         * the candidate and decision, never backup material or a friendship graph. */
         if (change.action().equals("pending") || change.action().equals("replace")) {
             Change.require(change.author().equals(hub) && PlayerKeys.valid(value) && !root.equals(value)
                     && !keys.contains(value), "owner");

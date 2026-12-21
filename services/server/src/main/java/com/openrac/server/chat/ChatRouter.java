@@ -1,14 +1,15 @@
 package com.openrac.server.chat;
 
-import com.openrac.net.packets.out.PartyPacket;
-import com.openrac.server.moderation.AdminService;
-import com.openrac.server.moderation.Reports;
 import com.openrac.net.packets.Opcodes;
 import com.openrac.net.packets.Packets;
+import com.openrac.net.packets.model.Admin;
 import com.openrac.net.packets.model.OutgoingPacket;
 import com.openrac.net.packets.out.ChatPacket;
 import com.openrac.net.packets.out.ErrorPacket;
+import com.openrac.net.packets.out.PartyPacket;
 import com.openrac.server.Session;
+import com.openrac.server.moderation.AdminService;
+import com.openrac.server.moderation.Reports;
 import com.openrac.server.party.Party;
 import com.openrac.server.party.PartyController;
 import com.openrac.utils.logger.Log;
@@ -40,7 +41,7 @@ public final class ChatRouter {
     public static void card(Session sender, PlayerCard card) {
         synchronized (PartyController.class) {
             Party party = sender.getParty();
-            // A switch to a disallowed input must not leave an old card authorizing play.
+            /* A switch to a disallowed input must not leave an old card authorizing play. */
             if (party != null && !party.matches(card)) {
                 sender.send(new ErrorPacket(sender.filters() ? Opcodes.Error.FILTERED : Opcodes.Error.PARTY_NOT_FOUND));
                 sender.send(new PartyPacket(Opcodes.Party.KICKED));
@@ -154,7 +155,7 @@ public final class ChatRouter {
                 packet.writeUnsignedByte(format);
                 packet.writeInt(id);
                 packet.writeBytes(body);
-                var proof = Reports.record(packet.toByteArray(), System.currentTimeMillis());
+                Admin.Evidence proof = Reports.record(packet.toByteArray(), System.currentTimeMillis());
                 for (Session member : members) {
                     // Team chat only reaches the sender team.
                     if (channel == TEAM && party.team(member) != team) continue;

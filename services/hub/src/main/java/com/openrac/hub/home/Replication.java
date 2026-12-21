@@ -2,6 +2,7 @@ package com.openrac.hub.home;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonParseException;
+
 import com.openrac.hub.accounts.identity.Profile;
 import com.openrac.identity.PlayerKeys;
 import com.openrac.identity.ServerKey;
@@ -13,8 +14,6 @@ import com.openrac.net.packets.model.OutputBuffer;
 import com.openrac.net.packets.out.AccountPacket;
 import com.openrac.net.packets.out.HelloPacket;
 
-import javax.net.ssl.SSLSocket;
-import javax.net.ssl.SSLSocketFactory;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
@@ -23,8 +22,9 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.Set;
-
-import static com.openrac.hub.home.ProfileStore.require;
+import javax.net.ssl.SSLParameters;
+import javax.net.ssl.SSLSocket;
+import javax.net.ssl.SSLSocketFactory;
 
 /**
  * One ordering key per namespace. A mirror never votes, promotes itself or
@@ -55,7 +55,7 @@ final class Replication {
         try {
             int begin = signed.indexOf('|', 18);
             Image image = json.fromJson(signed.substring(begin + 1, signed.lastIndexOf('|')), Image.class);
-            require(image != null && image.root != null && PlayerKeys.valid(image.root) && image.revision > 0, "invalid");
+            ProfileStore.require(image != null && image.root != null && PlayerKeys.valid(image.root) && image.revision > 0, "invalid");
             return image;
         } catch (JsonParseException | IndexOutOfBoundsException e) {
             throw new IllegalArgumentException("invalid");
@@ -64,17 +64,18 @@ final class Replication {
 
     static void receive(String record, Set<String> authorities, String address, Map<String, String> mirrors, HomeStorage storage) {
         String[] fields = record.split("\\|", 3);
-        require(fields.length == 3 && fields[0].equals("openrac-mirror-v1") && authorities.contains(fields[1]), "owner");
+        ProfileStore.require(fields.length == 3 && fields[0].equals("openrac-mirror-v1") && authorities.contains(fields[1]), "owner");
         int end = record.lastIndexOf('|');
-        require(PlayerKeys.verify(fields[1], record.substring(0, end), record.substring(end + 1)), "owner");
+        ProfileStore.require(PlayerKeys.verify(fields[1], record.substring(0, end), record.substring(end + 1)), "owner");
         Image next = read(record);
-        require(!address.isEmpty() && address.equals(next.target), "owner");
+        ProfileStore.require(!address.isEmpty() && address.equals(next.target), "owner");
         String slot = fields[1] + "/" + next.root;
         String previous = mirrors.get(slot);
-        if (record.equals(previous)) return; // Lost acknowledgement.
+            // Lost acknowledgement.
+        if (record.equals(previous)) return;
         if (previous != null) {
             Image old = read(previous);
-            require(next.revision > old.revision && next.identity >= old.identity, "stale");
+            ProfileStore.require(next.revision > old.revision && next.identity >= old.identity, "stale");
         }
         storage.save(Map.of(slot, record));
         mirrors.put(slot, record);
@@ -89,7 +90,7 @@ final class Replication {
             socket.connect(new InetSocketAddress(host, port), 3000);
             socket.setSoTimeout(5000);
             socket.setEnabledProtocols(new String[]{"TLSv1.3"});
-            var parameters = socket.getSSLParameters();
+            SSLParameters parameters = socket.getSSLParameters();
             parameters.setEndpointIdentificationAlgorithm("HTTPS");
             socket.setSSLParameters(parameters);
             socket.startHandshake();

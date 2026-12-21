@@ -51,7 +51,7 @@ public final class TrafficGaps {
             return 0;
         }
         Idle idle = seats.computeIfAbsent(slot, ignored -> new Idle());
-        // Summaries are due every five seconds. Do not bridge loading or a lost summary.
+        /* Summaries are due every five seconds. Do not bridge loading or a lost summary. */
         if (idle.session != session || now - idle.last > 8 * SECOND) {
             idle.start = now;
             idle.reported = false;

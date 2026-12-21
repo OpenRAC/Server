@@ -1,6 +1,5 @@
 package com.openrac.server.party;
 
-import com.openrac.server.chat.PlayerCard;
 import com.openrac.net.NetworkConstants;
 import com.openrac.net.packets.MatchState;
 import com.openrac.net.packets.Opcodes;
@@ -12,9 +11,11 @@ import com.openrac.net.packets.model.InputBuffer;
 import com.openrac.net.packets.model.OutgoingPacket;
 import com.openrac.net.packets.model.OutputBuffer;
 import com.openrac.net.packets.out.ErrorPacket;
+import com.openrac.results.SignedResult;
 import com.openrac.server.Constants;
 import com.openrac.server.Session;
 import com.openrac.server.chat.ChatRouter;
+import com.openrac.server.chat.PlayerCard;
 import com.openrac.server.fairplay.Flags;
 import com.openrac.server.hub.Telemetry;
 import com.openrac.server.net.SecureDatagram;
@@ -24,13 +25,11 @@ import com.openrac.server.relay.RelayFrame;
 import com.openrac.server.relay.RelayState;
 import com.openrac.server.results.MatchTracker;
 import com.openrac.server.results.ResultOutbox;
-import com.openrac.results.SignedResult;
-import com.openrac.utils.Clock;
 import com.openrac.system.Environment;
+import com.openrac.utils.Clock;
 import com.openrac.utils.logger.Log;
 
 import java.nio.ByteBuffer;
-
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -115,16 +114,14 @@ public class Party {
 
     /** Serialize observations with departures, migration and validated seat assignments. */
     public synchronized void observe(Session sender, int op, InputBuffer body) {
-        if (gameRelay != null && !joining.contains(sender)) {
+        if (gameRelay != null && !joining.contains(sender))
             flags.receive(this, sender, gameRelay.map(), gameRelay.mode(), op, body, System.nanoTime());
-        }
     }
 
     /** Only the continuous four-pad stream measures silence, never a sparse command or a replay. */
     private void observeMovement(Session sender, RelayFrame frame) {
-        if (gameRelay != null && frame.getChannel() == RoomChannel.PLAYER_STATE_STREAM) {
+        if (gameRelay != null && frame.getChannel() == RoomChannel.PLAYER_STATE_STREAM)
             flags.movement(this, sender, gameRelay.map(), gameRelay.mode(), System.nanoTime());
-        }
     }
 
     /**
