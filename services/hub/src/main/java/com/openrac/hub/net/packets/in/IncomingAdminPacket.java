@@ -1,0 +1,105 @@
+package com.openrac.hub.net.packets.in;
+
+import io.netty.channel.Channel;
+import io.netty.handler.ssl.SslHandler;
+
+import com.openrac.hub.admin.AdminController;
+import com.openrac.hub.net.Connection;
+import com.openrac.hub.net.packets.model.IncomingPacket;
+import com.openrac.identity.PlayerKeys;
+import com.openrac.net.packets.model.Admin;
+import com.openrac.net.packets.model.InputBuffer;
+import com.openrac.net.packets.out.AdminPacket;
+
+import java.nio.BufferUnderflowException;
+
+/** Keeps signed administrator requests separate from untrusted telemetry. */
+
+public final class IncomingAdminPacket extends IncomingPacket {
+    /** BEGIN precedes identification on a new TLS channel. */
+
+    public IncomingAdminPacket() {
+        super(false);
+    }
+
+    /**
+     * @param connection Peer sending a control message.
+     * @param payload One frame.
+     */
+
+    @Override
+    public void handle(Connection connection, InputBuffer payload) {
+        Channel channel = connection.getChannel();
+        SslHandler tls = channel.pipeline().get(SslHandler.class);
+        // Legacy transport never carries administrative traffic.
+        if (tls == null || !tls.handshakeFuture().isSuccess() || connection.isGuest() || !connection.fragments.take()) throw new BufferUnderflowException();
+
+        Admin.Op op = AdminPacket.opcode(payload);
+        try {
+            if (connection.getServer() != null) region(connection, payload, op);
+            else if (connection.admin) request(connection, payload, op);
+            else authenticate(connection, payload, op);
+        } catch (RuntimeException malformed) {
+            connection.reject("sent an invalid administrative message");
+        }
+    }
+
+    /** The hello deadline bounds this one-use signing challenge. */
+
+    private void authenticate(Connection connection, InputBuffer payload, Admin.Op op) {
+        if (op == Admin.Op.BEGIN && connection.challenge == null && payload.size() == 0) {
+            connection.challenge = AdminController.nonce();
+            connection.getChannel().writeAndFlush(new AdminPacket(Admin.Op.CHALLENGE, connection.challenge));
+            return;
+        }
+        String challenge = connection.challenge;
+        connection.challenge = null;
+        String key = payload.readStrictString(64);
+        String signature = payload.readStrictString(128);
+        if (op != Admin.Op.PROOF || challenge == null || payload.size() != 0 || !AdminController.authorized(key)
+                || !PlayerKeys.verify(key, Admin.DOMAIN + challenge, signature)) throw new BufferUnderflowException();
+
+        connection.admin = true;
+        connection.getChannel().writeAndFlush(new AdminPacket(Admin.Op.READY));
+    }
+
+    /** Only the API may request live details or initiate an action. */
+
+    private void request(Connection connection, InputBuffer payload, Admin.Op op) {
+        switch (op) {
+            case SNAPSHOT -> {
+                long after = payload.readLong();
+                if (payload.size() != 0) throw new BufferUnderflowException();
+
+                AdminPacket.send(connection.getChannel(), Admin.Op.RESPONSE, AdminController.snapshot(after));
+            }
+            case COMMAND -> {
+                Admin.Command command = connection.adminReader.read(payload, Admin.Command.class, Admin.REPORT_BYTES);
+                if (command != null) AdminController.execute(connection.getChannel(), command);
+            }
+            default -> throw new BufferUnderflowException();
+        }
+    }
+
+    /** Only a registered reporting region can publish a sample or acknowledge. */
+
+    private void region(Connection connection, InputBuffer payload, Admin.Op op) {
+        if ((connection.getServer().getCapabilities() & Admin.TELEMETRY_V1) == 0) throw new BufferUnderflowException();
+
+        switch (op) {
+            case REPORT -> {
+                Admin.Report sample = connection.adminReader.read(payload, Admin.Report.class, Admin.REPORT_BYTES);
+                if (sample == null) return;
+
+                if (!connection.reports.take()) throw new BufferUnderflowException();
+
+                AdminController.accept(connection.getServer(), sample);
+            }
+            case ACK -> {
+                Admin.Reply reply = connection.adminReader.read(payload, Admin.Reply.class, 1024);
+                if (reply != null) AdminController.acknowledge(connection.getServer(), reply);
+            }
+            default -> throw new BufferUnderflowException();
+        }
+    }
+}

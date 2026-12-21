@@ -143,6 +143,12 @@ public class ServerController {
         return new RegionsPacket(servers.size(), listing, names);
     }
 
+    /** @return Registrations current at the start of an admin request. */
+
+    public static synchronized List<GameServer> registered() {
+        return List.copyOf(servers.values());
+    }
+
     /**
      * @return How many servers are listed.
      */

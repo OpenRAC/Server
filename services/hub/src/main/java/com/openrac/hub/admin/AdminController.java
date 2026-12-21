@@ -1,0 +1,250 @@
+package com.openrac.hub.admin;
+
+import io.netty.channel.Channel;
+import io.netty.channel.ChannelFutureListener;
+
+import com.openrac.hub.accounts.AccountController;
+import com.openrac.hub.servers.GameServer;
+import com.openrac.hub.servers.ServerController;
+import com.openrac.identity.PlayerKeys;
+import com.openrac.net.packets.Opcodes;
+import com.openrac.net.packets.model.Admin;
+import com.openrac.net.packets.out.AdminPacket;
+import com.openrac.net.packets.out.UiPacket;
+import com.openrac.system.Environment;
+
+import java.nio.BufferUnderflowException;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/** Owns the hub's trusted service identities, event cursor and pending acknowledgements. */
+
+public final class AdminController {
+    private static final SecureRandom random = new SecureRandom();
+    private static final String boot = UUID.randomUUID().toString();
+    private static final ArrayDeque<Admin.Entry> history = new ArrayDeque<>();
+    private static final AtomicInteger requests = new AtomicInteger();
+    private static final Map<Integer, Pending> pending = new ConcurrentHashMap<>();
+    private static long sequence;
+    private static volatile String localKey = "";
+    private static volatile String localRegion = "";
+    private static volatile Admin.Policy policy = Admin.Policy.open;
+
+    /** @return A fresh nonce for one pending TLS connection. */
+
+    public static String nonce() {
+        byte[] bytes = new byte[32];
+        random.nextBytes(bytes);
+        return HexFormat.of().formatHex(bytes);
+    }
+
+    /**
+     * @param publicKey The co-located API's identity in all mode.
+     * @return A process-local credential for the co-located region.
+     */
+
+    public static String local(String publicKey) {
+        localKey = publicKey;
+        localRegion = nonce();
+        return localRegion;
+    }
+
+    /**
+     * @param key Raw Ed25519 public key.
+     * @return Whether this key may prove an administrative identity.
+     */
+
+    public static boolean authorized(String key) {
+        return PlayerKeys.valid(key) && (key.equals(localKey)
+                || Arrays.stream(Environment.getString("ADMIN_KEYS", "").split(",")).map(String::strip).anyMatch(key::equals));
+    }
+
+    /**
+     * @param expected Operator setting.
+     * @param supplied Credential on the registration link.
+     * @return Whether the configured credential matches.
+     */
+
+    public static boolean matches(String expected, String supplied) {
+        return !expected.isBlank() && MessageDigest.isEqual(expected.getBytes(StandardCharsets.UTF_8), supplied.getBytes(StandardCharsets.UTF_8));
+    }
+
+    /**
+     * @param supplied Private region credential received over TLS.
+     * @return Whether the hub recognizes an official deployment.
+     */
+
+    public static boolean official(String supplied) {
+        return matches(localRegion, supplied) || matches(Environment.getString("OFFICIAL_SERVER_KEY", ""), supplied);
+    }
+
+    /**
+     * @param server Reporting registration.
+     * @param sample Untrusted telemetry from that server.
+     */
+
+    public static void accept(GameServer server, Admin.Report sample) {
+        // Bound untrusted input independently of compressed size.
+        if (sample.rooms().size() > 2048 || sample.sessions().size() > 4096 || sample.events().size() > 512
+                || sample.uptime() < 0 || !Double.isFinite(sample.load())) throw new BufferUnderflowException();
+
+        for (Admin.Room room : sample.rooms()) {
+            if (!room.code().matches("[A-Z0-9]{6}") || room.state() == null || !room.game().matches("[!-~]{1,32}") || room.description().length() > 128
+                    || room.advert().length() > 4096 || room.capacity() < 1 || room.capacity() > 24) throw new BufferUnderflowException();
+        }
+        for (Admin.Member member : sample.sessions()) {
+            if (member.session() < 1 || member.account() < 0 || member.name().length() > 64 || member.ip().length() > 64 || member.disc() == null
+                    || member.version().length() > 64 || member.build().length() > 128 || member.room().length() > 6 || member.modSet().length() > 64
+                    || member.integrity().length() > 32 || member.playerKey().length() > 64 || member.drops().size() > 64
+                    || member.sends() < 0 || member.received() < 0 || member.udpSends() < 0 || member.tcpFallback() < 0) throw new BufferUnderflowException();
+
+            member.drops().forEach((reason, count) -> {
+                if (!reason.matches("[A-Z0-9_]{1,48}") || count < 0) throw new BufferUnderflowException();
+            });
+        }
+        List<Admin.Event> events = new ArrayList<>();
+        for (Admin.Event event : sample.events()) {
+            // A region cannot manufacture an administrator's audit trail.
+            if (event.type() == null || event.type() == Admin.Kind.ADMIN_ACTION || event.type() == Admin.Kind.SUSPICIOUS
+                    || !event.reason().matches("[A-Z0-9_]{1,48}") || !event.channel().matches("[A-Z0-9_]{0,48}")
+                    || event.count() <= 0 || event.count() > Integer.MAX_VALUE || event.room().length() > 6) throw new BufferUnderflowException();
+
+            events.add(event);
+        }
+        server.report(new Admin.Report(sample.uptime(), sample.load(), sample.draining(), sample.sessions(), sample.rooms(), List.of()));
+        for (Admin.Event event : events) publish(server.getId(), event);
+    }
+
+    /**
+     * @param server Source registration, zero for hub events.
+     * @param event Event with no personal address or message body.
+     */
+
+    public static synchronized void publish(int server, Admin.Event event) {
+        history.addLast(new Admin.Entry(++sequence, server, event));
+        // Polling consumers use the sequence to avoid double counting.
+        while (history.size() > 4096) history.removeFirst();
+    }
+
+    /**
+     * @param after Last sequence seen by the caller.
+     * @return Registrations, hub logins and unseen events.
+     */
+
+    public static Admin.Snapshot snapshot(long after) {
+        List<Admin.Server> servers = ServerController.registered().stream().map(GameServer::snapshot).toList();
+        synchronized (AdminController.class) {
+            return new Admin.Snapshot(boot, servers, AccountController.logins(), history.stream().filter(entry -> entry.sequence() > after).toList());
+        }
+    }
+
+    /**
+     * @param api Authenticated API.
+     * @param command Requested operation.
+     */
+
+    public static void execute(Channel api, Admin.Command command) {
+        // A policy replaces every previous rule, including revoked bans.
+        if (command.action() == Admin.Action.POLICY) {
+            install(command.policy());
+            reply(api, "OK");
+            return;
+        }
+        for (GameServer server : ServerController.registered()) {
+            if (server.getId() != command.server()) continue;
+
+            // Telemetry participation alone never implies action consent.
+            if ((server.getCapabilities() & Admin.ACTIONS) == 0) {
+                reply(api, "ACTIONS_DISABLED");
+                return;
+            }
+
+            int id = requests.incrementAndGet();
+            Pending request = new Pending(api, server);
+            pending.put(id, request);
+            api.eventLoop().schedule(() -> {
+                if (pending.remove(id, request)) reply(api, "ACTION_TIMEOUT");
+            }, 3, TimeUnit.SECONDS);
+            AdminPacket.send(server.getChannel(), Admin.Op.APPLY, new Admin.Command(id, command.action(), command.server(),
+                    command.room(), command.session(), command.message(), null));
+            return;
+        }
+        reply(api, "SERVER_NOT_FOUND");
+    }
+
+    /**
+     * @param server Only the original channel may complete the request.
+     * @param result Correlated result.
+     */
+
+    public static void acknowledge(GameServer server, Admin.Reply result) {
+        Pending request = pending.get(result.request());
+        // Ignore late replies and guessed ids from other regions.
+        if (request == null || request.server != server || !pending.remove(result.request(), request)) return;
+
+        String code = switch (result.result()) {
+            case "OK", "ROOM_NOT_FOUND", "MEMBER_NOT_FOUND", "ACTIONS_DISABLED" -> result.result();
+            default -> "ACTION_FAILED";
+        };
+        reply(request.api, code);
+    }
+
+    /** Delivers one terminal response per serialized API request. */
+
+    private static void reply(Channel api, String result) {
+        AdminPacket.send(api, Admin.Op.RESPONSE, new Admin.Reply(0, result));
+    }
+
+    /**
+     * @param update Effective restrictions loaded from storage or the authenticated API.
+     */
+
+    public static synchronized void install(Admin.Policy update) {
+        policy = update;
+        AccountController.enforce();
+        for (GameServer server : ServerController.registered()) synchronize(server);
+    }
+
+    /**
+     * @param server A newly registered or already participating region.
+     */
+
+    public static void synchronize(GameServer server) {
+        if ((server.getCapabilities() & Admin.ACTIONS) != 0)
+            AdminPacket.send(server.getChannel(), Admin.Op.APPLY, new Admin.Command(0, Admin.Action.POLICY, server.getId(), "", 0, "", policy));
+    }
+
+    /**
+     * @param channel New client connection.
+     * @return Whether admission can continue.
+     */
+
+    public static boolean admit(Channel channel) {
+        Admin.Settings settings = policy.settings();
+        if (!settings.maintenance() && !policy.limits(0, "", channel.remoteAddress()).banned()) return true;
+
+        channel.writeAndFlush(new UiPacket(Opcodes.Ui.NOTICE, settings.maintenanceMessage())).addListener(ChannelFutureListener.CLOSE);
+        return false;
+    }
+
+    /** @return Current admission and moderation policy. */
+
+    public static Admin.Policy policy() {
+        return policy;
+    }
+
+    /** Routing state retained until the region acknowledges or the timeout fires. */
+
+    private record Pending(Channel api, GameServer server) {}
+}

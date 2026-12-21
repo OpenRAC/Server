@@ -15,6 +15,7 @@ dependencies {
         runtimeOnly(variantOf(libs.netty.native) { classifier(platform) })
     }
     implementation(libs.bcpkix)
+    implementation(libs.gson)
 
     // Reads .env.defaults and .env for the environment.
     implementation(libs.dotenv.java)

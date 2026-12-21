@@ -2,6 +2,7 @@ package com.openrac.hub.accounts.identity;
 
 import at.favre.lib.crypto.bcrypt.BCrypt;
 
+import com.openrac.hub.admin.AdminController;
 import com.openrac.hub.Constants;
 import com.openrac.hub.accounts.Account;
 import com.openrac.hub.accounts.AccountController;
@@ -174,6 +175,9 @@ public final class Directory {
         // A first claim has no account id yet.
         long id = before == null ? 0 : before.id();
         String action = change.action();
+        // Existing accounts retain recovery and device management while signups pause.
+        if (action.equals("start") || action.equals("claim") && id == 0)
+            Change.require(AdminController.policy().settings().signupsOpen(), "busy");
         String code = PlayerKeys.hash("openrac-pair-v1:" + change.value()).substring(0, 12);
 
         // An approval must match a recent request from that exact device.

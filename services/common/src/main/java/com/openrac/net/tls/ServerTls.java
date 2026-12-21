@@ -96,6 +96,17 @@ public final class ServerTls {
      */
 
     public ChannelHandler secure(ChannelHandler application, boolean http) {
+        return secure(application, http, allowPlain);
+    }
+
+    /**
+     * @param application Protocol after negotiation.
+     * @param http Whether a refusal needs HTTP framing.
+     * @param allowPlain False for listeners carrying administrative credentials.
+     * @return A transport enforcing the listener's TLS policy.
+     */
+
+    public ChannelHandler secure(ChannelHandler application, boolean http, boolean allowPlain) {
         return new ChannelInitializer<Channel>() {
             /**
              * @param channel The accepted connection.

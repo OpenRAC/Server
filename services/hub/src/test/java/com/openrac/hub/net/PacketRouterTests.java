@@ -23,7 +23,7 @@ import java.util.Set;
 
 public class PacketRouterTests {
     private static final Set<Packets> TAKEN = EnumSet.of(Packets.HELLO, Packets.REGISTER, Packets.HUB, Packets.REGIONS, Packets.SERVERS,
-            Packets.ACCOUNT, Packets.STATS, Packets.TIME);
+            Packets.ACCOUNT, Packets.STATS, Packets.TIME, Packets.ADMIN);
 
     @Nested
     @DisplayName("Registration Tests")
@@ -39,10 +39,10 @@ public class PacketRouterTests {
     @DisplayName("Strict Tests")
     class StrictTests {
         @Test
-        @DisplayName("Only hello and register are taken from a stranger")
+        @DisplayName("Only hello, admin and register are taken from a stranger")
         public void testStrict() {
             for (Packets packet : TAKEN) {
-                boolean introduction = packet == Packets.HELLO || packet == Packets.REGISTER;
+                boolean introduction = packet == Packets.HELLO || packet == Packets.REGISTER || packet == Packets.ADMIN;
 
                 Assertions.assertEquals(!introduction, PacketRouter.get(packet).isStrict(), packet.name());
             }

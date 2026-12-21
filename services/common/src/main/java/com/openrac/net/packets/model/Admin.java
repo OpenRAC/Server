@@ -1,0 +1,144 @@
+package com.openrac.net.packets.model;
+
+import com.openrac.identity.PlayerKeys;
+import com.openrac.net.packets.DiscRegion;
+import com.openrac.net.packets.MatchState;
+
+import java.net.InetSocketAddress;
+import java.net.SocketAddress;
+import java.util.List;
+import java.util.Map;
+
+/** Versioned, private messages exchanged over authenticated service links. */
+
+public final class Admin {
+    public static final int TELEMETRY_V1 = 1;
+    public static final int ACTIONS = 2;
+    public static final String DOMAIN = "openrac-admin-v1:";
+    public static final int REPORT_BYTES = 1 << 20;
+    public static final int SNAPSHOT_BYTES = 40 << 20;
+
+    /** The ordinal is the ADMIN opcode. */
+
+    public enum Op {
+        BEGIN, CHALLENGE, PROOF, READY, SNAPSHOT, COMMAND, RESPONSE, REPORT, APPLY, ACK
+    }
+
+    /** Operations the hub can forward to a participating server. */
+
+    public enum Action {
+        KICK, CLOSE, NOTICE, DRAIN, POLICY
+    }
+
+    /** Event names shared by reports, history and subscriptions. */
+
+    public enum Kind {
+        ROOM, JOIN, LEAVE, REFUSAL, MOD_REFUSAL, INTEGRITY, HOST_MIGRATION, OFFLINE_CONVERSION, DISCONNECT, CRASH, ADMIN_ACTION, SUSPICIOUS
+    }
+
+    /** Server-assigned identities distinguish guests from hub accounts. */
+
+    public record Member(int session, long account, String name, String ip, String playerKey, String version, String build, DiscRegion disc, String modSet,
+                         String room, long since, long roomSince, int rtt, int jitter, boolean udp, long udpSends, long tcpFallback, long sends, long received,
+                         Map<String, Long> drops, String integrity, long voice, long chat, long pings, boolean away) {}
+
+    /** A party's public settings and current host session. */
+
+    public record Room(String code, String game, int map, int mode, int host, int generation, MatchState state, int capacity, String description,
+                       String advert, long since) {}
+
+    /** A reason count, never a chat body, voice frame or client credential. */
+
+    public record Event(Kind type, String room, long account, int session, String reason, String channel, long count, int round, long time) {}
+
+    /** One region heartbeat, with cumulative per-session counters and interval events. */
+
+    public record Report(long uptime, double load, boolean draining, List<Member> sessions, List<Room> rooms, List<Event> events) {}
+
+    /** Registration data comes from the hub, independent of self-reported traffic. */
+
+    public record Server(int id, String name, String region, String host, int port, String version, int capabilities, boolean official, int players,
+                         int rooms, long lastReport, Report report) {}
+
+    /** The hub numbers events across reports and server reconnects. */
+
+    public record Entry(long sequence, int server, Event event) {}
+
+    /** The cursor belongs to one hub lifetime. */
+
+    public record Snapshot(String boot, List<Server> servers, List<Member> logins, List<Entry> events) {}
+
+    /** Lobby settings applied on the next admission or room creation. */
+
+    public record Settings(String motd, boolean signupsOpen, boolean maintenance, String maintenanceMessage, int maxPlayers, int maxRooms) {
+        public static final Settings defaults = new Settings("", true, false, "", 0, 0);
+    }
+
+    /** Only a digest of the subject crosses the region link. */
+
+    public record Rule(String subject, long expires, boolean ban, boolean chat, boolean voice) {}
+
+    /** Full replacement permits expiry, revocation and reconnect without replaying commands. */
+
+    public record Policy(Settings settings, List<Rule> rules) {
+        public static final Policy open = new Policy(Settings.defaults, List.of());
+
+        /**
+         * @param account Hub account, or zero.
+         * @param root Verified public player key, or empty.
+         * @param peer Client socket.
+         * @return Applicable restrictions with the longest expiry for each channel.
+         */
+
+        public Limits limits(long account, String root, SocketAddress peer) {
+            // Most servers never install a restriction.
+            if (rules.isEmpty()) return Limits.none;
+
+            String player = PlayerKeys.hash("ACCOUNT:" + account);
+            String key = PlayerKeys.hash("PLAYER_KEY:" + root);
+            String ip = PlayerKeys.hash("IP:" + address(peer));
+            long ban = 0;
+            long chat = 0;
+            long voice = 0;
+            for (Rule rule : rules) {
+                // Guests never inherit another guest's restrictions.
+                if (!(account > 0 && rule.subject.equals(player)) && !(root.length() > 0 && rule.subject.equals(key)) && !rule.subject.equals(ip)) continue;
+
+                if (rule.ban) ban = Math.max(ban, rule.expires);
+                if (rule.chat) chat = Math.max(chat, rule.expires);
+                if (rule.voice) voice = Math.max(voice, rule.expires);
+            }
+            return new Limits(ban, chat, voice);
+        }
+    }
+
+    /** Deadlines in UTC milliseconds allow enforcement during a hub outage. */
+
+    public record Limits(long ban, long chat, long voice) {
+        public static final Limits none = new Limits(0, 0, 0);
+
+        /** @return Whether a ban still applies. */
+
+        public boolean banned() {
+            return ban > System.currentTimeMillis();
+        }
+    }
+
+    /**
+     * @param peer Network or embedded socket.
+     * @return The numeric peer address without a port.
+     */
+
+    public static String address(SocketAddress peer) {
+        // Embedded channels have no remote IP.
+        return peer instanceof InetSocketAddress remote ? remote.getAddress().getHostAddress() : "";
+    }
+
+    /** Request ids are replaced by the hub before forwarding. */
+
+    public record Command(int request, Action action, int server, String room, int session, String message, Policy policy) {}
+
+    /** A region acknowledges a specific operation on the same connection. */
+
+    public record Reply(int request, String result) {}
+}

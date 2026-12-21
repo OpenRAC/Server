@@ -88,6 +88,12 @@ public class HubPacketHandler extends PacketHandler {
 
     @Override
     protected void route(ChannelHandlerContext ctx, Packets packet, InputBuffer payload) {
+        // A service handshake cannot switch to a player or region.
+        if ((connection.admin || connection.challenge != null) && packet != Packets.ADMIN) {
+            reject(ctx, "mixed administrative and client traffic");
+            return;
+        }
+
         IncomingPacket incoming = PacketRouter.get(packet);
 
         // A connection says what it is before anything else.

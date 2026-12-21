@@ -1,5 +1,6 @@
 package com.openrac.hub.net.packets;
 
+import com.openrac.hub.net.packets.in.IncomingAdminPacket;
 import com.openrac.hub.net.packets.in.IncomingAccountPacket;
 import com.openrac.hub.net.packets.in.IncomingHelloPacket;
 import com.openrac.hub.net.packets.in.IncomingHubPacket;
@@ -23,6 +24,7 @@ public class PacketRouter {
     private static final Map<Packets, IncomingPacket> incoming = new EnumMap<>(Packets.class);
 
     static {
+        incoming.put(Packets.ADMIN, new IncomingAdminPacket());
         incoming.put(Packets.HELLO, new IncomingHelloPacket());
         incoming.put(Packets.REGISTER, new IncomingRegisterPacket());
         incoming.put(Packets.HUB, new IncomingHubPacket());

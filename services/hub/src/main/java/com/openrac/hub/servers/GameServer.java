@@ -2,6 +2,7 @@ package com.openrac.hub.servers;
 
 import io.netty.channel.Channel;
 
+import com.openrac.net.packets.model.Admin;
 import com.openrac.net.packets.model.OutgoingPacket;
 import com.openrac.net.packets.model.OutputBuffer;
 
@@ -21,6 +22,11 @@ public class GameServer {
     private final int port;
 
     // Its event loop writes these, the sweeper and list read them.
+    private volatile String version = "";
+    private volatile int capabilities;
+    private volatile boolean official;
+    private volatile long reported;
+    private volatile Admin.Report report;
     private volatile int players;
     private volatile int parties;
     private volatile long heardAt; // Clock.now() of the last registration or status.
@@ -63,6 +69,45 @@ public class GameServer {
 
     public void close() {
         channel.close();
+    }
+
+    /**
+     * @param version Release advertised by the server.
+     * @param capabilities Extensions negotiated over TLS.
+     * @param official Whether the hub verified the operator credential.
+     */
+
+    public void negotiate(String version, int capabilities, boolean official) {
+        this.version = version;
+        this.capabilities = capabilities;
+        this.official = official;
+    }
+
+    /**
+     * @param sample Latest validated heartbeat, without historical events.
+     */
+
+    public void report(Admin.Report sample) {
+        report = sample;
+        reported = System.currentTimeMillis();
+    }
+
+    /** @return The channel that owns this registration. */
+
+    public Channel getChannel() {
+        return channel;
+    }
+
+    /** @return Negotiated extensions for this connection. */
+
+    public int getCapabilities() {
+        return capabilities;
+    }
+
+    /** @return A snapshot for authenticated operators. */
+
+    public Admin.Server snapshot() {
+        return new Admin.Server(id, name, region, host, port, version, capabilities, official, players, parties, reported, report);
     }
 
     /**
