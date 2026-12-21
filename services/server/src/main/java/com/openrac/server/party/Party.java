@@ -210,6 +210,13 @@ public class Party {
         if (gameRelay == null || sender.getParty() != this || joining.contains(sender) || !state.eligible(frame)) return DropReason.INVALID;
         if (stateGeneration == 0 || state.generation() != stateGeneration) return DropReason.STALE;
         if (!gameRelay.accept(sender, target, data, true)) return DropReason.INVALID;
+        // A send racing a departure succeeds like RELAY. There is no delivery to deduplicate.
+        if (!reaches(sender, target)) {
+            if (Log.isVerbose()) Log.verbose("Relay state ignored party=" + code + " session=" + sender.getId()
+                    + " client=" + getSlot(sender) + " target=" + target + " seq=" + Integer.toUnsignedString(state.sequence())
+                    + " reason=no-recipient");
+            return null;
+        }
         StateWindow window = movement.computeIfAbsent(sender, key -> new StateWindow());
         if (!window.accept(state.sequence(), (int) (frame.getKey() & 1))) return DropReason.STALE;
 

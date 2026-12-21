@@ -347,6 +347,26 @@ class VoiceRouterTests {
     }
 
     @Test
+    void unreachableMovementLeavesTheOtherTransportFresh() throws Exception {
+        Peer host = new Peer(5);
+        Peer sender = new Peer(5);
+        Peer outside = new Peer(5);
+        int gen = start(host, sender);
+        sender.bind(1);
+
+        // The directed send has no recipient. A delayed broadcast still reaches the host.
+        sender.fallback(movement(gen, 20, outside.id));
+        sender.send(sender.seal(2, 1, movement(gen, 19, 0)));
+        Assertions.assertArrayEquals(movement(gen, 19, sender.id), host.packet(Packets.RELAY_STATE));
+        sender.send(sender.seal(2, 2, movement(gen, 21, outside.id)));
+        sender.fallback(movement(gen, 20, host.id));
+        Assertions.assertArrayEquals(movement(gen, 20, sender.id), host.packet(Packets.RELAY_STATE));
+        Assertions.assertNull(outside.tcp.readOutbound());
+        Assertions.assertEquals(0, sender.session.getStats().getDrops(DropReason.STALE));
+        Assertions.assertEquals(0, sender.session.getStats().getDrops(DropReason.INVALID));
+    }
+
+    @Test
     void stateRequiresTypedValidatedMovementAndMembership() throws Exception {
         Peer a = new Peer(5);
         Peer b = new Peer(5);
