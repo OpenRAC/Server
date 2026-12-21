@@ -60,23 +60,46 @@ class ApiTests {
         AccountController.setStore(new MemoryAccountStore());
     }
 
+    /**
+     * @param status Expected HTTP status.
+     * @param method HTTP verb.
+     * @param path Path relative to v1.
+     * @param body Optional request fields.
+     * @return The parsed result after checking the HTTP status.
+     */
+
     private JsonObject request(int status, String method, String path, Object body) {
         Router.Response result = router.handle(method, "/v1/" + path, PEER, auth, true, body == null ? "" : Router.json.toJson(body));
         Assertions.assertEquals(status, result.status(), method + " " + path);
         return JsonParser.parseString(result.body()).getAsJsonObject();
     }
 
+    /**
+     * @param path Path relative to v1.
+     * @return A successful resource read.
+     */
+
     private JsonObject get(String path) {
         return request(200, "GET", path, null);
     }
+
+    /**
+     * @param path Path relative to v1.
+     * @param body Request fields.
+     * @return A successful mutation.
+     */
 
     private JsonObject post(String path, Object body) {
         return request(200, "POST", path, body);
     }
 
+    /** @return A password challenge for the generated operator. */
+
     private JsonObject password() {
         return post("auth/login", Map.of("username", "Operator", "password", password));
     }
+
+    /** @return A first session after verifying the freshly issued TOTP seed. */
 
     private JsonObject enroll() {
         JsonObject first = password();
@@ -103,6 +126,11 @@ class ApiTests {
         }
         return decoded;
     }
+
+    /**
+     * Change the fixture role without revoking its test session.
+     * @param role Role under test.
+     */
 
     private void role(Role role) {
         sql.update("UPDATE admin_roles SET role_name = ? WHERE account_id = 1", role.name());

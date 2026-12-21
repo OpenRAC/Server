@@ -62,6 +62,11 @@ public final class AdminCli {
         }
     }
 
+    /**
+     * @param args Host command and operands.
+     * @return Fixed fields for local or database role management.
+     */
+
     private static String[] validate(String[] args) {
         if (args.length == 1 && args[0].equals("list")) return new String[]{"list", "", "", ""};
         if (args.length == 2 && args[0].equals("revoke")) return new String[]{"revoke", args[1], "", ""};
@@ -69,6 +74,12 @@ public final class AdminCli {
 
         throw Problem.invalid();
     }
+
+    /**
+     * @param storage Local or persistent role store.
+     * @param fields Validated command and optional bcrypt hash.
+     * @return An operator list or the audited outcome.
+     */
 
     private static String run(Storage storage, String[] fields) {
         storage.refresh();
@@ -95,6 +106,8 @@ public final class AdminCli {
             return problem.code;
         }
     }
+
+    /** @return Private service socket underneath the API identity directory. */
 
     private static Path path() {
         return Path.of(Environment.getString("TLS_DIRECTORY", "data/tls"), "api", "local", "roles.sock");

@@ -78,6 +78,14 @@ class DatabaseTests {
         }
     }
 
+    /**
+     * @param router Service under test.
+     * @param auth Bearer header when required.
+     * @param path Path relative to v1.
+     * @param body Request fields.
+     * @return The parsed response after a successful database mutation.
+     */
+
     private JsonObject post(Router router, String auth, String path, Object body) {
         Router.Response response = router.handle("POST", "/v1/" + path, "127.0.0.1", auth, true, Router.json.toJson(body));
         Assertions.assertEquals(200, response.status(), path);

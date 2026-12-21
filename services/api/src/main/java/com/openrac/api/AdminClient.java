@@ -91,6 +91,8 @@ final class AdminClient implements HubLink {
         return receive(Admin.Directory.class);
     }
 
+    /** Authenticate a new TLS channel when the previous connection ended. */
+
     private void connect() {
         if (channel != null && channel.isActive()) return;
 
@@ -123,6 +125,12 @@ final class AdminClient implements HubLink {
         channel.writeAndFlush(new AdminPacket(Admin.Op.BEGIN));
         receive(Admin.Op.class);
     }
+
+    /**
+     * @param type Expected response class.
+     * @param <T> Response type.
+     * @return The sole matching response before the deadline.
+     */
 
     private <T> T receive(Class<T> type) {
         try {

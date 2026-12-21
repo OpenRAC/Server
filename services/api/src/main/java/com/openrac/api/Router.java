@@ -45,6 +45,8 @@ final class Router {
         }
     }
 
+    /** @return Service readiness without addresses or credentials. */
+
     private Response health() {
         String db;
         try {
@@ -55,6 +57,11 @@ final class Router {
         }
         return ok(Map.of("api", "UP", "db", db, "hub", live.online() ? "UP" : "DOWN"));
     }
+
+    /**
+     * @param input Request and its audit context.
+     * @return The committed result after authorization and audit.
+     */
 
     private Response perform(Input input) {
         Response[] result = new Response[1];
@@ -83,6 +90,11 @@ final class Router {
 
         return result[0];
     }
+
+    /**
+     * @param input Request whose target is resolved from the path.
+     * @return The permission and audit name for this route.
+     */
 
     private String operation(Input input) {
         String path = input.path;
@@ -131,6 +143,13 @@ final class Router {
             default -> throw Problem.missing();
         };
     }
+
+    /**
+     * @param input Validated request.
+     * @param sql Request transaction.
+     * @param actor Current session principal.
+     * @return The resource before personal data projection.
+     */
 
     private Object dispatch(Input input, Sql sql, Auth.Principal actor) {
         if (!Set.of("ROOMS", "AUDIT", "PLAYERS", "MATCHES", "FAIRPLAY", "ANALYTICS").contains(input.action)) input.query();
@@ -203,6 +222,13 @@ final class Router {
         }
     }
 
+    /**
+     * Record writes and privileged projections separately.
+     * @param input Request and its audit context.
+     * @param sql Request transaction.
+     * @param result Operation outcome.
+     */
+
     private void audit(Input input, Sql sql, String result) {
         if (input.mutation) Operators.audit(sql, input.actor, input.action, input.target, input.reason, result, input.ip);
         if (input.reveal) Operators.audit(sql, input.actor, "REVEAL", input.target, input.action, result, input.ip);
@@ -211,6 +237,14 @@ final class Router {
     Response reject(String method, String ip, Problem problem) {
         return failed(null, method, ip, problem);
     }
+
+    /**
+     * @param input Request if decoding completed.
+     * @param method HTTP verb.
+     * @param ip Verified peer address.
+     * @param problem Public failure to record.
+     * @return A public failure with no internal exception detail.
+     */
 
     private Response failed(Input input, String method, String ip, Problem problem) {
         try {
@@ -221,6 +255,11 @@ final class Router {
         }
         return new Response(problem.status, json.toJson(problem.body()));
     }
+
+    /**
+     * @param body Authorized response projection.
+     * @return An uncached JSON success.
+     */
 
     private Response ok(Object body) {
         return new Response(200, json.toJson(body));

@@ -111,6 +111,12 @@ final class HttpHandler extends SimpleChannelInboundHandler<FullHttpRequest> {
         return peer;
     }
 
+    /**
+     * Keep the authorized channel open until expiry or disconnect.
+     * @param context Subscriber connection.
+     * @param auth Bearer header for deadline checks.
+     */
+
     private void stream(ChannelHandlerContext context, String auth) {
         if (!context.channel().isActive()) return;
 
@@ -122,6 +128,12 @@ final class HttpHandler extends SimpleChannelInboundHandler<FullHttpRequest> {
         context.writeAndFlush(response);
         router.live.subscribe(context.channel(), auth);
     }
+
+    /**
+     * Complete one HTTP exchange and release the connection.
+     * @param context Client connection.
+     * @param result Encoded status and body.
+     */
 
     private static void reply(ChannelHandlerContext context, Router.Response result) {
         byte[] bytes = result.body().getBytes(StandardCharsets.UTF_8);

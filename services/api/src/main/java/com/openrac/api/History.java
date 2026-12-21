@@ -48,6 +48,11 @@ final class History {
         };
     }
 
+    /**
+     * @param input Search term and page.
+     * @return Accounts matching name, id, key or fingerprint.
+     */
+
     private Object players(Input input) {
         input.query("q");
         String term = input.get("q").toLowerCase(Locale.ROOT);
@@ -65,6 +70,11 @@ final class History {
                 this::account, term, term, term, term, input.limit() + 1, input.offset()));
     }
 
+    /**
+     * @param row Account projection.
+     * @return Public identity fields without login credentials.
+     */
+
     private Map<String, Object> account(ResultSet row) throws SQLException {
         Map<String, Object> account = new LinkedHashMap<>();
         account.put("id", row.getLong(1));
@@ -79,6 +89,11 @@ final class History {
 
         return account;
     }
+
+    /**
+     * @param id Hub account id.
+     * @return Identity, statistics, activity and moderation records.
+     */
 
     private Object profile(long id) {
         Map<String, Object> profile = sql.queryOne("SELECT id, name, player_key, created_at, last_login FROM accounts WHERE id = ?", this::account, id);
@@ -144,6 +159,11 @@ final class History {
         return profile;
     }
 
+    /**
+     * @param input Game, map, mode and UTC range.
+     * @return One result or a filtered page from both history sources.
+     */
+
     private Object matches(Input input) {
         input.query("game", "map", "mode", "from", "to");
         Filter filter = new Filter(input.get("game"), number(input.get("map")), number(input.get("mode")), input.time("from", 0),
@@ -156,12 +176,23 @@ final class History {
         return results.stream().findFirst().orElseThrow(Problem::missing);
     }
 
+    /**
+     * @param value Optional query value.
+     * @return A nonnegative map or mode id, or minus one when absent.
+     */
+
     private int number(String value) {
         if (value.isEmpty()) return -1;
         if (!value.matches("[0-9]{1,9}")) throw Problem.invalid();
 
         return Integer.parseInt(value);
     }
+
+    /**
+     * @param filter Shared criteria for scores and observations.
+     * @param limit Maximum rows to merge from each source.
+     * @return The most recent matching games in descending time order.
+     */
 
     private List<Map<String, Object>> find(Filter filter, int limit) {
         List<Map<String, Object>> values = new ArrayList<>();
@@ -206,11 +237,22 @@ final class History {
         return values.stream().limit(limit).toList();
     }
 
+    /**
+     * @param players Participants recorded at match end.
+     * @param id Hub account id.
+     * @return Whether an exact id matches after the text prefilter.
+     */
+
     private boolean contains(JsonArray players, long id) {
         for (JsonElement player : players) if (player.getAsJsonObject().get("account").getAsLong() == id) return true;
 
         return false;
     }
+
+    /**
+     * @param row Match history row.
+     * @return A region completion with events from the same room interval.
+     */
 
     private Map<String, Object> observed(ResultSet row) throws SQLException {
         long start = row.getLong("started");
@@ -229,6 +271,15 @@ final class History {
         return match;
     }
 
+    /**
+     * @param id Scoreboard id.
+     * @param ended End time in milliseconds.
+     * @param region Reporting region.
+     * @param server Server name.
+     * @param result Submitted results.
+     * @return The submitted scoreboard with its original hub id.
+     */
+
     private Map<String, Object> score(long id, long ended, String region, String server, GameResult result) {
         Map<String, Object> match = new LinkedHashMap<>();
         match.put("id", Long.toString(id));
@@ -246,6 +297,12 @@ final class History {
         return match;
     }
 
+    /**
+     * Attach only evidence attributable to this match.
+     * @param match Match response under construction.
+     * @param events Related room events.
+     */
+
     private void enrich(Map<String, Object> match, List<Map<String, Object>> events) {
         List<Map<String, Object>> integrity = events.stream().filter(event -> event.get("type").equals("INTEGRITY")).toList();
         match.put("integrityRounds", integrity);
@@ -253,6 +310,11 @@ final class History {
         match.put("disconnects", events.stream().filter(e -> e.get("type").equals("DISCONNECT")).toList());
         match.put("hostMigrations", events.stream().filter(e -> e.get("type").equals("HOST_MIGRATION")).toList());
     }
+
+    /**
+     * @param input Event category and lower time bound.
+     * @return A page of refusals, integrity failures and repeated offences.
+     */
 
     private Object fairplay(Input input) {
         input.query("type", "from");
@@ -271,6 +333,11 @@ final class History {
                 SELECT * FROM telemetry_events WHERE server_id = ? AND room = ? AND happened BETWEEN ? AND ? ORDER BY id DESC LIMIT 200
                 """, History::rowEvent, server, room, from, to);
     }
+
+    /**
+     * @param row Telemetry event row.
+     * @return A stored event with its origin and durable id.
+     */
 
     private static Map<String, Object> rowEvent(ResultSet row) throws SQLException {
         Map<String, Object> value = event(new Admin.Event(Admin.Kind.valueOf(row.getString("event_type")), row.getString("room"), row.getLong("account_id"),

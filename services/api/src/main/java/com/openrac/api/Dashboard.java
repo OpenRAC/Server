@@ -128,10 +128,23 @@ final class Dashboard {
         publish("ADMIN_ACTION", Map.of("action", input.action, "target", input.target));
     }
 
+    /**
+     * Encode a single event for all current subscribers.
+     * @param event Wire event name.
+     * @param body Projection without private addresses.
+     */
+
     private void publish(String event, Object body) {
         String data = Router.json.toJson(body);
         subscribers.keySet().forEach(channel -> send(channel, event, data));
     }
+
+    /**
+     * Write one event without queuing behind a stalled reader.
+     * @param channel Subscriber connection.
+     * @param event Wire event name.
+     * @param data Single line of JSON.
+     */
 
     private void send(Channel channel, String event, String data) {
         if (!channel.isWritable()) {
@@ -178,6 +191,11 @@ final class Dashboard {
         return Map.of("ok", true);
     }
 
+    /**
+     * @param id Hub registration id.
+     * @return A current registration while the hub is reachable.
+     */
+
     private Admin.Server server(long id) {
         if (id > Integer.MAX_VALUE) throw Problem.invalid();
         if (!online()) throw Problem.unavailable();
@@ -197,6 +215,11 @@ final class Dashboard {
         return Instant.ofEpochMilli(millis).toString();
     }
 
+    /**
+     * @param member Reported player or guest.
+     * @return The stable kick target within this room.
+     */
+
     private static String handle(Admin.Member member) {
         return member.account() == 0 ? "guest-" + member.session() : Long.toString(member.account());
     }
@@ -214,6 +237,13 @@ final class Dashboard {
             default -> throw Problem.missing();
         };
     }
+
+    /**
+     * @param input Room id and filters.
+     * @param sql Request transaction.
+     * @param snapshot Consistent registration snapshot.
+     * @return One room with its timeline or a filtered page.
+     */
 
     private Object roomList(Input input, Sql sql, Admin.Snapshot snapshot) {
         input.query("server", "state");
@@ -271,6 +301,12 @@ final class Dashboard {
         return sessions;
     }
 
+    /**
+     * @param server Registration id or zero at the hub.
+     * @param member Reported session.
+     * @return Player activity for a room, profile or live session.
+     */
+
     private Map<String, Object> member(int server, Admin.Member member) {
         Map<String, Object> dto = new LinkedHashMap<>();
         dto.put("server", server);
@@ -304,6 +340,11 @@ final class Dashboard {
         dto.put("away", member.away());
         return dto;
     }
+
+    /**
+     * @param server One hub registration.
+     * @return Registration and current network distribution.
+     */
 
     private Object describe(Admin.Server server) {
         Map<String, Object> dto = new LinkedHashMap<>();
@@ -343,9 +384,21 @@ final class Dashboard {
         return dto;
     }
 
+    /**
+     * @param samples Sorted nonnegative observations.
+     * @param percentile Requested percentage.
+     * @return Nearest rank in milliseconds or minus one without samples.
+     */
+
     private int percentile(List<Integer> samples, int percentile) {
         return samples.isEmpty() ? -1 : samples.get((samples.size() * percentile - 1) / 100);
     }
+
+    /**
+     * @param snapshot Last hub poll.
+     * @param sql Request transaction.
+     * @return Concurrent population and recent operational alerts.
+     */
 
     private Object overview(Admin.Snapshot snapshot, Sql sql) {
         Map<String, Integer> games = new HashMap<>();

@@ -80,6 +80,13 @@ final class Auth {
         }
     }
 
+    /**
+     * @param key Namespaced address or account.
+     * @param limit Request allowance per window.
+     * @param now Clock in milliseconds.
+     * @return The current window after charging one request.
+     */
+
     private Attempts rate(String key, int limit, long now) {
         // Bound the number of invented usernames retained at once.
         if (rates.size() >= 20_000 && !rates.containsKey(key)) throw limited();
@@ -90,9 +97,17 @@ final class Auth {
         return attempts;
     }
 
+    /** @return The same rejection for peer and account limits. */
+
     private Problem limited() {
         return new Problem(429, "RATE_LIMITED", "Wait before trying again.");
     }
+
+    /**
+     * @param sql Login transaction.
+     * @param name Validated hub name.
+     * @return An operator credential or null for all other accounts.
+     */
 
     private Identity identity(Sql sql, String name) {
         return sql.queryOne("""
@@ -101,6 +116,13 @@ final class Auth {
                 WHERE lower(a.name) = lower(?) AND COALESCE(a.password_hash, r.password_hash) IS NOT NULL
                 """, row -> new Identity(row.getLong(1), row.getString(2), row.getString(3), row.getLong(4), row.getString(5), row.getLong(6)), name);
     }
+
+    /**
+     * @param input Password submission.
+     * @param identity Operator or null for a dummy check.
+     * @param now Clock in milliseconds.
+     * @return A peer-bound challenge with a provisioning URI on first use.
+     */
 
     private Object login(Input input, Identity identity, long now) {
         String password = input.optional("password", "", 72);
@@ -122,6 +144,15 @@ final class Auth {
         return Map.of("status", "totp_setup_required", "challenge", token,
                 "provisioningUri", "otpauth://totp/OpenRAC:" + label + "?secret=" + Factors.base32(seed) + "&issuer=OpenRAC&digits=6&period=30");
     }
+
+    /**
+     * @param input Factor submission.
+     * @param sql Enrollment or login transaction.
+     * @param identity Operator read after locking.
+     * @param challenge Consumed password challenge.
+     * @param now Clock in milliseconds.
+     * @return A fresh session and any newly issued recovery codes.
+     */
 
     private Object finish(Input input, Sql sql, Identity identity, Challenge challenge, long now) {
         boolean setup = input.path.endsWith("/setup");
@@ -152,6 +183,13 @@ final class Auth {
         sql.update("INSERT INTO admin_sessions VALUES (?, ?, ?, ?)", PlayerKeys.hash(token), identity.id, now, now);
         return Map.of("token", token, "expiresAt", Instant.ofEpochMilli(now + ABSOLUTE).toString(), "recoveryCodes", recovery);
     }
+
+    /**
+     * Consume one recovery code within the login transaction.
+     * @param sql Login transaction.
+     * @param account Enrolled operator id.
+     * @param code Candidate single-use code.
+     */
 
     private void recover(Sql sql, long account, String code) {
         String hash = PlayerKeys.hash(code);
@@ -186,6 +224,11 @@ final class Auth {
 
         return principal;
     }
+
+    /**
+     * Bound authenticated session checks separately from password attempts.
+     * @param key Namespaced peer or operator id.
+     */
 
     private synchronized void sessionRate(String key) {
         long now = clock.millis();

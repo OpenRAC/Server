@@ -97,6 +97,14 @@ final class Analytics {
         previous.putAll(current);
     }
 
+    /**
+     * Convert cumulative counters into traffic since the previous sample.
+     * @param member Current observation.
+     * @param prior Previous observation for this session, if available.
+     * @param region Server region.
+     * @param game Game family or lobby.
+     */
+
     private void network(Admin.Member member, Admin.Member prior, String region, String game) {
         if (member.rtt() >= 0) observe("rtt", "region", region, member.rtt(), 1);
 
@@ -111,6 +119,13 @@ final class Analytics {
         observe("chat", "game", game, Math.max(0, member.chat() - (prior == null ? 0 : prior.chat())), 1);
         observe("pings", "game", game, Math.max(0, member.pings() - (prior == null ? 0 : prior.pings())), 1);
     }
+
+    /**
+     * Count each account once per active UTC day.
+     * @param sql Sample transaction.
+     * @param member Authenticated session.
+     * @param now Observation time in milliseconds.
+     */
 
     private void activity(Sql sql, Admin.Member member, long now) {
         long day = now / DAY * DAY;
@@ -136,6 +151,14 @@ final class Analytics {
         }
         sql.update("INSERT INTO player_activity VALUES (?, ?, ?, ?, ?, ?, ?)", id, day, disc, version, mods, now, now);
     }
+
+    /**
+     * Preserve evidence and accumulate its metric contributions.
+     * @param sql Sample transaction.
+     * @param server Registration id.
+     * @param event Region or hub event.
+     * @param now Ingestion time in milliseconds.
+     */
 
     private void event(Sql sql, int server, Admin.Event event, long now) {
         // A region clock cannot put evidence outside its retention window.
@@ -168,12 +191,28 @@ final class Analytics {
         }
     }
 
+    /**
+     * Store a single event without message contents.
+     * @param sql Sample transaction.
+     * @param server Registration id.
+     * @param event Attributed outcome.
+     * @param time Bounded event time in milliseconds.
+     */
+
     private void persist(Sql sql, int server, Admin.Event event, long time) {
         sql.update("""
                 INSERT INTO telemetry_events(happened, server_id, room, account_id, session_id, event_type, reason, channel, amount, round_no)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, time, server, event.room(), event.account(), event.session(), event.type().name(), event.reason(), event.channel(), event.count(), event.round());
     }
+
+    /**
+     * Keep region history independent of the scoreboard protocol.
+     * @param sql Sample transaction.
+     * @param snapshot Registration details.
+     * @param entry Completion event.
+     * @param now Ingestion time in milliseconds.
+     */
 
     private void finish(Sql sql, Admin.Snapshot snapshot, Admin.Entry entry, long now) {
         Admin.Server server = snapshot.servers().stream().filter(region -> region.id() == entry.server()).findFirst().orElse(null);
@@ -192,10 +231,28 @@ final class Analytics {
         }
     }
 
+    /**
+     * Update both overall and grouped statistics.
+     * @param metric Series name.
+     * @param dimension Grouping field.
+     * @param label Group value.
+     * @param value Contribution to the numerator.
+     * @param count Weight or denominator.
+     */
+
     private void observe(String metric, String dimension, String label, long value, long count) {
         add(metric, "all", "ALL", value, count);
         add(metric, dimension, label, value, count);
     }
+
+    /**
+     * Accumulate before writing once per series per poll.
+     * @param metric Series name.
+     * @param dimension Grouping field.
+     * @param label Group value.
+     * @param value Contribution to the numerator.
+     * @param count Weight or denominator.
+     */
 
     private void add(String metric, String dimension, String label, long value, long count) {
         Series series = batch.computeIfAbsent(new Key(metric, dimension, label), ignored -> new Series());
@@ -203,6 +260,12 @@ final class Analytics {
         series.samples += count;
         series.peak = Math.max(series.peak, value);
     }
+
+    /**
+     * Merge the batch into the open UTC minute.
+     * @param sql Sample transaction.
+     * @param minute UTC bucket start in milliseconds.
+     */
 
     private void flush(Sql sql, long minute) {
         Set<Key> existing = new HashSet<>(sql.queryAll("SELECT metric, dimension, label FROM telemetry_minute WHERE bucket = ?",

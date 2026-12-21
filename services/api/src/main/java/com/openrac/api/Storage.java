@@ -107,6 +107,11 @@ final class Storage implements AutoCloseable {
         sync(current, accounts.history());
     }
 
+    /**
+     * Apply one public directory from the trusted hub.
+     * @param directory Public players and identity entries for this hub lifetime.
+     */
+
     private void mirror(Admin.Directory directory) {
         if (!directory.boot().equals(remoteBoot)) {
             // A new memory hub can reuse ids for unrelated players.
@@ -125,6 +130,12 @@ final class Storage implements AutoCloseable {
         sync(current, directory.log());
         refreshed = System.currentTimeMillis();
     }
+
+    /**
+     * Discard vanished accounts and append unseen identity entries.
+     * @param current Present account ids.
+     * @param history Ordered identity log.
+     */
 
     private void sync(Set<Long> current, java.util.List<String> history) {
         mirrored.removeAll(current);

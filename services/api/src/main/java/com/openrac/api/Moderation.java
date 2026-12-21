@@ -70,6 +70,11 @@ final class Moderation {
         return settings(next);
     }
 
+    /**
+     * @param settings Effective policy.
+     * @return The public lobby settings and nested limits.
+     */
+
     private static Object settings(Admin.Settings settings) {
         return Map.of("motd", settings.motd(), "maintenance", settings.maintenance(), "maintenanceMessage", settings.maintenanceMessage(),
                 "signupsOpen", settings.signupsOpen(), "limits", Map.of("maxPlayers", settings.maxPlayers(), "maxRooms", settings.maxRooms()));
@@ -126,6 +131,12 @@ final class Moderation {
         sql.update("INSERT INTO bans VALUES (?, ?, ?, ?, ?, ?, ?, NULL)", id, target, subject, input.reason, actor.id(), now, expires);
         return sql.queryOne("SELECT * FROM bans WHERE id = ?", Moderation::banRow, id);
     }
+
+    /**
+     * Reject moderation records for absent accounts.
+     * @param sql Mutation transaction.
+     * @param account Target hub id.
+     */
 
     private static void requirePlayer(Sql sql, long account) {
         if (sql.queryOne("SELECT id FROM accounts WHERE id = ?", row -> row.getLong(1), account) == null) throw Problem.missing();

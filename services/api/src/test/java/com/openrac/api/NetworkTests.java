@@ -155,6 +155,12 @@ class NetworkTests {
         }
     }
 
+    /**
+     * Wait through unrelated events and HTTP chunk framing.
+     * @param stream Open event stream.
+     * @param name Expected event type.
+     */
+
     private void event(BufferedReader stream, String name) throws Exception {
         for (int lines = 0; lines < 64; lines++) {
             String line = stream.readLine();
@@ -163,6 +169,8 @@ class NetworkTests {
         }
         throw new AssertionError("Missing stream event " + name);
     }
+
+    /** @return The first room visible after the region heartbeat. */
 
     private JsonObject waitForRoom() throws Exception {
         for (int attempt = 0; attempt < 60; attempt++) {
@@ -175,6 +183,8 @@ class NetworkTests {
         throw new AssertionError("No region report reached the API.");
     }
 
+    /** @return The completed short match after ingestion. */
+
     private JsonObject waitForMatch() throws Exception {
         for (int attempt = 0; attempt < 60; attempt++) {
             JsonArray matches = https("matches", null).getAsJsonArray("items");
@@ -184,6 +194,8 @@ class NetworkTests {
         }
         throw new AssertionError("Match completion did not reach history.");
     }
+
+    /** Exercise plaintext, unknown identities and non-hub action senders. */
 
     private void unauthorized() throws Exception {
         try (Socket plain = new Socket("127.0.0.1", hubPort)) {
@@ -212,17 +224,34 @@ class NetworkTests {
         }
     }
 
+    /**
+     * Complete the greeting and consume the UDP offer.
+     * @param client Connected game client.
+     */
+
     private void hello(Socket client) throws Exception {
         send(client, new HelloPacket("1", "Player"));
         receive(client, Packets.HELLO);
         receive(client, Packets.UDP);
     }
 
+    /**
+     * Upgrade the guest connection to a linked account.
+     * @param client Connected game client.
+     * @param token Generated game credential.
+     */
+
     private void authenticate(Socket client, String token) throws Exception {
         hello(client);
         send(client, new AccountPacket(Opcodes.Account.TOKEN, token));
         Assertions.assertEquals(Opcodes.Account.LOGGED_IN.ordinal(), receive(client, Packets.ACCOUNT).readUnsignedByte());
     }
+
+    /**
+     * Send one ordinary game frame over the test connection.
+     * @param socket Connected peer.
+     * @param packet Packet before framing.
+     */
 
     private void send(Socket socket, OutgoingPacket packet) throws Exception {
         DataOutputStream out = new DataOutputStream(socket.getOutputStream());
@@ -231,12 +260,24 @@ class NetworkTests {
         out.flush();
     }
 
+    /**
+     * @param socket Connected peer.
+     * @param expected Expected packet id.
+     * @return The remainder of a verified packet.
+     */
+
     private InputBuffer receive(Socket socket, Packets expected) throws Exception {
         DataInputStream in = new DataInputStream(socket.getInputStream());
         InputBuffer frame = new InputBuffer(in.readNBytes(in.readInt()));
         Assertions.assertEquals(expected.ordinal(), frame.readUnsignedByte());
         return frame;
     }
+
+    /**
+     * @param service Certificate directory name.
+     * @param port Ephemeral listener port.
+     * @return A TLS connection pinned to the temporary service certificate.
+     */
 
     private SSLSocket socket(String service, int port) throws Exception {
         KeyStore pins = KeyStore.getInstance(KeyStore.getDefaultType());
@@ -253,6 +294,12 @@ class NetworkTests {
         socket.startHandshake();
         return socket;
     }
+
+    /**
+     * @param path Path relative to v1.
+     * @param request POST fields or null for a read.
+     * @return The parsed JSON returned over TLS.
+     */
 
     private JsonObject https(String path, Object request) throws Exception {
         try (Socket socket = socket("api", apiPort)) {
