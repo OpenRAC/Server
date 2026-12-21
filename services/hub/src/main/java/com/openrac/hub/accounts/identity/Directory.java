@@ -6,8 +6,12 @@ import com.openrac.hub.Constants;
 import com.openrac.hub.accounts.Account;
 import com.openrac.hub.accounts.AccountController;
 import com.openrac.hub.accounts.AccountStore;
+import com.openrac.hub.admin.AdminController;
+import com.openrac.hub.home.ProfileStore;
+import com.openrac.hub.indexer.Ingest;
 import com.openrac.identity.PlayerKeys;
 import com.openrac.identity.ServerKey;
+import com.openrac.net.packets.model.Admin;
 import com.openrac.system.Environment;
 
 import java.io.IOException;
@@ -27,6 +31,7 @@ public final class Directory {
     private final AccountStore store;
     private final ServerKey key;
     private final NameLog log;
+    private final ProfileStore homes;
     private final Map<String, Integer> legacy = new HashMap<>();
     private final Map<String, Invitation> invitations = new HashMap<>();
 
@@ -42,6 +47,7 @@ public final class Directory {
 
         for (String entry : store.history()) log.accept(entry);
         for (String name : store.legacyNames()) reserve(name);
+        homes = new ProfileStore(key, log, store.homes());
     }
 
     /**
@@ -100,6 +106,20 @@ public final class Directory {
      */
 
     public synchronized String request(String request, String password, long now) {
+        if (request.startsWith("home:")) {
+            Change.require(password.isEmpty(), "invalid");
+            try {
+                return homes.request(request.substring(5), now, (action, candidate) -> {
+                    String root = request.split("\\|", 3)[1];
+                    // Only verified recovery requests reach this callback.
+                    String method = action.equals("pending") ? request.split("\\|", 8)[6] : "";
+                    journal(root, action, candidate, method, now);
+                });
+            } catch (IllegalArgumentException e) {
+                com.openrac.utils.logger.Log.debug("home drop");
+                throw e;
+            }
+        }
         Change.require(request.length() <= 1100 && password.length() <= Constants.MAX_PASSWORD_LENGTH, "invalid");
         String[] parts = request.split(":", 2);
 
@@ -116,7 +136,11 @@ public final class Directory {
                 yield check(new String(HexFormat.of().parseHex(fields[0]), StandardCharsets.US_ASCII), fields.length == 2 ? fields[1] : "", now);
             }
             case "status" -> status(log.profile(value));
-            case "apply" -> status(apply(Change.read(value), password, now));
+            case "apply" -> {
+                Change change = Change.read(value);
+                Change.require(!Set.of("pending", "replace").contains(change.action()), "owner");
+                yield status(apply(change, password, now));
+            }
             case "pair" -> invite(value, now);
             case "find" -> lookup(value, now);
             case "owner" -> log.owner(value);
@@ -169,11 +193,69 @@ public final class Directory {
      */
 
     private Profile apply(Change change, String password, long now) {
+        return apply(change, password, now, "");
+    }
+
+    /**
+     * @param request Operation on a public clan or recovery revision.
+     * @param now Authoritative epoch second.
+     * @return A bounded projection without private home data.
+     */
+
+    public synchronized Admin.SocialReply administer(Admin.SocialRequest request, long now) {
+        try {
+            // Serialize cancellation with completion and paper recovery.
+            if (request.operation() == Admin.SocialOp.CANCEL_RECOVERY) {
+                Profile account = log.lookup("#" + request.id());
+                Change.require(account.version() == request.revision() && !account.waitState().candidate().isEmpty(), "stale");
+                journal(account.root(), "cancel", "", "", now);
+                return new Admin.SocialReply("OK");
+            }
+
+            return homes.administer(request, now);
+        } catch (IllegalArgumentException refused) {
+            return new Admin.SocialReply(switch (refused.getMessage()) {
+                case "missing" -> "NOT_FOUND";
+                case "stale" -> "STALE_REVISION";
+                default -> "INVALID_INPUT";
+            });
+        }
+    }
+
+    /**
+     * @param root Affected home.
+     * @param action Ordered recovery decision.
+     * @param candidate Verified replacement or empty for a veto.
+     * @param method Private authorization method.
+     * @param now Authoritative epoch second.
+     */
+
+    private void journal(String root, String action, String candidate, String method, long now) {
+        String body = "openrac-id-v1:" + root + ":" + (log.profile(root).version() + 1)
+                + ":" + action + ":" + key.publicKey() + ":" + candidate + ":0";
+        apply(Change.read(body + ":" + key.sign(body.getBytes(StandardCharsets.UTF_8))), "", now, method);
+    }
+
+    /**
+     * @param change Verified public instruction.
+     * @param password Legacy migration credential.
+     * @param now Authoritative epoch second.
+     * @param method Verified method kept only in the sealed home.
+     * @return Committed profile.
+     */
+
+    private Profile apply(Change change, String password, long now, String method) {
         Profile before = log.profile(change.root());
+        /* Complete an interrupted home transaction before the next identity
+         * event can supersede the corresponding policy change or veto. */
+        if (before != null) homes.reconcile(change.root());
 
         // A first claim has no account id yet.
         long id = before == null ? 0 : before.id();
         String action = change.action();
+        // Existing accounts retain recovery and device management while signups pause.
+        if (action.equals("start") || action.equals("claim") && id == 0)
+            Change.require(AdminController.policy().settings().signupsOpen(), "busy");
         String code = PlayerKeys.hash("openrac-pair-v1:" + change.value()).substring(0, 12);
 
         // An approval must match a recent request from that exact device.
@@ -211,7 +293,11 @@ public final class Directory {
         if (action.equals("link")) invitations.remove(code);
         if (action.equals("migrate")) legacy.computeIfPresent(Names.skeleton(change.text()), (name, count) -> count == 1 ? null : count - 1);
 
+        // Never hold the name log's monitor while rebuilding the index.
+        Ingest index = Ingest.current();
+        if (after.deleted() && index != null) index.delete(after.id());
         NameFeed.changed();
+        homes.identity(after, change, method);
         return after;
     }
 
@@ -247,6 +333,11 @@ public final class Directory {
 
     public NameLog getLog() {
         return log;
+    }
+
+    /** Retry signed mirror writes outside the directory lock. */
+    public void replicate() {
+        homes.replicate();
     }
 
     /**

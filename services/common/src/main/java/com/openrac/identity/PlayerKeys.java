@@ -48,6 +48,11 @@ public final class PlayerKeys {
      */
 
     public static boolean verify(String key, String message, String signature) {
+        return verify(key, message.getBytes(StandardCharsets.UTF_8), signature);
+    }
+
+    /** Verifies a domain-separated binary record without a text conversion. */
+    public static boolean verify(String key, byte[] message, String signature) {
         // Reject malformed lengths before asking the provider to decode anything.
         if (!valid(key) || signature.length() != 128) return false;
 
@@ -56,7 +61,7 @@ public final class PlayerKeys {
             Signature verifier = Signature.getInstance("Ed25519");
 
             verifier.initVerify(KeyFactory.getInstance("Ed25519").generatePublic(spec));
-            verifier.update(message.getBytes(StandardCharsets.UTF_8));
+            verifier.update(message);
 
             return verifier.verify(hex.parseHex(signature));
         } catch (GeneralSecurityException | IllegalArgumentException exception) {

@@ -5,20 +5,31 @@ import com.openrac.net.packets.MatchState;
 import com.openrac.net.packets.Opcodes;
 import com.openrac.net.packets.Packets;
 import com.openrac.net.packets.RelayKind;
+import com.openrac.net.packets.RoomChannel;
+import com.openrac.net.packets.model.Admin;
 import com.openrac.net.packets.model.InputBuffer;
 import com.openrac.net.packets.model.OutgoingPacket;
 import com.openrac.net.packets.model.OutputBuffer;
 import com.openrac.net.packets.out.ErrorPacket;
+import com.openrac.results.SignedResult;
 import com.openrac.server.Constants;
 import com.openrac.server.Session;
 import com.openrac.server.chat.ChatRouter;
+import com.openrac.server.chat.PlayerCard;
+import com.openrac.server.fairplay.Flags;
+import com.openrac.server.hub.Telemetry;
 import com.openrac.server.net.SecureDatagram;
 import com.openrac.server.net.VoiceRouter;
 import com.openrac.server.relay.DropReason;
 import com.openrac.server.relay.RelayFrame;
 import com.openrac.server.relay.RelayState;
+import com.openrac.server.results.MatchTracker;
+import com.openrac.server.results.ResultOutbox;
+import com.openrac.system.Environment;
+import com.openrac.utils.Clock;
 import com.openrac.utils.logger.Log;
 
+import java.nio.ByteBuffer;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -43,12 +54,17 @@ public class Party {
     private final Set<Session> typed = new HashSet<>();
     private int stateGeneration; // Zero disables the extension in staging.
     private final PingRouter.Markers pings = new PingRouter.Markers();
+    private final Flags flags = new Flags(Environment.getBoolean("FAIRPLAY_AFK", false));
     private final VoiceRouter voice = new VoiceRouter();
+    private final Map<Integer, Admin.Participant> participants = new HashMap<>();
+    private long started;
+    private final long created = System.currentTimeMillis();
     private final String code;
     private volatile Session host; // Read from other members' threads, written under the party lock.
     private final String description;
     private final String family; // The host's game family: only its own family sees or joins it.
-    IntegrityRound integrity; // Under the controller lock for one started match.
+    IntegrityRound integrity; // Under the party lock for one started match.
+    private volatile MatchTracker match;
     private int epoch; // One more at each change of host.
     private volatile byte[] advert = new byte[0]; // Opaque to the server, set by the host.
     private final Rac3Relay gameRelay;
@@ -59,7 +75,12 @@ public class Party {
     private final Map<Session, Integer> slots = new ConcurrentHashMap<>(); // Each member's stable slot.
 
     private final List<Session> members = new CopyOnWriteArrayList<>();
-    private final Set<Integer> kicked = new HashSet<>(); // Only touched under the controller's lock.
+    private static final AtomicInteger revisions = new AtomicInteger();
+    final int creator;
+    PartyPolicy policy = PartyPolicy.OPEN;
+    boolean versioned;
+    int revision = revisions.incrementAndGet();
+    private final Set<String> kicked = new HashSet<>(); // Only touched under the controller's lock.
     private final Set<Integer> declined = new HashSet<>(); // Only touched under the controller's lock.
     private List<Integer> successors = List.of(); // Only touched under the controller's lock.
     private final Set<Integer> retired = new HashSet<>(); // Slots of leavers while a match runs; under the lock.
@@ -76,6 +97,7 @@ public class Party {
 
     public Party(String code, Session host, String description, String family, int size) {
         this.code = code;
+        creator = host.getId();
         this.host = host;
         this.description = description;
         this.family = family;
@@ -88,6 +110,37 @@ public class Party {
 
         members.add(host);
         slots.put(host, 0);
+    }
+
+    /**
+     * @param actor Member requesting removal.
+     * @param member Target console.
+     * @return A server-derived reason safe for the operational log.
+     */
+
+    public synchronized PartyController.KickReason kickReason(Session actor, Session member) {
+        // Only a host selection is classified as idle removal.
+        if (host != actor) return PartyController.KickReason.MODERATOR;
+
+        // A retained seat has no current input stream.
+        if (member.isAway()) return PartyController.KickReason.HOST_AWAY;
+
+        // Missing summaries leave the ordinary host decision intact.
+        if (flags.idle(member, seats(), System.nanoTime())) return PartyController.KickReason.HOST_IDLE;
+
+        return PartyController.KickReason.HOST;
+    }
+
+    /** Serialize observations with departures, migration and validated seat assignments. */
+    public synchronized void observe(Session sender, int op, InputBuffer body) {
+        if (gameRelay != null && !joining.contains(sender))
+            flags.receive(this, sender, gameRelay.map(), gameRelay.mode(), op, body, System.nanoTime());
+    }
+
+    /** Only the continuous four-pad stream measures silence, never a sparse command or a replay. */
+    private void observeMovement(Session sender, RelayFrame frame) {
+        if (gameRelay != null && frame.getChannel() == RoomChannel.PLAYER_STATE_STREAM)
+            flags.movement(this, sender, gameRelay.map(), gameRelay.mode(), System.nanoTime());
     }
 
     /**
@@ -185,6 +238,7 @@ public class Party {
         // The game relay vets each frame before anybody receives it.
         if (gameRelay != null && !gameRelay.accept(sender, target, data)) return false;
 
+        observeMovement(sender, frame);
         // A kinds frame marks its sender as speaking typed frames.
         if (gameRelay != null && frame.getKind() == RelayKind.KINDS) typed.add(sender);
 
@@ -235,6 +289,7 @@ public class Party {
         // Replayed or reordered movement is dropped.
         if (!window.accept(state.sequence(), (int) (frame.getKey() & 1))) return DropReason.STALE;
 
+        observeMovement(sender, frame);
         RelayState.Delivery delivery = state.new Delivery(frame, data);
         boolean paired = sender == host && gameRelay.pendingPair();
         recipients(sender, target, member -> delivery.send(member, typed.contains(member), paired));
@@ -264,6 +319,7 @@ public class Party {
      */
 
     synchronized void resumed(Session session) {
+        if (match != null) match.resume(session, Clock.now());
         typed.remove(session);
         refreshState();
     }
@@ -281,6 +337,7 @@ public class Party {
 
         // Only a started match gets a generation, and zero never wraps in.
         stateGeneration = state == MatchState.STARTED ? nextGeneration.updateAndGet(n -> n == -1 ? 1 : n + 1) : 0;
+        flags.reset(stateGeneration, members);
         OutgoingPacket generation = new OutgoingPacket(Packets.STATE_GENERATION.ordinal());
         generation.writeInt(stateGeneration);
         for (Session member : members) {
@@ -314,22 +371,11 @@ public class Party {
      */
 
     ErrorPacket check(Session session) {
-        // A party waiting for its host takes nobody.
-        if (isWaiting()) return new ErrorPacket(Opcodes.Error.PARTY_NOT_FOUND);
+        return AdmissionPolicy.check(this, session, session.getPlayers(), false, false);
+    }
 
-        // A running match takes newcomers only when its host lets it.
-        if (state == MatchState.STARTED && !admitsJoins) return new ErrorPacket(Opcodes.Error.MATCH_STARTED);
-
-        // Builds that relay differently cannot play together.
-        if (session.getProtocol() != host.getProtocol()) return new ErrorPacket(Opcodes.Error.INCOMPATIBLE, "protocol " + host.getProtocol());
-
-        // A game showing fewer slots than the room cannot seat everyone.
-        if (session.getWidth() > 0 && size > session.getWidth()) return new ErrorPacket(Opcodes.Error.INCOMPATIBLE, "width " + size);
-
-        // Each game only links so many players.
-        if (getPlayers() + session.getPlayers() > size || getFreeSlot() < 0) return new ErrorPacket(Opcodes.Error.PARTY_FULL);
-
-        return null;
+    boolean admitsJoins() {
+        return admitsJoins;
     }
 
     /**
@@ -351,6 +397,9 @@ public class Party {
 
     synchronized void admit(Session session) {
         joining.remove(session);
+        // Late joins belong in the result even after leaving early.
+        if (state == MatchState.STARTED) record(session);
+
         refreshState();
         // Only clients that check data take part in votes.
         if (integrity != null && session.checksData()) integrity.joined();
@@ -362,6 +411,11 @@ public class Party {
      */
 
     synchronized void remove(Session session) {
+        remove(session, session.isAway() ? Opcodes.Participation.AWAY : Opcodes.Participation.LEFT);
+    }
+
+    synchronized void remove(Session session, Opcodes.Participation reason) {
+        if (match != null) match.leave(session, reason, Clock.now());
         // Seats and votes must forget the leaver.
         if (gameRelay != null) gameRelay.leave(session);
         if (integrity != null) integrity.left(session);
@@ -382,7 +436,8 @@ public class Party {
      */
 
     void markKicked(Session session) {
-        kicked.add(session.getId());
+        // Count a kick once per identity in this room.
+        if (kicked.add(AdmissionPolicy.identity(session))) Telemetry.event(Admin.Kind.ROOM, session, this, "KICK", 0);
     }
 
     /**
@@ -392,7 +447,11 @@ public class Party {
      */
 
     boolean hasKicked(Session session) {
-        return kicked.contains(session.getId());
+        return gameRelay != null && wasKicked(session);
+    }
+
+    boolean wasKicked(Session session) {
+        return kicked.contains(AdmissionPolicy.identity(session));
     }
 
     /**
@@ -453,9 +512,12 @@ public class Party {
         if (gameRelay != null) gameRelay.elect();
 
         host = session;
+        revision = revisions.incrementAndGet();
         refreshState();
 
-        return ++epoch;
+        epoch++;
+        if (match != null) match.elect(session, epoch, Clock.now());
+        return epoch;
     }
 
     /**
@@ -472,6 +534,37 @@ public class Party {
 
     boolean isWaiting() {
         return host.isAway();
+    }
+
+    /**
+     * @param member Participant joining the current match.
+     */
+
+    private void record(Session member) {
+        participants.put(member.getId(), new Admin.Participant(member.getAccountId(), member.getName()));
+    }
+
+    /** A room can end without the host first sending STAGING. */
+
+    synchronized void finish() {
+        stopVoting("STAGING_OR_CLOSE");
+        endResults();
+        if (participants.isEmpty()) return;
+
+        Admin.Room room = snapshot();
+        Telemetry.complete(this, new Admin.Completed(family, room.map(), room.mode(), (System.nanoTime() - started) / 1_000_000L,
+                List.copyOf(participants.values())));
+        participants.clear();
+    }
+
+    /** @return Validated settings and the opaque advert, under the relay lock. */
+
+    public synchronized Admin.Room snapshot() {
+        // Only RAC3 currently decodes world settings.
+        int map = gameRelay == null ? 0 : gameRelay.map();
+        int mode = gameRelay == null ? 0 : gameRelay.mode();
+        return new Admin.Room(code, family, map, mode, host.getId(), stateGeneration, state, size, description,
+                java.util.Base64.getEncoder().encodeToString(advert), created);
     }
 
     /**
@@ -619,10 +712,22 @@ public class Party {
      */
 
     synchronized void setState(MatchState state, boolean admitsJoins) {
+        if (this.state != state) {
+            if (state == MatchState.STARTED) {
+                // A repeated START after Game Over cannot reopen voting.
+                if (SignedResult.FAMILY.equals(family)) integrity = new IntegrityRound();
+
+                started = System.nanoTime();
+                startResults();
+                for (Session member : members) record(member);
+            } else finish();
+        }
+
         // Returning to staging wipes the relay's per-match seat data.
         if (gameRelay != null && this.state != state && state == MatchState.STAGING) gameRelay.staging();
 
         boolean changed = this.state != state;
+        if (changed) revision = revisions.incrementAndGet();
         this.state = state;
 
         // Voice and generation only follow a real change.
@@ -634,6 +739,99 @@ public class Party {
 
         // Back in staging, the slots of those who left are free again.
         if (state == MatchState.STAGING) retired.clear();
+    }
+
+    /** Freeze the accepted settings before staging or a change of host can overwrite them. */
+    private void startResults() {
+        ResultOutbox service = ResultOutbox.current();
+        if (service == null || !SignedResult.FAMILY.equals(family) || (host.extensions() & Opcodes.EXT_RESULTS) == 0) return;
+        List<Session> starting = List.copyOf(members);
+        if (gameRelay.map() == 0 || starting.size() < 2 || seats().size() != getPlayers()) {
+            Log.debug("Result drop party=" + code + " reason=incomplete-roster.");
+            return;
+        }
+        match = new MatchTracker(this, epoch, gameRelay.map(), gameRelay.mode(), gameRelay.rules(), gameRelay.limit(), gameRelay.individual(),
+                service.issuer(), Clock.now(), result -> service.submit(result, starting));
+    }
+
+    /**
+     * Retires the pending ballot without clearing the signed result tracker.
+     * @param reason Validated match boundary.
+     */
+
+    synchronized void stopVoting(String reason) {
+        // Several end signals normally arrive for the same match.
+        if (integrity == null) return;
+
+        integrity = null;
+        Log.info("Integrity stopped party=" + code + " reason=" + reason + ".");
+    }
+
+    synchronized void endResults() {
+        if (match != null) match.partial(Clock.now());
+        match = null;
+    }
+
+    synchronized void ready(Session member, long now) {
+        if (match != null) match.ready(member, now);
+    }
+
+    synchronized void away(Session member, long now) {
+        if (match != null) match.leave(member, Opcodes.Participation.AWAY, now);
+    }
+
+    /** @return The active signed match id, if the host negotiated results. */
+
+    public java.util.UUID resultId() {
+        MatchTracker current = match;
+        // Telemetry must never acquire the party lock under its event lock.
+        return current == null ? null : current.id();
+    }
+
+    MatchTracker match() {
+        return match;
+    }
+
+    /**
+     * @param sender Reporting session.
+     * @param terminal Whether the report claims a final score.
+     * @param data Observation bytes.
+     * @return Whether the current host supplied an accepted observation.
+     */
+
+    public synchronized boolean observe(Session sender, boolean terminal, ByteBuffer data) {
+        return observe(sender, terminal, data, Clock.now());
+    }
+
+    /**
+     * @param sender Reporting member.
+     * @param terminal Whether this is a final.
+     * @param data Observation payload.
+     * @param now Monotonic receipt time.
+     * @return Whether the report matched the current roster and broadcast.
+     */
+
+    synchronized boolean observe(Session sender, boolean terminal, ByteBuffer data, long now) {
+        boolean accepted = match != null && members.contains(sender) && match.seated(seats()) && match.observe(sender, terminal, data, now);
+        // Stale or uncorroborated reports cannot silence another match.
+        if (terminal && accepted) stopVoting("FINAL");
+
+        return accepted;
+    }
+
+    /**
+     * @param card Player declaration.
+     * @return Whether the declared controls satisfy the room policy.
+     */
+
+    public boolean matches(PlayerCard card) {
+        return policy.matches(card);
+    }
+
+    /** @return The original creator session id. */
+
+    public int creator() {
+        return creator;
     }
 
     /**

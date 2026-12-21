@@ -317,6 +317,9 @@ public final class SecureDatagram {
         if (echoed) {
             // Log only when the path is new or had lapsed.
             if (path == null || now - confirmed >= PATH_TIMEOUT) Log.debug("Relay state confirmed session=" + session + ".");
+            Session sender = SessionRegistry.get(session);
+            // Echo timing includes the client's probe scheduling interval.
+            if (sender != null && sender.datagrams() == this) sender.metrics.echo((int) ((now - issued) / 1_000_000));
             path = udp;
             confirmed = issued;
         }
@@ -374,7 +377,21 @@ public final class SecureDatagram {
      */
 
     private static void drop(int id, String reason) {
+        // Unauthenticated input cannot be attributed to the claimed sender.
+        if (reason.equals("voice-or-rate") || reason.equals("binding")) {
+            Session sender = SessionRegistry.get(id);
+            if (sender != null) sender.getStats().reject(sender, "UDP", reason);
+        }
         Log.debug("Secure UDP drop session=" + id + " reason=" + reason + ".");
+    }
+
+    /**
+     * @param now Monotonic clock in nanoseconds.
+     * @return Whether movement may use the proven downlink.
+     */
+
+    public synchronized boolean confirmed(long now) {
+        return path != null && now - confirmed < PATH_TIMEOUT;
     }
 
     /**

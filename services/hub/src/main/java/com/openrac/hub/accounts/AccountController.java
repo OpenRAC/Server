@@ -4,6 +4,9 @@ import at.favre.lib.crypto.bcrypt.BCrypt;
 import io.netty.channel.Channel;
 import io.netty.util.AttributeKey;
 
+import com.openrac.net.packets.DiscRegion;
+import com.openrac.net.packets.model.Admin;
+import com.openrac.hub.admin.AdminController;
 import com.openrac.hub.Background;
 import com.openrac.hub.Constants;
 import com.openrac.hub.accounts.identity.Directory;
@@ -31,6 +34,7 @@ import java.time.Instant;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.Map;
+import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -51,6 +55,7 @@ public class AccountController {
 
     private static volatile AccountStore store = new MemoryAccountStore();
     private static volatile Directory directory;
+    private static final Map<Channel, Admin.Member> live = new ConcurrentHashMap<>();
     private static final Map<Channel, Long> online = new ConcurrentHashMap<>();
 
     /**
@@ -105,7 +110,7 @@ public class AccountController {
 
                 reply = switch (String.valueOf(code)) {
                     // Only these codes are defined in the protocol.
-                    case "password", "busy", "taken", "close", "owner", "stale", "linked", "expired", "cooldown", "missing", "depth" -> code;
+                    case "quota", "home", "quorum", "wait", "password", "busy", "taken", "close", "owner", "stale", "linked", "expired", "cooldown", "missing", "depth" -> code;
                     default -> "invalid";
                 };
             }
@@ -133,13 +138,14 @@ public class AccountController {
                 Profile profile = directory.getLog().authorize(proof);
 
                 // A revoked device might still hold a valid signing key.
-                if (profile == null || getAccount(channel) != null) {
+                if (profile == null || getAccount(channel) != null || blocked(channel, profile.id(), proof.root())
+                        || AdminController.policy().limits(profile.id(), proof.root(), proof.install(), channel.remoteAddress()).banned()) {
                     Login.refuse(channel);
                     return;
                 }
 
                 // An unnamed player has no ladder row to write yet.
-                if (profile.id() != 0) bind(channel, new Account(profile.id(), profile.display(), null));
+                if (profile.id() != 0) bind(channel, new Account(profile.id(), profile.display(), null), proof.root());
 
                 channel.writeAndFlush(new AccountPacket(profile.id(), profile.display(), "", false));
             }
@@ -159,7 +165,8 @@ public class AccountController {
         channel.attr(accountKey).set(null);
 
         // Guests need a valid guest login and a well-formed install id.
-        if (!Login.guest(channel) || directory == null || !PlayerKeys.valid(install)) {
+        if (!Login.guest(channel) || directory == null || !PlayerKeys.valid(install)
+                || AdminController.policy().limits(0, "", install, channel.remoteAddress()).banned()) {
             Login.refuse(channel);
             return;
         }
@@ -170,12 +177,44 @@ public class AccountController {
     /**
      * @param channel The authenticated connection.
      * @param account The account entitled to submit stats.
+     * @param root Verified public player key or empty.
      */
 
-    private static void bind(Channel channel, Account account) {
+    private static void bind(Channel channel, Account account, String root) {
         channel.attr(accountKey).set(account);
         online.put(channel, account.id());
-        channel.closeFuture().addListener(ignored -> online.remove(channel));
+        live.put(channel, new Admin.Member(0, account.id(), account.name(), Admin.address(channel.remoteAddress()), root, "", "", DiscRegion.UNKNOWN,
+                "", "", System.currentTimeMillis(), 0, -1, -1, false, 0, 0, 0, 0, Map.of(), "UNKNOWN", 0, 0, 0, false));
+        channel.closeFuture().addListener(ignored -> {
+            online.remove(channel);
+            live.remove(channel);
+        });
+    }
+
+    /** @return Current authenticated logins, excluding revoked grants. */
+
+    public static List<Admin.Member> logins() {
+        return live.entrySet().stream().filter(entry -> getAccount(entry.getKey()) != null).map(Map.Entry::getValue).toList();
+    }
+
+    /** A newly issued ban must reach existing hub connections too. */
+
+    public static void enforce() {
+        live.forEach((channel, member) -> {
+            if (blocked(channel, member.account(), member.playerKey())) channel.close();
+        });
+    }
+
+    /** Uses the actual channel peer for address bans. */
+
+    private static boolean blocked(Channel channel, long id, String root) {
+        return AdminController.policy().settings().maintenance() || AdminController.policy().limits(id, root, channel.remoteAddress()).banned();
+    }
+
+    /** @return The local account store for co-located memory administration. */
+
+    public static AccountStore getStore() {
+        return store;
     }
 
     /**
@@ -229,7 +268,7 @@ public class AccountController {
             boolean created = false;
 
             // A key hub never creates password accounts without signed work.
-            if (directory != null && (account == null || account.passwordHash() == null)) {
+            if ((directory != null && (account == null || account.passwordHash() == null)) || account == null && !AdminController.policy().settings().signupsOpen()) {
                 channel.writeAndFlush(new ErrorPacket(Opcodes.Error.INVALID_ACCOUNT));
                 return;
             }
@@ -248,7 +287,7 @@ public class AccountController {
                 // Test channels have no address to count against.
                 if (address != null) failures.merge(address, 1, Integer::sum);
 
-                Log.info("Wrong password for account " + account.name() + " from " + channel.remoteAddress() + ".");
+                Log.info("Wrong password for account " + account.name() + " connection=" + channel.id().asShortText() + ".");
                 channel.writeAndFlush(new ErrorPacket(Opcodes.Error.WRONG_PASSWORD));
                 return;
             }
@@ -265,7 +304,13 @@ public class AccountController {
                     return;
                 }
 
-                bind(channel, account);
+                // An earlier password check cannot override a new ban.
+                if (blocked(channel, account.id(), "")) {
+                    Login.refuse(channel);
+                    return;
+                }
+
+                bind(channel, account, "");
                 store.touch(account.id());
                 store.addSession(hash(token), account.id(), Instant.now().plus(Duration.ofDays(Constants.SESSION_DAYS)));
             }
@@ -298,6 +343,9 @@ public class AccountController {
     public static void verify(Channel channel, int request, String token) {
         Background.run(channel, () -> {
             Account account = store.findSession(hash(token), Instant.now());
+            // A bearer token outlives a moderation decision.
+            if (account != null && (AdminController.policy().settings().maintenance()
+                    || AdminController.policy().limits(account.id(), "", null).banned())) account = null;
             OutputBuffer answer = new OutputBuffer();
 
             answer.writeInt(request);

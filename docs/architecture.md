@@ -1,10 +1,13 @@
 # Architecture
 
-There are three parts: clients (the games), one hub, and any number of game servers.
+A network consists of clients (the games), a hub, game servers and an optional admin API.
 
 - **The hub** (`:hub`, default port 7177, TCP) keeps the accounts and stats and lists the game
-  servers that registered with it. It is the only part that talks to the database. See
+  servers that registered with it. It owns the database schema. See
   [hub.md](hub.md), [accounts.md](accounts.md) and [stats.md](stats.md).
+- **The [admin API](admin.md)** (`:api`, HTTPS 7180) authenticates panel requests, reads accounts,
+  writes moderation and telemetry, and connects to the hub over a pinned or CA-verified TLS
+  channel. The hub verifies the API's Ed25519 proof. Game servers never connect to the API.
 - **A game server** (`:server`, default port 7770, TCP and UDP) runs the lobbies and game rooms:
   parties, adverts, relays. It links players and forwards their traffic without reading the game
   data, and the host's game is authoritative. See [game-server.md](game-server.md).
@@ -32,6 +35,9 @@ flowchart LR
     C2 --> S1
     S1 -- "REGISTER, HUB STATUS,<br/>HUB VERIFY, HUB RESULT" --> H
     S2 --> H
+    Panel[Panel server] -- "HTTPS + bearer" --> API[Admin API]
+    API -- "TLS, signed ADMIN" --> H
+    API --- DB
     H --- DB
 ```
 
@@ -84,7 +90,8 @@ Each service keeps its network code in the same shape (see [protocol.md](protoco
 | `region` (default) | lobbies and game rooms, registered with the hub at `HUB_ADDRESS` (`hub.openrac.dev:7177`) |
 | `standalone` | game only, no hub registration or heartbeat |
 | `private` | standalone, hidden from automatic discovery, still reachable by typed address |
-| `all` | the same as region, plus a hub on `HUB_PORT` (7177) in the same process, which the server registers with over loopback: one box for a LAN party or a group of friends |
+| `api` | the administrative HTTPS service only, connected to `HUB_ADDRESS` |
+| `all` | the same as region, plus the administrative API and a hub on `HUB_PORT` (7177) in the same process, which the server registers with over loopback: one box for a LAN party or a group of friends |
 
 The hub alone runs from its own jar (`./scripts/run_hub.sh`, or `hub.jar` in the image). Ctrl+C
 (or SIGTERM) closes the ports and shuts the event loops down. A game server tells its hub it is

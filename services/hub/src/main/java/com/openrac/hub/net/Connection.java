@@ -3,6 +3,7 @@ package com.openrac.hub.net;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandlerContext;
 
+import com.openrac.net.packets.out.AdminPacket;
 import com.openrac.hub.Constants;
 import com.openrac.hub.accounts.AccountController;
 import com.openrac.hub.servers.GameServer;
@@ -20,6 +21,12 @@ import java.net.InetAddress;
  */
 
 public class Connection {
+    public final AdminPacket.Reader adminReader = new AdminPacket.Reader();
+    public final RateLimit reports = new RateLimit(2, 1);
+    public final RateLimit fragments = new RateLimit(48, 24);
+    public String challenge;
+    public boolean admin;
+
     private final ChannelHandlerContext context;
 
     private final RateLimit requestLimit = new RateLimit(Constants.REQUEST_BURST, Constants.REQUEST_PER_SECOND);
@@ -136,7 +143,7 @@ public class Connection {
      */
 
     public boolean isKnown() {
-        return guest || server != null;
+        return guest || server != null || admin;
     }
 
     /**

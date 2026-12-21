@@ -45,14 +45,16 @@ public class Constants {
     public static final int MAX_CHAT_LENGTH = 128; // Encoded bytes.
     public static final int MAX_FAMILY_LENGTH = 32;
     public static final int MAX_UI_KEY_LENGTH = 32; // A UI action key, an identifier of the description.
-    public static final int MAX_DESCRIPTION_LENGTH = Environment.getInt("MAX_DESCRIPTION_LENGTH", 48);
-    public static final int MAX_ADVERT_LENGTH = Environment.getInt("MAX_ADVERT_LENGTH", 512); // Bytes a host may list its party with.
+    public static final int TRUSTED_MIN_SCORE = Environment.getInt("TRUSTED_MIN_SCORE", 0);
+    public static final int MAX_DESCRIPTION_LENGTH = Math.clamp(Environment.getInt("MAX_DESCRIPTION_LENGTH", 48), 0, NetworkConstants.LIST_TEXT_BYTES);
+    public static final int MAX_ADVERT_LENGTH = Math.clamp(Environment.getInt("MAX_ADVERT_LENGTH", NetworkConstants.LIST_ADVERT_BYTES), 0, NetworkConstants.LIST_ADVERT_BYTES); // Bytes a host may list its party with.
 
     public static final int MAX_PARTY_SIZE = Environment.getInt("MAX_PARTY_SIZE", 4); // Host included.
     public static final int MAX_SLOTS = 24; // The largest room a family may set.
     public static final int MAX_LOCAL_PLAYERS = 4; // Game slots one console may fill.
 
-    public static final int MAX_LISTED_PARTIES = Environment.getInt("MAX_LISTED_PARTIES", 32); // Fits the count byte.
+    // Both native game lists retain only thirty-two rows.
+    public static final int MAX_LISTED_PARTIES = Math.clamp(Environment.getInt("MAX_LISTED_PARTIES", 32), 0, NetworkConstants.LIST_ROWS);
 
     /* The game family of a request that names none: every client from before families is a
        Ratchet & Clank 1 game, whose PAL and NTSC discs share one world (openrac_api.world_family). */
@@ -80,7 +82,7 @@ public class Constants {
     public static final int RELAY_BYTES_PER_SECOND = Environment.getInt("RELAY_BYTES_PER_SECOND", 524_288);
 
     // Payload bytes of a relayed frame that is not a room packet.
-    public static final int MAX_RELAY_LENGTH = Environment.getInt("MAX_RELAY_LENGTH", 2048);
+    public static final int MAX_RELAY_LENGTH = Math.clamp(Environment.getInt("MAX_RELAY_LENGTH", NetworkConstants.RELAY_BYTES), 0, NetworkConstants.RELAY_BYTES);
 
     /* Kinds only a party's host sends: log, enforce (drop from others) or off. Logging first shows
        whether any client sends them legitimately. */
@@ -131,8 +133,8 @@ public class Constants {
     public static final String UI_DIRECTORY = Environment.getString("UI_DIRECTORY", "ui");
 
     public static final int MODSET_CODE_LENGTH = 8; // 40 bits of the alphabet below.
-    public static final int CODE_LENGTH = 6;
-    public static final String CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // No 0, O, 1 or I, which read alike.
+    public static final int CODE_LENGTH = NetworkConstants.CODE_LENGTH;
+    public static final String CODE_ALPHABET = NetworkConstants.CODE_ALPHABET;
 
     private static final String DEFAULT_FAMILY_SIZES = "rac3-60-1:8,rac3-pal-1:8,rac3-ntsc-1:8"; // Up Your Arsenal shows 8.
 

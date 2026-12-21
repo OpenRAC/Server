@@ -2,10 +2,14 @@ package com.openrac.server.chat;
 
 import com.openrac.net.packets.Opcodes;
 import com.openrac.net.packets.Packets;
+import com.openrac.net.packets.model.Admin;
 import com.openrac.net.packets.model.OutgoingPacket;
 import com.openrac.net.packets.out.ChatPacket;
 import com.openrac.net.packets.out.ErrorPacket;
+import com.openrac.net.packets.out.PartyPacket;
 import com.openrac.server.Session;
+import com.openrac.server.moderation.AdminService;
+import com.openrac.server.moderation.Reports;
 import com.openrac.server.party.Party;
 import com.openrac.server.party.PartyController;
 import com.openrac.utils.logger.Log;
@@ -14,7 +18,7 @@ import java.util.List;
 
 /**
  * Routes only to the current audience. No client-supplied identity, private target, system
- * message or team number enters this interface. No text is retained after delivery.
+ * message or team number enters this interface. Only recipients with report support keep a bounded receipt.
  */
 
 public final class ChatRouter {
@@ -37,6 +41,13 @@ public final class ChatRouter {
     public static void card(Session sender, PlayerCard card) {
         synchronized (PartyController.class) {
             Party party = sender.getParty();
+            /* A switch to a disallowed input must not leave an old card authorizing play. */
+            if (party != null && !party.matches(card)) {
+                sender.send(new ErrorPacket(sender.filters() ? Opcodes.Error.FILTERED : Opcodes.Error.PARTY_NOT_FOUND));
+                sender.send(new PartyPacket(Opcodes.Party.KICKED));
+                PartyController.leave(sender);
+                party = null;
+            }
             // A city has no party, so the controller lock guards it.
             synchronized (party == null ? PartyController.class : party) {
                 // An unchanged card needs no new broadcast.
@@ -96,6 +107,7 @@ public final class ChatRouter {
             packet.writeUnsignedByte(seat.team());
         }
         publish(members, packet);
+        AdminService.roster(members);
     }
 
     /**
@@ -130,17 +142,28 @@ public final class ChatRouter {
                     return;
                 }
 
+                // One moderation decision covers legacy, quick and extended chat.
+                if (sender.chatMuted()) {
+                    sender.getStats().reject(sender, "CHAT", "MUTED");
+                    return;
+                }
+
+                sender.metrics.chat.increment();
                 OutgoingPacket packet = new OutgoingPacket(Packets.CHAT2.ordinal());
                 packet.writeInt(sender.getId());
                 packet.writeUnsignedByte(channel);
                 packet.writeUnsignedByte(format);
                 packet.writeInt(id);
                 packet.writeBytes(body);
+                Admin.Evidence proof = Reports.record(packet.toByteArray(), System.currentTimeMillis());
                 for (Session member : members) {
                     // Team chat only reaches the sender team.
                     if (channel == TEAM && party.team(member) != team) continue;
                     // Card holders get the new packet.
-                    if (member.card() != null) member.send(packet);
+                    if (member.card() != null) {
+                        Reports.forward(member, sender.getId(), id, proof);
+                        member.send(packet);
+                    }
                     // Legacy clients only get party text.
                     else if (channel == PARTY && format == 0) member.send(new ChatPacket(sender.getId(), text));
                 }
@@ -165,6 +188,7 @@ public final class ChatRouter {
      */
 
     private static void drop(Session sender, int channel) {
+        sender.getStats().reject(sender, "CHAT", "AUDIENCE");
         Log.debug("Chat drop session=" + sender.getId() + " channel=" + channel + " reason=audience");
     }
 }

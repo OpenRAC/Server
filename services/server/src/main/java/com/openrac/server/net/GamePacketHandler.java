@@ -6,11 +6,14 @@ import io.netty.channel.WriteBufferWaterMark;
 import com.openrac.net.limits.ConnectionLimit;
 import com.openrac.net.limits.RateLimit;
 import com.openrac.net.netty.handlers.PacketHandler;
+import com.openrac.net.packets.Opcodes;
 import com.openrac.net.packets.Packets;
+import com.openrac.net.packets.model.Admin;
 import com.openrac.net.packets.model.InputBuffer;
 import com.openrac.server.Constants;
 import com.openrac.server.Session;
 import com.openrac.server.SessionRegistry;
+import com.openrac.server.hub.Telemetry;
 import com.openrac.server.net.packets.PacketRouter;
 import com.openrac.server.net.packets.model.IncomingPacket;
 import com.openrac.server.party.PartyController;
@@ -18,6 +21,7 @@ import com.openrac.utils.Clock;
 import com.openrac.utils.logger.Log;
 
 import java.net.InetSocketAddress;
+import java.nio.ByteBuffer;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -75,7 +79,7 @@ public class GamePacketHandler extends PacketHandler {
             connection.setAddress(remote.getAddress());
         }
 
-        Log.info("Connection from " + ctx.channel().remoteAddress() + ".");
+        Log.info("Connection " + ctx.channel().id().asShortText() + ".");
 
         // A connection that never says hello would hold a socket for nothing.
         ctx.executor().schedule(() -> {
@@ -100,13 +104,14 @@ public class GamePacketHandler extends PacketHandler {
         // A session that moved to a newer connection has not gone anywhere.
         if (session != null && session.isOn(ctx.channel())) {
             // Datagrams naming a closed session are dropped until it comes back.
+            Telemetry.event(Admin.Kind.DISCONNECT, session, session.getParty(), session.metrics.disconnect, 0);
             SessionRegistry.remove(session);
 
             PartyController.dropped(session, Clock.now());
         }
 
-        // Without a hello there is only the address to name.
-        String who = session == null ? "Connection from " + ctx.channel().remoteAddress() : "Session " + session.getId() + " (" + session.getName() + ")";
+        // Without a hello there is only the channel to name.
+        String who = session == null ? "Connection " + ctx.channel().id().asShortText() : "Session " + session.getId() + " (" + session.getName() + ")";
 
         Log.info(who + " disconnected.");
 
@@ -142,6 +147,13 @@ public class GamePacketHandler extends PacketHandler {
         if (connection.getSession() != null) connection.getSession().touch();
 
         RateLimit limit = incoming.getRateLimit(connection);
+        if (packet == Packets.PARTY && connection.getSession().filters() && payload.size() > 0) {
+            ByteBuffer buffer = payload.buffer();
+            switch (Opcodes.Party.get(Byte.toUnsignedInt(buffer.get(buffer.position())))) {
+                case LIST2, RESERVED, CHANNEL2, ACTION -> limit = connection.getAdmissionLimit();
+                case null, default -> { }
+            }
+        }
 
         // Over its rate, a packet is dropped and counts as a strike.
         if (limit != null && !limit.take()) {

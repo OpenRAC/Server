@@ -1,6 +1,6 @@
 # Configuration
 
-Settings live in `.env.defaults` at the repository root. The hub and the game server read the same
+Settings live in `.env.defaults` at the repository root. The hub, API and game server read the same
 file, each the settings it knows. Put local changes in a `.env` beside it (ignored by git); it
 overrides the defaults, and command-line pairs override both: `--port 9000` sets `PORT`,
 `--max-party-size 2` sets `MAX_PARTY_SIZE`. In the Docker image, `.env.defaults` is built in; mount
@@ -24,6 +24,7 @@ a `.env` at `/app/.env`, or pass `-e KEY=value` or `--key value`.
 | `TLS_CERT` | empty | both | PEM chain, leaf first. Set with `TLS_KEY` or leave both empty for a persistent self-signed certificate |
 | `TLS_KEY` | empty | both | Unencrypted PKCS#8 PEM private key, readable only by the service account |
 | `TLS_DIRECTORY` | `data/tls` | both | Writable directory for service identities and generated certificates, with separate `server` and `hub` subdirectories |
+| `TLS_NAMES` | empty | both | Extra DNS names or numeric addresses for a newly generated self-signed certificate, comma separated. It always names `localhost`, `127.0.0.1` and `::1`, so a panel on the same host can verify the host name. An existing certificate is never rewritten: delete it to regenerate |
 | `HUB_TLS_CERT` | empty | game server | Exact hub leaf certificate in PEM for a private registration link. Otherwise the hub must pass public CA and hostname verification. In `MODE=all` the local certificate is pinned automatically |
 | `ALLOW_PLAIN` | `true` | both | Admit legacy clients on the same TCP ports for this release. Set to `false` to require TLS |
 | `MAX_HANDSHAKES` | `128` | both | Pending connections per process, including clients that have sent nothing |
@@ -35,11 +36,14 @@ The hub and game server each log their certificate and Ed25519 public key finger
 
 | Setting | Default | Read by | Meaning |
 |---|---|---|---|
-| `MODE` | `region` | game server | `region`: register with the hub at `HUB_ADDRESS`. `all`: also run that hub in the same process. Use `standalone` to run without a hub or `private` to also hide from automatic lists. See [architecture.md](architecture.md#modes) |
+| `MODE` | `region` | game server | `region`: register with the hub at `HUB_ADDRESS`. `all` runs that hub and the API in the same process. `api` runs only the API. Use `standalone` to run without a hub or `private` to also hide from automatic lists. See [architecture.md](architecture.md#modes) |
 | `SERVER_RULES` | as in .env.defaults | game server | short rules shown before joining, 1 to 1024 printable UTF-8 bytes |
 | `SERVER_PRIVACY` | as in .env.defaults | game server | privacy and retention notice under the same limit |
 | `SERVER_RECOMMENDS` | empty | game server | up to eight comma-separated host:port or [IPv6]:port recommendations. Private servers return none |
-| `SERVER_LOCKED` | false | game server | answer discovery but refuse all new logins |
+| `SERVER_LOCKED` | false | game server | keep discovery open but close admission if no password is configured |
+| `SERVER_PASSWORD` | empty | game server | require CHANNEL2 over TLS. Use a deployment secret of up to 16 printable ASCII characters for the disc keyboard |
+| `TRUSTED_MIN_SCORE` | `0` | official game server | Minimum score for trusted-only rooms, 1 through 100. Zero disables those rooms. Requires admin actions. |
+| `SERVER_ALLOW_KEYS` | empty | game server | comma-separated verified public player roots. A nonempty list excludes guests and legacy sessions without a root |
 | `HUB_ADDRESS` | `hub.openrac.dev:7177` | game server | The hub to register with |
 | `REGION` | `LOCAL` | game server | The region's code, from the [list below](#region-codes). An unknown code stops the server with an error. Clients turn it into a name ("United States") |
 | `SERVER_NAME` | empty | game server | The name clients show with the region, such as `Thyrannosis USA`: up to 32 printable ASCII characters (spaces allowed). Empty: clients show the region alone. Anything else stops the server with an error |
@@ -69,14 +73,30 @@ are kept once, in `services/common` (`Regions`):
 Codes read in any case (`us` is `US`). A code, once listed, is never removed. Adding one means a
 new server release, and clients show a code they do not know as the code itself.
 
+## Administration
+
+The [admin service](admin.md) uses the common TLS settings and `HUB_ADDRESS`. Its private
+identity lives under `TLS_DIRECTORY/api`. `ALLOW_PLAIN` never applies to the API or ADMIN
+packets. The game server and API use the same certificate verification rules for `HUB_TLS_CERT`.
+
+| Setting | Default | Read by | Meaning |
+|---|---|---|---|
+| `API_PORT` | `7180` | API | HTTPS port. Compose publishes this port on loopback and uses 7180 inside the network |
+| `API_BIND` | `127.0.0.1` | API | Listen address. Compose uses all interfaces inside the container |
+| `API_TRUSTED_PROXIES` | empty | API | Comma-separated exact numeric peer addresses allowed to supply a single numeric `X-Forwarded-For`. Empty uses the socket peer |
+| `ADMIN_KEYS` | empty | hub | Comma-separated raw Ed25519 public keys in lower-case hex. Empty denies remote APIs. All mode also pins its own API |
+| `ADMIN_ACTIONS` | `false` | region | Opt in to hub commands and policy. All mode enables them. Compose opts its bundled region in by default |
+| `OFFICIAL_SERVER_KEY` | empty | hub, region | Private credential up to 256 UTF-8 bytes for the official flag. Unset marks external registrations third-party. Independent of `REGION_KEY` and action consent |
+| `TELEMETRY_RETENTION_DAYS` | `90` | API | Days of aggregates, activity and events to keep, 1 through 3650 |
+
 ## Accounts and stats
 
 | Setting | Default | Read by | Meaning |
 |---|---|---|---|
-| `DATABASE_URL` | empty | hub | PostgreSQL JDBC URL, such as `jdbc:postgresql://localhost:5432/openrac`. Empty: accounts and stats live in memory. See [database.md](database.md) |
-| `DATABASE_USER` | `openrac` | hub | The database user |
-| `DATABASE_PASSWORD` | empty | hub | The database password |
-| `DATABASE_POOL_SIZE` | `8` | hub | Pooled database connections |
+| `DATABASE_URL` | empty | hub, API | PostgreSQL JDBC URL, such as `jdbc:postgresql://localhost:5432/openrac`. Empty: accounts and stats live in memory. See [database.md](database.md) |
+| `DATABASE_USER` | `openrac` | hub, API | The database user |
+| `DATABASE_PASSWORD` | empty | hub, API | The database password |
+| `DATABASE_POOL_SIZE` | `8` | hub, API | Pooled database connections |
 | `MIN_PASSWORD_LENGTH` | `4` | hub | The shortest password a first login registers |
 | `PASSWORD_COST` | `10` | hub | bcrypt cost (rounds as a power of two) |
 | `SESSION_DAYS` | `30` | hub | How long a login's session token lasts |
@@ -88,8 +108,8 @@ new server release, and clients show a code they do not know as the code itself.
 
 | Setting | Default | Read by | Meaning |
 |---|---|---|---|
-| `DEBUG_LEVEL` | `all` | both | What shows: `all`, `verbose`, `warning`, `error` or `none` |
-| `DEBUGGING` | `false` | both | `true` adds the debug lines (party chat, dropped datagrams), and with `DEBUG_LEVEL=verbose` also every game data packet and UDP state datagram |
+| `DEBUG_LEVEL` | `all` | both | `verbose` includes INFO lifecycle and moderation lines. Other levels include `all`, `warning`, `error` and `none` |
+| `DEBUGGING` | `false` | both | `true` adds the debug lines (chat metadata, dropped datagrams), and with `DEBUG_LEVEL=verbose` also every game data packet and UDP state datagram |
 
 Logging is coloured and levelled.
 
@@ -100,7 +120,7 @@ Logging is coloured and levelled.
 | `MAX_PARTY_SIZE` | `4` | game server | Players per party, the host included |
 | `FAMILY_PARTY_SIZES` | `rac3-60-1:8,rac3-pal-1:8,rac3-ntsc-1:8` | game server | Families whose games hold another number of players: `family:size`, comma separated, up to 24. Up Your Arsenal's 8 is what the unmodified game shows; larger rooms need a game that lists more |
 | `MAX_DESCRIPTION_LENGTH` | `48` | game server | Characters in a party description |
-| `MAX_LISTED_PARTIES` | `32` | game server | Parties one `LIST` answer carries |
+| `MAX_LISTED_PARTIES` | `32` | game server | Parties one `LIST` or `LIST2` answer carries, capped at 32 |
 | `MAX_ADVERT_LENGTH` | `512` | game server | Bytes of the advert a host may list its party with |
 | `HOST_ELECTION_FAMILIES` | `rac3-60-1,rac3-pal-1,rac3-ntsc-1` | game server | Families whose parties go on when the host leaves without naming a successor: the member in the lowest slot hosts. Others end with `END` |
 
@@ -137,6 +157,7 @@ What these limits do is in [limits.md](limits.md).
 | `RELAY_FLOOD_BURST`, `RELAY_FLOOD_PER_SECOND` | `4000`, `2000` | game server | Every `RELAY` frame per connection; past it frames are dropped and struck |
 | `RELAY_BYTES_BURST`, `RELAY_BYTES_PER_SECOND` | `1048576`, `524288` | game server | `RELAY` payload bytes per connection, likewise |
 | `MAX_RELAY_LENGTH` | `2048` | game server | Payload bytes of a relayed frame that is not a room packet (room packets: 0x600 after the kind) |
+| `FAIRPLAY_AFK` | `false` | game server | Record an idle flag after two minutes of uninterrupted neutral summaries and accepted movement. No automatic removal. |
 | `RELAY_AUTHORITY` | `log` | game server | Generic host-kind policy, `log`, `enforce` or `off`. Up Your Arsenal always validates authority |
 | `WRITE_LOW_WATER`, `WRITE_HIGH_WATER` | `65536`, `262144` | game server | A connection's outbound buffer: past high, it only gets the newest movement until under low |
 | `RELAY_BACKLOG_BYTES` | `8388608` | game server | Relay bytes queued for a connection that does not read, past which it is closed |

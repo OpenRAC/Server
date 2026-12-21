@@ -9,6 +9,8 @@ import com.openrac.server.Constants;
 import com.openrac.server.Session;
 import com.openrac.server.net.Connection;
 import com.openrac.server.net.packets.model.IncomingPacket;
+import com.openrac.server.moderation.AdminService;
+import com.openrac.server.party.AdmissionPolicy;
 import com.openrac.server.party.PartyController;
 import com.openrac.utils.Clock;
 import com.openrac.utils.logger.Log;
@@ -41,7 +43,18 @@ public class IncomingPartyPacket extends IncomingPacket {
     public void handle(Connection connection, InputBuffer payload) {
         Opcodes.Party opcode = Opcodes.Party.get(payload.readUnsignedByte());
 
+        Session session = connection.getSession();
+        if (opcode != Opcodes.Party.CHANNEL2 && !AdmissionPolicy.admitted(session)) {
+            AdmissionPolicy.refuse(session, Opcodes.Error.PARTY_NOT_FOUND);
+            return;
+        }
+        if (session.filters() && (opcode == Opcodes.Party.CREATE || opcode == Opcodes.Party.FIND || opcode == Opcodes.Party.JOIN)) {
+            AdmissionPolicy.refuse(session, Opcodes.Error.POLICY_CHANGED);
+            return;
+        }
         switch (opcode) {
+            case ACTION -> AdminService.receive(session, payload);
+            case CREATE2, JOIN2, LIST2, CHANNEL2, RESERVED -> AdmissionPolicy.receive(session, opcode, payload);
             case CREATE -> handleCreate(connection, payload);
             case JOIN -> handleJoin(connection, payload);
             case FIND -> handleFind(connection, payload);
@@ -173,7 +186,7 @@ public class IncomingPartyPacket extends IncomingPacket {
         Session held = PartyController.resume(session, payload.readString().toUpperCase(Locale.ROOT), payload.readInt(), payload.readLong());
 
         // A slot given up on, or a token not this player's.
-        if (held == null) session.send(new ErrorPacket(Opcodes.Error.RESUME_REFUSED));
+        if (held == null) AdmissionPolicy.refuse(session, Opcodes.Error.RESUME_REFUSED);
         else connection.setSession(held);
     }
 

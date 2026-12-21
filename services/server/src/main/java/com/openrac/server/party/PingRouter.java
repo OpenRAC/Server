@@ -57,6 +57,7 @@ public final class PingRouter extends IncomingPacket {
      */
 
     private static void drop(Session sender, int slot, int id, String reason) {
+        sender.getStats().reject(sender, "PING", reason);
         Log.debug("Ping drop session=" + sender.getId() + " slot=" + slot + " id=" + id + " reason=" + reason + ".");
     }
 
@@ -176,6 +177,7 @@ public final class PingRouter extends IncomingPacket {
             }
 
             OutgoingPacket packet = new OutgoingPacket(Packets.PING.ordinal());
+            sender.metrics.pings.increment();
             packet.writeInt(sender.getId());
             packet.writeInt(generation);
             packet.writeUnsignedByte(marker.id);

@@ -1,0 +1,4836 @@
+openapi: 3.0.3
+info:
+  title: OpenRAC multiplayer administration
+  version: 1.0.0
+  description: Private TLS 1.3 API for the server-rendered panel. UTC times use ISO-8601. Durations are in seconds unless suffixed with Ms.
+    Use the X-OpenRAC-Admin header on every mutation. Player addresses are MASKED unless a role with PERSONAL_DATA
+    asks with reveal=true, and each such response writes a REVEAL record. A registration's host is not player data.
+servers:
+- url: https://127.0.0.1:7180
+security:
+- Bearer: []
+paths:
+  /v1/health:
+    get:
+      operationId: health
+      tags:
+      - Status
+      summary: Check API, database and hub status
+      security: []
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/version:
+    get:
+      operationId: version
+      tags:
+      - Status
+      summary: Read release and protocol version
+      security: []
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Version'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/auth/login:
+    post:
+      operationId: login
+      tags:
+      - Authentication
+      summary: Verify the hub account password
+      security: []
+      parameters:
+      - $ref: '#/components/parameters/Header'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Login'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Challenge'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/auth/totp/setup:
+    post:
+      operationId: enroll
+      tags:
+      - Authentication
+      summary: Confirm first enrollment and issue ten recovery codes
+      security: []
+      parameters:
+      - $ref: '#/components/parameters/Header'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Factor'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginSession'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/auth/totp:
+    post:
+      operationId: verify
+      tags:
+      - Authentication
+      summary: Complete a login using TOTP or a single recovery code
+      security: []
+      parameters:
+      - $ref: '#/components/parameters/Header'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Factor'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginSession'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/auth/logout:
+    post:
+      operationId: logout
+      tags:
+      - Authentication
+      summary: Revoke this session
+      x-permission: READ
+      parameters:
+      - $ref: '#/components/parameters/Header'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/auth/me:
+    get:
+      operationId: me
+      tags:
+      - Authentication
+      summary: Read current identity, role and permission grants
+      x-permission: READ
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Me'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/overview:
+    get:
+      operationId: overview
+      tags:
+      - Live
+      summary: Read live totals, recent errors and alerts
+      x-permission: READ
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Overview'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/catalog:
+    get:
+      operationId: catalog
+      tags:
+      - Live
+      summary: Read the name table for game families, discs, mod sets, maps and modes
+      description: The table every other response draws its readable names from. Codes always stay in the responses next to the names.
+      x-permission: READ
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Catalog'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/servers:
+    get:
+      operationId: servers
+      tags:
+      - Live
+      summary: List registered regions
+      x-permission: READ
+      parameters:
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServerPage'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/servers/{id}:
+    get:
+      operationId: server
+      tags:
+      - Live
+      summary: Inspect a registration and transport statistics
+      x-permission: READ
+      parameters:
+      - name: id
+        in: path
+        schema:
+          type: integer
+          format: int64
+        description: id
+        required: true
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Server'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/servers/{id}/drain:
+    post:
+      operationId: drain
+      tags:
+      - Live
+      summary: Stop new room creation until restart
+      x-permission: DRAIN
+      parameters:
+      - $ref: '#/components/parameters/Header'
+      - name: id
+        in: path
+        schema:
+          type: integer
+          format: int64
+        description: id
+        required: true
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Drain'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/servers/{id}/notice:
+    post:
+      operationId: notice
+      tags:
+      - Live
+      summary: Broadcast a UI notice
+      x-permission: NOTICE
+      parameters:
+      - $ref: '#/components/parameters/Header'
+      - name: id
+        in: path
+        schema:
+          type: integer
+          format: int64
+        description: id
+        required: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Notice'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/rooms:
+    get:
+      operationId: rooms
+      tags:
+      - Live
+      summary: List rooms and members
+      x-permission: READ
+      parameters:
+      - $ref: '#/components/parameters/Reveal'
+      - name: server
+        in: query
+        schema:
+          type: integer
+          format: int64
+        description: server
+        required: false
+      - name: state
+        in: query
+        schema:
+          type: string
+          enum:
+          - STAGING
+          - STARTED
+        description: state
+        required: false
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoomPage'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/rooms/{id}:
+    get:
+      operationId: room
+      tags:
+      - Live
+      summary: Read a room and its recent timeline
+      x-permission: READ
+      parameters:
+      - $ref: '#/components/parameters/Reveal'
+      - name: id
+        in: path
+        schema:
+          type: string
+          pattern: ^[1-9][0-9]*-[A-Z0-9]{6}$
+        description: id
+        required: true
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Room'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/rooms/{id}/close:
+    post:
+      operationId: closeRoom
+      tags:
+      - Live
+      summary: End a party and return members to their lobbies
+      x-permission: CLOSE_ROOM
+      parameters:
+      - $ref: '#/components/parameters/Header'
+      - name: id
+        in: path
+        schema:
+          type: string
+          pattern: ^[1-9][0-9]*-[A-Z0-9]{6}$
+        description: id
+        required: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Reason'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/rooms/{id}/members/{account}/kick:
+    post:
+      operationId: kick
+      tags:
+      - Live
+      summary: Remove a member including a host
+      x-permission: KICK
+      parameters:
+      - $ref: '#/components/parameters/Header'
+      - name: id
+        in: path
+        schema:
+          type: string
+          pattern: ^[1-9][0-9]*-[A-Z0-9]{6}$
+        description: id
+        required: true
+      - name: account
+        in: path
+        schema:
+          type: string
+          pattern: ^([1-9][0-9]*|guest-[1-9][0-9]*)$
+        description: account
+        required: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Reason'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/sessions/live:
+    get:
+      operationId: sessions
+      tags:
+      - Live
+      summary: List connected players and locations
+      x-permission: READ
+      parameters:
+      - $ref: '#/components/parameters/Reveal'
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MemberPage'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/events/stream:
+    get:
+      operationId: events
+      tags:
+      - Live
+      summary: Subscribe to server-sent events
+      x-permission: READ
+      responses:
+        '200':
+          description: READY, HEARTBEAT, ADMIN_ACTION and live event names. A live data frame contains server and
+            event. An admin frame contains action and target.
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/players:
+    get:
+      operationId: players
+      tags:
+      - Players
+      summary: Search by name, account id or player key fingerprint
+      x-permission: READ
+      parameters:
+      - name: q
+        in: query
+        schema:
+          type: string
+          minLength: 0
+          maxLength: 128
+        description: Case-insensitive substring or prefix of the public key or its SHA-256 fingerprint.
+        required: false
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlayerPage'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/players/{id}:
+    get:
+      operationId: player
+      tags:
+      - Players
+      summary: Read identity, activity, stats and moderation history
+      x-permission: READ
+      parameters:
+      - $ref: '#/components/parameters/Reveal'
+      - name: id
+        in: path
+        schema:
+          type: integer
+          format: int64
+        description: id
+        required: true
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Profile'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/players/{id}/notes:
+    post:
+      operationId: note
+      tags:
+      - Players
+      summary: Append an operator note
+      x-permission: NOTES
+      parameters:
+      - $ref: '#/components/parameters/Header'
+      - name: id
+        in: path
+        schema:
+          type: integer
+          format: int64
+        description: id
+        required: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateNote'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/players/{id}/mute:
+    post:
+      operationId: mute
+      tags:
+      - Players
+      summary: Temporarily silence chat or voice
+      x-permission: MUTE
+      parameters:
+      - $ref: '#/components/parameters/Header'
+      - name: id
+        in: path
+        schema:
+          type: integer
+          format: int64
+        description: id
+        required: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateMute'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MuteResult'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/ban-lists:
+    get:
+      operationId: banLists
+      tags: [Moderation]
+      summary: List subscriptions and freshness in issuer order
+      x-permission: READ
+      parameters:
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BanListPage'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+    post:
+      operationId: subscribeBanList
+      tags: [Moderation]
+      summary: Pin an issuer and schedule its first fetch
+      x-permission: SETTINGS
+      parameters:
+      - $ref: '#/components/parameters/Header'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateBanList'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/ban-lists/{issuer}:
+    parameters:
+    - $ref: '#/components/parameters/BanListIssuer'
+    patch:
+      operationId: rotateBanListKey
+      tags: [Moderation]
+      summary: Replace the pin and discard the previous signed copy
+      x-permission: SETTINGS
+      parameters:
+      - $ref: '#/components/parameters/Header'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BanListKeyChange'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+    delete:
+      operationId: removeBanList
+      tags: [Moderation]
+      summary: Remove a subscription and its exceptions while retaining the serial floor
+      x-permission: SETTINGS
+      parameters:
+      - $ref: '#/components/parameters/Header'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Reason'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/ban-lists/{issuer}/status:
+    parameters:
+    - $ref: '#/components/parameters/BanListIssuer'
+    get:
+      operationId: banListStatus
+      tags: [Moderation]
+      summary: Inspect last attempt, signed expiry, freshness and eligibility
+      x-permission: READ
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BanListStatus'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/ban-lists/{issuer}/preview:
+    parameters:
+    - $ref: '#/components/parameters/BanListIssuer'
+    get:
+      operationId: previewBanList
+      tags: [Moderation]
+      summary: Preview the last verified entries including releases and exemptions
+      x-permission: READ
+      parameters:
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BanListPreviewPage'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/ban-lists/{issuer}/exceptions:
+    parameters:
+    - $ref: '#/components/parameters/BanListIssuer'
+    get:
+      operationId: banListExceptions
+      tags: [Moderation]
+      summary: List roots exempted from this issuer
+      x-permission: READ
+      parameters:
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BanListExceptionPage'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+    post:
+      operationId: exemptFromBanList
+      tags: [Moderation]
+      summary: Exempt a root from this issuer only
+      x-permission: SETTINGS
+      parameters:
+      - $ref: '#/components/parameters/Header'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BanListExceptionChange'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+    delete:
+      operationId: restoreBanListAccount
+      tags: [Moderation]
+      summary: Remove a local exception for this issuer
+      x-permission: SETTINGS
+      parameters:
+      - $ref: '#/components/parameters/Header'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BanListExceptionChange'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/ban-list-revocations:
+    post:
+      operationId: revokeBanListAuthority
+      tags: [Moderation]
+      summary: Permanently withdraw one signing key across all subscriptions
+      x-permission: SETTINGS
+      parameters:
+      - $ref: '#/components/parameters/Header'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BanListKeyChange'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/server-roles:
+    get:
+      operationId: serverRoles
+      tags:
+      - Moderation
+      summary: List explicit region roles
+      x-permission: MANAGE_ADMINS
+      parameters:
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServerRolePage'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+    post:
+      operationId: setServerRole
+      tags:
+      - Moderation
+      summary: Assign a scoped role or clear it with player
+      x-permission: MANAGE_ADMINS
+      parameters:
+      - $ref: '#/components/parameters/Header'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetServerRole'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/reports:
+    get:
+      operationId: reports
+      tags:
+      - Moderation
+      summary: Review submitted evidence from the last 90 days
+      x-permission: PERSONAL_DATA
+      parameters:
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlayerReportPage'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/appeals:
+    get:
+      operationId: appeals
+      tags:
+      - Moderation
+      summary: List ban appeals and decisions
+      x-permission: BAN
+      parameters:
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AppealPage'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+    post:
+      operationId: recordAppeal
+      tags:
+      - Moderation
+      summary: Record an appeal or decide it with BAN_PERMANENT
+      x-permission: BAN
+      parameters:
+      - $ref: '#/components/parameters/Header'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AppealRequest'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AppealResult'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/bans:
+    get:
+      operationId: bans
+      tags:
+      - Moderation
+      summary: List current and past bans
+      x-permission: READ
+      parameters:
+      - $ref: '#/components/parameters/Reveal'
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BanPage'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+    post:
+      operationId: ban
+      tags:
+      - Moderation
+      summary: Ban an account, public player key, installation, numeric address or CIDR prefix
+      x-permission: BAN
+      description: Bans exceeding 604800 seconds and permanent bans require BAN_PERMANENT. Device requires PERSONAL_DATA and IP prefix requires MANAGE_ADMINS.
+      parameters:
+      - $ref: '#/components/parameters/Header'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateBan'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ban'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/bans/{id}:
+    delete:
+      operationId: unban
+      tags:
+      - Moderation
+      summary: Revoke a ban with a reason
+      x-permission: BAN
+      description: The corresponding grant duration limit also applies to revocation.
+      parameters:
+      - $ref: '#/components/parameters/Header'
+      - name: id
+        in: path
+        schema:
+          type: string
+          format: uuid
+        description: id
+        required: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Reason'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/matches:
+    get:
+      operationId: matches
+      tags:
+      - History
+      summary: List scoreboards and observed matches
+      x-permission: READ
+      parameters:
+      - name: game
+        in: query
+        schema:
+          type: string
+        description: game
+        required: false
+      - name: map
+        in: query
+        schema:
+          type: integer
+          format: int64
+        description: map
+        required: false
+      - name: mode
+        in: query
+        schema:
+          type: integer
+          format: int64
+        description: mode
+        required: false
+      - $ref: '#/components/parameters/From'
+      - $ref: '#/components/parameters/To'
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MatchPage'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/matches/{id}:
+    get:
+      operationId: match
+      tags:
+      - History
+      summary: Read participants and available evidence
+      x-permission: READ
+      parameters:
+      - name: id
+        in: path
+        schema:
+          type: string
+          pattern: ^(live-)?[1-9][0-9]*$
+        description: id
+        required: true
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Match'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/analytics/{metric}:
+    get:
+      operationId: series
+      tags:
+      - History
+      summary: Read UTC metric buckets
+      x-permission: READ
+      description: Matches and length support game, map and mode. Concurrency and peak support game, region and disc.
+        RTT and fallback support region. Refusals support reason and channel. Mix uses its named dimension. Communication
+        uses game. Event counts support reason. Rates are fractions.
+      parameters:
+      - name: metric
+        in: path
+        schema:
+          type: string
+          enum:
+          - concurrency
+          - peak_players
+          - matches
+          - match_length
+          - new_players
+          - returning_players
+          - retention
+          - rtt
+          - udp_fallback_rate
+          - refusals
+          - integrity_failures
+          - host_migrations
+          - offline_conversions
+          - crashes
+          - disconnects
+          - disc_mix
+          - region_mix
+          - mod_set_mix
+          - chat
+          - voice
+          - pings
+        description: metric
+        required: true
+      - $ref: '#/components/parameters/From'
+      - $ref: '#/components/parameters/To'
+      - name: bucket
+        in: query
+        schema:
+          type: string
+          enum:
+          - minute
+          - hour
+          - day
+          - 1m
+          - 1h
+          - 1d
+        description: Defaults to hour and the past day.
+        required: false
+      - name: group
+        in: query
+        schema:
+          type: string
+          enum:
+          - all
+          - game
+          - map
+          - mode
+          - region
+          - disc
+          - mod_set
+          - reason
+          - channel
+        description: Defaults to all. Unsupported dimensions have no rows.
+        required: false
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PointPage'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/fairplay/events:
+    get:
+      operationId: fairplay
+      tags:
+      - History
+      summary: Inspect integrity failures, refusals and repeated activity
+      x-permission: READ
+      parameters:
+      - name: type
+        in: query
+        schema:
+          type: string
+          enum:
+          - INTEGRITY
+          - REFUSAL
+          - MOD_REFUSAL
+          - SUSPICIOUS
+        description: type
+        required: false
+      - $ref: '#/components/parameters/From'
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventPage'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/fairplay/flags:
+    get:
+      operationId: fairplayFlags
+      tags: [History]
+      summary: List reviewable incidents with their original event ids and provenance
+      x-permission: READ
+      parameters:
+      - name: source
+        in: query
+        schema:
+          $ref: '#/components/schemas/FairSource'
+      - name: server
+        in: query
+        schema: {type: integer, minimum: 1}
+      - $ref: '#/components/parameters/From'
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FlagPage'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/fairplay/flags/{id}/evidence:
+    get:
+      operationId: fairplayEvidence
+      tags: [History]
+      summary: Read one retained incident including bounded samples and server-specific trust
+      x-permission: READ
+      parameters:
+      - $ref: '#/components/parameters/FlagId'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FlagEvidence'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/fairplay/flags/{id}/review:
+    post:
+      operationId: fairplayReview
+      tags: [History]
+      summary: Record one audited decision on a player claim without imposing a sanction
+      x-permission: FAIRPLAY_REVIEW
+      parameters:
+      - $ref: '#/components/parameters/FlagId'
+      - $ref: '#/components/parameters/Header'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [verdict, reason]
+              properties:
+                verdict:
+                  $ref: '#/components/schemas/FairDecision'
+                reason: {type: string, minLength: 1, maxLength: 512}
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FlagReview'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/audit:
+    get:
+      operationId: audit
+      tags:
+      - Administration
+      summary: Read append-only audit records
+      x-permission: READ
+      parameters:
+      - $ref: '#/components/parameters/Reveal'
+      - name: actor
+        in: query
+        schema:
+          type: string
+        description: actor
+        required: false
+      - name: action
+        in: query
+        schema:
+          type: string
+        description: action
+        required: false
+      - name: target
+        in: query
+        schema:
+          type: string
+        description: target
+        required: false
+      - $ref: '#/components/parameters/From'
+      - name: cursor
+        in: query
+        description: Pass nextCursor unchanged to continue before the previous page's last record.
+        schema:
+          type: string
+          pattern: ^[1-9][0-9]{0,17}$
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditPage'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/admins:
+    get:
+      operationId: admins
+      tags:
+      - Administration
+      summary: List role assignments
+      x-permission: MANAGE_MODERATORS
+      parameters:
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperatorPage'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+    post:
+      operationId: grant
+      tags:
+      - Administration
+      summary: Grant or replace a role
+      x-permission: MANAGE_MODERATORS
+      description: Only owners may manage other admins or owners. First owner provisioning requires the local CLI.
+      parameters:
+      - $ref: '#/components/parameters/Header'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Grant'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+    delete:
+      operationId: revoke
+      tags:
+      - Administration
+      summary: Revoke a role and sessions
+      x-permission: MANAGE_MODERATORS
+      description: The same hierarchy as grant applies. Self-edits are forbidden.
+      parameters:
+      - $ref: '#/components/parameters/Header'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Revoke'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/admins/{id}/totp/reset:
+    post:
+      operationId: resetTotp
+      tags:
+      - Administration
+      summary: Revoke another operator’s second factor and sessions
+      x-permission: KEYS
+      parameters:
+      - $ref: '#/components/parameters/Header'
+      - name: id
+        in: path
+        schema:
+          type: integer
+          format: int64
+        description: id
+        required: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Reason'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/settings:
+    get:
+      operationId: settings
+      tags:
+      - Administration
+      summary: Read lobby and admission settings
+      x-permission: READ
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Settings'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+    patch:
+      operationId: patchSettings
+      tags:
+      - Administration
+      summary: Update selected settings
+      x-permission: SETTINGS
+      parameters:
+      - $ref: '#/components/parameters/Header'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Patch'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Settings'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/signed-results:
+    get:
+      operationId: signedResults
+      tags: [Results]
+      summary: List indexed matches with signature and consistency checks
+      x-permission: READ
+      parameters:
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignedResultPage'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/signed-results/{id}:
+    get:
+      operationId: signedResult
+      tags: [Results]
+      summary: Inspect the verified payload and a page of submission receipts
+      x-permission: READ
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/MatchId'
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignedMatch'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/signed-results/{id}/receipts:
+    get:
+      operationId: resultReceipts
+      tags: [Results]
+      summary: Inspect receipts and conflicting submissions grouped by signature and route
+      x-permission: READ
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/MatchId'
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultReceiptPage'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/verified-rankings/{id}:
+    get:
+      operationId: verifiedRanking
+      tags: [Results]
+      summary: Read the trusted ranking for one account
+      x-permission: READ
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/PositiveId'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VerifiedRanking'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/clans:
+    get:
+      operationId: clans
+      tags: [Social]
+      summary: List clans on the primary home
+      x-permission: READ
+      parameters:
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClanPage'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/clans/{id}:
+    get:
+      operationId: clan
+      tags: [Social]
+      summary: Inspect the current clan roster and bulletin
+      x-permission: READ
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/PositiveId'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Clan'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/clans/{id}/moderate:
+    post:
+      operationId: moderateClan
+      tags: [Social]
+      summary: Apply a reasoned decision to the reviewed clan revision
+      x-permission: MODERATE_CLANS
+      parameters:
+      - $ref: '#/components/parameters/Header'
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/PositiveId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClanDecision'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/recoveries:
+    get:
+      operationId: recoveries
+      tags: [Social]
+      summary: List pending recoveries and vetoes
+      x-permission: READ
+      parameters:
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecoveryPage'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/recoveries/{id}:
+    get:
+      operationId: recovery
+      tags: [Social]
+      summary: Read the recovery decision for one account
+      x-permission: READ
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/PositiveId'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Recovery'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/recoveries/{id}/cancel:
+    post:
+      operationId: cancelRecovery
+      tags: [Social]
+      summary: Veto a pending recovery at the reviewed identity revision
+      x-permission: KEYS
+      parameters:
+      - $ref: '#/components/parameters/Header'
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/PositiveId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecoveryDecision'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/mirrors:
+    get:
+      operationId: mirrors
+      tags: [Social]
+      summary: List replication queues and delivery health since hub startup
+      x-permission: READ
+      parameters:
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MirrorPage'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/servers/{id}/ui:
+    get:
+      operationId: serverUi
+      tags: [Live]
+      summary: Inspect public menu files and validation for this registration
+      x-permission: READ
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/PositiveId'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServerMenus'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+components:
+  securitySchemes:
+    Bearer:
+      type: http
+      scheme: bearer
+      bearerFormat: Opaque session
+  parameters:
+    Reveal:
+      name: reveal
+      in: query
+      schema:
+        type: string
+        enum:
+        - 'true'
+      description: Ask for player addresses. Only a role with PERSONAL_DATA receives them, and each such response writes a
+        REVEAL audit record. Without it, or for any other role, addresses are MASKED and nothing is audited.
+      required: false
+    BanListIssuer:
+      name: issuer
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/BanListIssuer'
+    FlagId:
+      name: id
+      in: path
+      description: Durable event id, also returned by fairplay/events.
+      required: true
+      schema: {type: integer, format: int64, minimum: 1}
+    Header:
+      name: X-OpenRAC-Admin
+      in: header
+      schema:
+        type: string
+        enum:
+        - '1'
+      description: Required in addition to panel CSRF validation.
+      required: true
+    Cursor:
+      name: cursor
+      in: query
+      schema:
+        type: string
+        pattern: ^[0-9]{1,9}$
+      description: Use nextCursor from the preceding page under the same filters.
+      required: false
+    Limit:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 50
+      description: Maximum items.
+      required: false
+    From:
+      name: from
+      in: query
+      schema:
+        type: string
+        format: date-time
+      description: Inclusive UTC start.
+      required: false
+    To:
+      name: to
+      in: query
+      schema:
+        type: string
+        format: date-time
+      description: Exclusive UTC end.
+      required: false
+  responses:
+    Error400:
+      description: BAD_REQUEST, BODY_TOO_LARGE
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Error401:
+      description: UNAUTHORIZED
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Error403:
+      description: FORBIDDEN, ADMIN_HEADER_REQUIRED
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Error404:
+      description: NOT_FOUND, SERVER_NOT_FOUND, ROOM_NOT_FOUND, MEMBER_NOT_FOUND
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Error409:
+      description: BAN_LIST_CONFLICT, REVIEWED, STALE_REVISION, LAST_OWNER, HOST_PASSWORD_REQUIRED, ACTIONS_DISABLED, ACTION_TIMEOUT, ACTION_FAILED, UNAVAILABLE
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Error422:
+      description: INVALID_INPUT
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Error429:
+      description: RATE_LIMITED
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+  schemas:
+    PositiveId:
+      type: integer
+      format: int64
+      minimum: 1
+      maximum: 999999999999999999
+    MatchId:
+      type: string
+      format: uuid
+      pattern: '^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$'
+    SignedResultPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/SignedResult'}}
+        nextCursor: {type: string}
+    ResultReceiptPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/ResultReceipt'}}
+        nextCursor: {type: string}
+    ClanPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/Clan'}}
+        nextCursor: {type: string}
+    RecoveryPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/Recovery'}}
+        nextCursor: {type: string}
+    MirrorPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/Mirror'}}
+        nextCursor: {type: string}
+    SignedResult:
+      type: object
+      additionalProperties: false
+      description: Only index metadata is returned if verification fails.
+      required: [id, issuer, endedAt, verified]
+      properties:
+        id: {$ref: '#/components/schemas/MatchId'}
+        issuer: {type: string, pattern: '^[a-f0-9]{64}$'}
+        endedAt: {type: string, format: date-time}
+        verified: {type: boolean}
+        complete: {type: boolean}
+        game: {type: string, enum: [rac3-60-1]}
+        startedAt: {type: string, format: date-time}
+        map: {type: integer}
+        mode: {type: integer}
+        winner: {type: integer}
+        players: {type: integer, minimum: 0}
+    SignedMatch:
+      type: object
+      additionalProperties: false
+      description: Payload fields are withheld on failed verification. Conflicts count distinct conflicting receipt rows across all pages.
+      required: [id, issuer, endedAt, verified, receipts, conflicts]
+      properties:
+        id: {$ref: '#/components/schemas/MatchId'}
+        issuer: {type: string, pattern: '^[a-f0-9]{64}$'}
+        endedAt: {type: string, format: date-time}
+        verified: {type: boolean}
+        complete: {type: boolean}
+        game: {type: string, enum: [rac3-60-1]}
+        startedAt: {type: string, format: date-time}
+        map: {type: integer}
+        mode: {type: integer}
+        winner: {type: integer}
+        players: {type: integer, minimum: 0}
+        schema: {type: integer, enum: [1]}
+        signature: {type: string, pattern: '^[a-f0-9]{128}$'}
+        rules: {type: integer}
+        individual: {type: boolean}
+        limit: {type: integer}
+        reason: {type: integer}
+        blue: {type: integer}
+        red: {type: integer}
+        hosts: {type: array, items: {$ref: '#/components/schemas/ResultHost'}}
+        roster: {type: array, items: {$ref: '#/components/schemas/ResultRow'}}
+        receipts: {$ref: '#/components/schemas/ResultReceiptPage'}
+        conflicts: {type: integer, minimum: 0}
+    ResultHost:
+      type: object
+      additionalProperties: false
+      required: [epoch, client]
+      properties:
+        epoch: {type: integer}
+        client: {type: integer}
+    ResultRow:
+      type: object
+      additionalProperties: false
+      required: [seat, played, state, score]
+      properties:
+        seat: {$ref: '#/components/schemas/ResultSeat'}
+        played: {type: integer, minimum: 0, description: Milliseconds played}
+        state: {type: string, enum: [PRESENT, LEFT, KICKED, AWAY]}
+        score: {$ref: '#/components/schemas/ResultScore'}
+    ResultSeat:
+      type: object
+      additionalProperties: false
+      required: [slot, client, local, team, account, root]
+      properties:
+        slot: {type: integer}
+        client: {type: integer}
+        local: {type: integer}
+        team: {type: integer}
+        account: {type: integer, format: int64}
+        root: {type: string, pattern: '^[a-f0-9]{64}$'}
+    ResultScore:
+      type: object
+      additionalProperties: false
+      required: [kills, deaths, suicides, first, second, third]
+      properties:
+        kills: {type: integer}
+        deaths: {type: integer}
+        suicides: {type: integer}
+        first: {type: integer}
+        second: {type: integer}
+        third: {type: integer}
+    ResultReceipt:
+      type: object
+      additionalProperties: false
+      required: [source, status, issuer, signature, count, firstAt, lastAt]
+      properties:
+        source: {type: string, enum: [PLAYER, SERVER]}
+        status: {type: string, enum: [STORED, DUPLICATE, CONFLICT]}
+        issuer: {type: string, pattern: '^[a-f0-9]{64}$'}
+        signature: {type: string, pattern: '^[a-f0-9]{128}$'}
+        count: {$ref: '#/components/schemas/PositiveId'}
+        firstAt: {type: string, format: date-time}
+        lastAt: {type: string, format: date-time}
+    VerifiedRanking:
+      type: object
+      additionalProperties: false
+      required: [account, position, total, points, games, wins, kills, deaths, suicides, partials, playedMs]
+      properties:
+        account: {$ref: '#/components/schemas/PositiveId'}
+        position: {type: integer}
+        total: {type: integer}
+        points: {type: integer}
+        games: {type: integer}
+        wins: {type: integer}
+        kills: {type: integer}
+        deaths: {type: integer}
+        suicides: {type: integer}
+        partials: {type: integer}
+        playedMs: {type: integer, format: int64}
+    Clan:
+      type: object
+      additionalProperties: false
+      description: Use the returned revision verbatim for moderation. Refresh on STALE_REVISION.
+      required: [id, name, revision, leader, members, noticeRevision, notice]
+      properties:
+        id: {$ref: '#/components/schemas/PositiveId'}
+        name: {type: string}
+        revision: {$ref: '#/components/schemas/PositiveId'}
+        leader: {$ref: '#/components/schemas/PositiveId'}
+        members: {type: array, items: {$ref: '#/components/schemas/PositiveId'}}
+        noticeRevision: {type: integer, minimum: 0}
+        notice: {type: string}
+    ClanEdit:
+      type: object
+      additionalProperties: false
+      required: [action, revision, reason]
+      properties:
+        action: {type: string, enum: [CLEAR_NOTICE, DISBAND]}
+        revision: {$ref: '#/components/schemas/PositiveId'}
+        reason: {type: string, minLength: 1, maxLength: 512}
+    ClanRemoval:
+      type: object
+      additionalProperties: false
+      required: [action, revision, reason, account]
+      properties:
+        action: {type: string, enum: [REMOVE_MEMBER]}
+        revision: {$ref: '#/components/schemas/PositiveId'}
+        reason: {type: string, minLength: 1, maxLength: 512}
+        account: {$ref: '#/components/schemas/PositiveId'}
+    ClanDecision:
+      oneOf:
+      - $ref: '#/components/schemas/ClanEdit'
+      - $ref: '#/components/schemas/ClanRemoval'
+    Recovery:
+      type: object
+      additionalProperties: false
+      description: A legacy wait may have unknown method and approval count -1. Trustee identities stay private.
+      required: [account, revision, state, method, approvals]
+      properties:
+        account: {$ref: '#/components/schemas/PositiveId'}
+        revision: {$ref: '#/components/schemas/PositiveId'}
+        state: {type: string, enum: [WAITING, READY, VETOED]}
+        method: {type: string, enum: [PASSWORD, TRUSTEES, UNKNOWN]}
+        approvals: {type: integer, enum: [-1, 0, 3]}
+        readyAt: {type: string, format: date-time}
+        vetoedAt: {type: string, format: date-time}
+        blockedUntil: {type: string, format: date-time}
+    RecoveryDecision:
+      type: object
+      additionalProperties: false
+      description: Use the current identity revision. Refresh on STALE_REVISION.
+      required: [revision, reason]
+      properties:
+        revision: {$ref: '#/components/schemas/PositiveId'}
+        reason: {type: string, minLength: 1, maxLength: 512}
+    Mirror:
+      type: object
+      additionalProperties: false
+      required: [id, state, pending, failures]
+      properties:
+        id: {type: string, pattern: '^[a-f0-9]{64}$'}
+        state: {type: string, enum: [DISABLED, FAILING, PENDING, UNKNOWN, HEALTHY]}
+        pending: {type: integer, minimum: 0}
+        failures: {type: integer, minimum: 0}
+        lastAttempt: {type: string, format: date-time}
+        lastSuccess: {type: string, format: date-time}
+    ServerMenus:
+      type: object
+      additionalProperties: false
+      required: [server, state, items, truncated]
+      properties:
+        server: {$ref: '#/components/schemas/PositiveId'}
+        state: {type: string, enum: [AVAILABLE, UNSUPPORTED]}
+        items: {type: array, items: {$ref: '#/components/schemas/PublicMenu'}}
+        truncated: {type: boolean}
+    PublicMenu:
+      type: object
+      additionalProperties: false
+      description: Only successfully validated descriptions include public JSON.
+      required: [family, source, validation, revision]
+      properties:
+        family: {type: string}
+        source: {type: string, enum: [BUILTIN, FILE]}
+        validation: {type: string, enum: [VALID, INVALID]}
+        revision: {type: integer, minimum: 0}
+        description: {$ref: '#/components/schemas/MenuDescription'}
+    MenuDescription:
+      type: object
+      description: Public client grammar documented in lobby-screens.md. Treat every label as plain text.
+      additionalProperties: false
+      required: [schema]
+      properties:
+        schema: {type: integer, enum: [1, 2]}
+        name: {type: string}
+        revision: {type: integer, minimum: 0}
+        limits: {type: object}
+        text: {type: object}
+        screens: {type: array, maxItems: 16, items: {type: object}}
+        navigation: {type: object}
+    StructuredNotice:
+      type: object
+      additionalProperties: false
+      description: Plain text. Action requires explicit player selection and client support.
+      required: [kind, text]
+      properties:
+        kind: {type: string, enum: [INFO, WARNING, MAINTENANCE]}
+        text: {type: string, minLength: 1, maxLength: 256}
+        action: {type: string, pattern: '^server:[a-z0-9_]{1,24}$'}
+    LegacyNotice:
+      type: object
+      additionalProperties: false
+      description: Compatibility form delivered as INFO.
+      required: [message]
+      properties:
+        message: {type: string, minLength: 1, maxLength: 256}
+    Error:
+      type: object
+      additionalProperties: false
+      properties:
+        error:
+          type: object
+          additionalProperties: false
+          properties:
+            code:
+              type: string
+              pattern: ^[A-Z][A-Z0-9_]*$
+            message:
+              type: string
+            details: {}
+          required:
+          - code
+          - message
+      required:
+      - error
+    Ok:
+      type: object
+      additionalProperties: false
+      properties:
+        ok:
+          type: boolean
+          enum:
+          - true
+      required:
+      - ok
+    Health:
+      type: object
+      additionalProperties: false
+      properties:
+        api:
+          type: string
+          enum:
+          - UP
+        db:
+          type: string
+          enum:
+          - UP
+          - DOWN
+          - MEMORY
+        hub:
+          type: string
+          enum:
+          - UP
+          - DOWN
+      required:
+      - api
+      - db
+      - hub
+    Version:
+      type: object
+      additionalProperties: false
+      properties:
+        api:
+          type: string
+          enum:
+          - v1
+        version:
+          type: string
+      required:
+      - api
+      - version
+    Reason:
+      type: object
+      additionalProperties: false
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 512
+      required:
+      - reason
+    Drain:
+      type: object
+      additionalProperties: false
+      properties:
+        reason:
+          type: string
+          minLength: 0
+          maxLength: 512
+    Notice:
+      oneOf:
+      - $ref: '#/components/schemas/StructuredNotice'
+      - $ref: '#/components/schemas/LegacyNotice'
+    Login:
+      type: object
+      additionalProperties: false
+      properties:
+        username:
+          type: string
+          minLength: 1
+          maxLength: 16
+        password:
+          type: string
+          minLength: 1
+          maxLength: 72
+          format: password
+          writeOnly: true
+          description: At most 72 UTF-8 bytes.
+      required:
+      - username
+      - password
+    Challenge:
+      type: object
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum:
+          - totp_setup_required
+          - totp_required
+        challenge:
+          type: string
+        provisioningUri:
+          type: string
+          format: uri
+      required:
+      - status
+      - challenge
+      description: One attempt within five minutes. Only setup includes the provisioning URI.
+    Factor:
+      type: object
+      additionalProperties: false
+      properties:
+        challenge:
+          type: string
+          minLength: 1
+          maxLength: 64
+        code:
+          type: string
+          pattern: ^([0-9]{6}|[A-Z2-7]{26})$
+          description: Setup requires TOTP. A later login also accepts a recovery code.
+      required:
+      - challenge
+      - code
+    LoginSession:
+      type: object
+      additionalProperties: false
+      properties:
+        token:
+          type: string
+        expiresAt:
+          type: string
+          format: date-time
+        recoveryCodes:
+          type: array
+          items:
+            type: string
+      required:
+      - token
+      - expiresAt
+      - recoveryCodes
+      description: Absolute lifetime 12 hours. Idle limit 30 minutes. Codes are returned once on setup, otherwise
+        the array is empty.
+    PanelRole:
+      type: string
+      enum:
+      - viewer
+      - moderator
+      - admin
+      - owner
+    Me:
+      type: object
+      additionalProperties: false
+      properties:
+        account:
+          type: object
+          additionalProperties: false
+          properties:
+            id:
+              type: integer
+              format: int64
+            username:
+              type: string
+          required:
+          - id
+          - username
+        role:
+          $ref: '#/components/schemas/PanelRole'
+        permissions:
+          type: array
+          items:
+            type: string
+            enum:
+            - READ
+            - KICK
+            - MUTE
+            - NOTICE
+            - BAN
+            - NOTES
+            - BAN_PERMANENT
+            - CLOSE_ROOM
+            - DRAIN
+            - PERSONAL_DATA
+            - MANAGE_MODERATORS
+            - FAIRPLAY_REVIEW
+            - MODERATE_CLANS
+            - MANAGE_ADMINS
+            - SETTINGS
+            - KEYS
+      required:
+      - account
+      - role
+      - permissions
+    Operator:
+      type: object
+      additionalProperties: false
+      properties:
+        account:
+          type: integer
+          format: int64
+        username:
+          type: string
+        role:
+          $ref: '#/components/schemas/PanelRole'
+      required:
+      - account
+      - username
+      - role
+    Grant:
+      type: object
+      additionalProperties: false
+      properties:
+        account:
+          type: integer
+          format: int64
+        role:
+          $ref: '#/components/schemas/PanelRole'
+      required:
+      - account
+      - role
+    Revoke:
+      type: object
+      additionalProperties: false
+      properties:
+        account:
+          type: integer
+          format: int64
+      required:
+      - account
+    Catalog:
+      type: object
+      additionalProperties: false
+      description: A code that is not listed reads "Unknown (code)" in every client.
+      properties:
+        games:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            properties:
+              code:
+                type: string
+              name:
+                type: string
+        discs:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            properties:
+              code:
+                type: string
+              name:
+                type: string
+        modSets:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            properties:
+              code:
+                type: string
+              name:
+                type: string
+        maps:
+          type: object
+          description: Per game (the family's part before its first dash, such as rac3), the names by id.
+          additionalProperties:
+            type: array
+            items:
+              type: object
+              additionalProperties: false
+              properties:
+                id:
+                  type: integer
+                  format: int64
+                name:
+                  type: string
+        modes:
+          type: object
+          description: Per game (the family's part before its first dash, such as rac3), the names by id.
+          additionalProperties:
+            type: array
+            items:
+              type: object
+              additionalProperties: false
+              properties:
+                id:
+                  type: integer
+                  format: int64
+                name:
+                  type: string
+    Overview:
+      type: object
+      additionalProperties: false
+      properties:
+        names:
+          type: object
+          description: Readable names of the codes used as keys of playersByGame and playersByDisc.
+          additionalProperties: false
+          properties:
+            games:
+              type: object
+              additionalProperties:
+                type: string
+            discs:
+              type: object
+              additionalProperties:
+                type: string
+        playersOnline:
+          type: integer
+          format: int64
+        playersByGame:
+          type: object
+          additionalProperties:
+            type: integer
+            format: int64
+        playersByDisc:
+          type: object
+          additionalProperties:
+            type: integer
+            format: int64
+        roomsByState:
+          type: object
+          additionalProperties:
+            type: integer
+            format: int64
+        matchesInProgress:
+          type: integer
+          format: int64
+        serversUp:
+          type: integer
+          format: int64
+        serversDown:
+          type: integer
+          format: int64
+        hub:
+          type: string
+          enum:
+          - UP
+          - DOWN
+        errorsPerMinute:
+          type: number
+          format: double
+          description: Five-minute trailing average.
+        alerts:
+          type: array
+          items:
+            type: string
+      required:
+      - playersOnline
+      - playersByGame
+      - playersByDisc
+      - roomsByState
+      - matchesInProgress
+      - serversUp
+      - serversDown
+      - hub
+      - errorsPerMinute
+      - alerts
+    Server:
+      type: object
+      additionalProperties: false
+      properties:
+        scope:
+          type: string
+          pattern: ^[a-f0-9]{64}$
+          description: Stable role scope for this server. In-game administration requires capability 4.
+        id:
+          type: integer
+          format: int64
+        name:
+          type: string
+        region:
+          type: string
+        host:
+          type: string
+        port:
+          type: integer
+          format: int64
+        version:
+          type: string
+        capabilities:
+          type: integer
+          format: int64
+          description: Mask 1 reports telemetry. Mask 2 accepts actions. Mask 4 submits in-game actions. Mask 8 receives trust scores. Mask 16 publishes public menus.
+        official:
+          type: boolean
+        adminActions:
+          type: boolean
+        players:
+          type: integer
+          format: int64
+        rooms:
+          type: integer
+          format: int64
+        lastReport:
+          type: string
+          format: date-time
+        uptime:
+          type: integer
+          format: int64
+        load:
+          type: number
+          format: double
+        draining:
+          type: boolean
+        rtt:
+          type: object
+          additionalProperties: false
+          properties:
+            samples:
+              type: integer
+              format: int64
+            p50:
+              type: integer
+              format: int64
+            p95:
+              type: integer
+              format: int64
+            p99:
+              type: integer
+              format: int64
+          required:
+          - samples
+          - p50
+          - p95
+          - p99
+        udpSends:
+          type: integer
+          format: int64
+        tcpFallback:
+          type: integer
+          format: int64
+        fallbackRate:
+          type: number
+          format: double
+        refusals:
+          type: object
+          additionalProperties:
+            type: integer
+            format: int64
+      required:
+      - id
+      - name
+      - region
+      - host
+      - port
+      - version
+      - capabilities
+      - official
+      - adminActions
+      - players
+      - rooms
+      - rtt
+      - udpSends
+      - tcpFallback
+      - fallbackRate
+      - refusals
+    Member:
+      type: object
+      additionalProperties: false
+      properties:
+        discName:
+          type: string
+          description: "Readable disc name: PAL, NTSC-U, NTSC-J or \"Not reported\"."
+        modSetName:
+          type: string
+          description: "Readable mod set: \"No mods\", \"Not reported\" or the set's own code."
+        serverName:
+          type: string
+          description: "Name of the server the session is on; absent for hub-only logins."
+        server:
+          type: integer
+          format: int64
+        session:
+          type: integer
+          format: int64
+        account:
+          type: integer
+          format: int64
+        handle:
+          type: string
+          pattern: ^([1-9][0-9]*|guest-[1-9][0-9]*)$
+        name:
+          type: string
+        ip:
+          type: string
+        playerKey:
+          type: string
+        disc:
+          type: string
+          enum:
+          - PAL
+          - NTSC_U
+          - NTSC_J
+          - UNKNOWN
+        version:
+          type: string
+        build:
+          type: string
+        modSet:
+          type: string
+        since:
+          type: string
+          format: date-time
+        room:
+          type: string
+        roomSince:
+          type: string
+          format: date-time
+        rtt:
+          type: integer
+          format: int64
+        jitter:
+          type: integer
+          format: int64
+        udp:
+          type: boolean
+        udpSends:
+          type: integer
+          format: int64
+        tcpFallback:
+          type: integer
+          format: int64
+        sends:
+          type: integer
+          format: int64
+        received:
+          type: integer
+          format: int64
+        drops:
+          type: object
+          additionalProperties:
+            type: integer
+            format: int64
+        integrity:
+          type: string
+        voice:
+          type: integer
+          format: int64
+        chat:
+          type: integer
+          format: int64
+        pings:
+          type: integer
+          format: int64
+        away:
+          type: boolean
+      required:
+      - server
+      - session
+      - account
+      - handle
+      - name
+      - ip
+      - playerKey
+      - disc
+      - version
+      - build
+      - modSet
+      - since
+      - rtt
+      - jitter
+      - udp
+      - udpSends
+      - tcpFallback
+      - sends
+      - received
+      - drops
+      - integrity
+      - voice
+      - chat
+      - pings
+      - away
+      description: Account zero denotes a guest. Use handle for a kick. Server zero denotes a hub-only login. Latency
+        estimates are milliseconds or -1 when unavailable.
+    Event:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: integer
+          format: int64
+        server:
+          type: integer
+          format: int64
+        serverName:
+          type: string
+          description: Name of the server that reported the event (fair-play and profile lists).
+        type:
+          type: string
+          enum:
+          - ROOM
+          - JOIN
+          - LEAVE
+          - REFUSAL
+          - MOD_REFUSAL
+          - INTEGRITY
+          - HOST_MIGRATION
+          - OFFLINE_CONVERSION
+          - DISCONNECT
+          - CRASH
+          - ADMIN_ACTION
+          - SUSPICIOUS
+        room:
+          type: string
+        account:
+          type: integer
+          format: int64
+        session:
+          type: integer
+          format: int64
+        reason:
+          type: string
+        channel:
+          type: string
+        count:
+          type: integer
+          format: int64
+        round:
+          type: integer
+          format: int64
+        time:
+          type: string
+          format: date-time
+      required:
+      - type
+      - room
+      - account
+      - session
+      - reason
+      - channel
+      - count
+      - round
+      - time
+    FairSource:
+      type: string
+      enum: [SERVER_GAP, SERVER_INTEGRITY, PLAYER_CLAIM, SELF_IDLE]
+    FairDecision:
+      type: string
+      enum: [CONFIRMED, 'FALSE', INCONCLUSIVE]
+    FlagReview:
+      type: object
+      additionalProperties: false
+      required: [id, verdict]
+      properties:
+        id: {type: integer, format: int64}
+        verdict:
+          $ref: '#/components/schemas/FairDecision'
+    FairFlag:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        server:
+          type: integer
+          format: int64
+        serverName:
+          type: string
+          description: Name of the server that reported the event (fair-play and profile lists).
+        type:
+          type: string
+          enum:
+          - ROOM
+          - JOIN
+          - LEAVE
+          - REFUSAL
+          - MOD_REFUSAL
+          - INTEGRITY
+          - HOST_MIGRATION
+          - OFFLINE_CONVERSION
+          - DISCONNECT
+          - CRASH
+          - ADMIN_ACTION
+          - SUSPICIOUS
+        room:
+          type: string
+        account:
+          type: integer
+          format: int64
+        session:
+          type: integer
+          format: int64
+        reason:
+          type: string
+        channel:
+          type: string
+        count:
+          type: integer
+          format: int64
+        round:
+          type: integer
+          format: int64
+        time:
+          type: string
+          format: date-time
+        source:
+          $ref: '#/components/schemas/FairSource'
+        verdict:
+          type: string
+          enum: [OBSERVED, PENDING, CONFIRMED, 'FALSE', INCONCLUSIVE]
+        weight:
+          type: number
+          minimum: 0
+          maximum: 1
+          description: Reporter accuracy at receipt. Zero for non-claims.
+      required: [id, server, serverName, type, room, account, session, reason, channel, count, round, time, source, verdict, weight]
+    FlagEvidence:
+      allOf:
+      - $ref: '#/components/schemas/FairFlag'
+      - type: object
+        required: [checks, samples]
+        properties:
+          generation: {type: integer, format: int64}
+          slot: {type: integer, minimum: -1, maximum: 15}
+          map: {type: integer, minimum: 40, maximum: 55}
+          mode: {type: integer, minimum: 0, maximum: 2}
+          reporter: {type: integer, format: int64, description: Zero for a guest or a server observation.}
+          reporterSession: {type: integer}
+          durationMs: {type: integer, format: int64, minimum: 0}
+          checks: {type: array, items: {type: string}}
+          score: {type: integer, minimum: 0, maximum: 100, description: Registration score for review and opt-in trusted rooms.}
+          signedResult:
+            type: object
+            description: Indexed signed participation for this account. It does not establish the truth of a claim.
+            additionalProperties: false
+            required: [id, complete, participation, playedMs, slot, kills, deaths, endedAt]
+            properties:
+              id: {type: string, format: uuid}
+              complete: {type: boolean}
+              participation: {type: string, enum: [PRESENT, LEFT, KICKED, AWAY]}
+              playedMs: {type: integer, minimum: 0}
+              slot: {type: integer, minimum: 0, maximum: 23}
+              kills: {type: integer, minimum: 0}
+              deaths: {type: integer, minimum: 0}
+              endedAt: {type: string, format: date-time}
+          trust:
+            type: object
+            required: [ageDays, matches, kicks, flags, confirmed, upheld, dismissed]
+            properties:
+              ageDays: {type: integer}
+              matches: {type: integer}
+              kicks: {type: integer}
+              flags: {type: integer}
+              confirmed: {type: integer}
+              upheld: {type: integer}
+              dismissed: {type: integer}
+          samples:
+            type: array
+            maxItems: 61
+            description: Oldest first. Only claims have samples.
+            items:
+              $ref: '#/components/schemas/FairSample'
+    FairSample:
+      type: object
+      additionalProperties: false
+      required: [ageMs, x, y, z, weapon, vehicle, context, checks, ammoMask, intervalMs, damage, damageWeapon]
+      properties:
+        ageMs: {type: integer, minimum: 0, maximum: 60000}
+        x: {type: number}
+        y: {type: number}
+        z: {type: number}
+        health: {type: number, nullable: true}
+        weapon: {type: integer}
+        vehicle: {type: integer}
+        context: {type: integer, description: Bit mask described in the RAC3 fair play protocol.}
+        checks: {type: array, items: {type: string}}
+        ammoMask: {type: integer, description: One nonempty bit per gadget.}
+        intervalMs: {type: integer}
+        damage: {type: integer}
+        damageWeapon: {type: integer}
+    FlagPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/FairFlag'
+        nextCursor: {type: string}
+    Room:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          description: "The room's own name (its description), or \"Room CODE\" when it has none."
+        serverName:
+          type: string
+          description: "Name of the reporting server."
+        hostName:
+          type: string
+          description: "Account name of the host member; absent when the host is not in the room."
+        gameName:
+          type: string
+          description: "Readable name of the game family (see GET /v1/catalog); \"Unknown (code)\" for a family the table lacks."
+        mapName:
+          type: string
+          nullable: true
+          description: "Readable map name; null for a game without maps (Ratchet & Clank, Going Commando), \"Not chosen yet\" before the host picks one."
+        modeName:
+          type: string
+          nullable: true
+          description: "Readable mode name; null for a game without modes, \"Not chosen yet\" before the map is set."
+        id:
+          type: string
+        server:
+          type: integer
+          format: int64
+        code:
+          type: string
+        state:
+          type: string
+          enum:
+          - STAGING
+          - STARTED
+        game:
+          type: string
+        map:
+          type: integer
+          format: int64
+        mode:
+          type: integer
+          format: int64
+        host:
+          type: integer
+          format: int64
+          description: Host session id.
+        generation:
+          type: integer
+          format: int64
+        since:
+          type: string
+          format: date-time
+        settings:
+          type: object
+          additionalProperties: false
+          properties:
+            capacity:
+              type: integer
+              format: int64
+            description:
+              type: string
+            advert:
+              type: string
+              format: byte
+          required:
+          - capacity
+          - description
+          - advert
+        members:
+          type: array
+          items:
+            $ref: '#/components/schemas/Member'
+        timeline:
+          type: array
+          items:
+            $ref: '#/components/schemas/Event'
+      required:
+      - id
+      - server
+      - code
+      - state
+      - game
+      - map
+      - mode
+      - host
+      - generation
+      - since
+      - settings
+      - members
+      description: Room detail includes the latest 200 timeline entries. The list omits timeline. Unavailable map
+        and mode use zero.
+    CreateNote:
+      type: object
+      additionalProperties: false
+      properties:
+        note:
+          type: string
+          minLength: 1
+          maxLength: 2048
+      required:
+      - note
+    Note:
+      type: object
+      additionalProperties: false
+      properties:
+        actor:
+          type: integer
+          format: int64
+        time:
+          type: string
+          format: date-time
+        note:
+          type: string
+      required:
+      - actor
+      - time
+      - note
+    CreateMute:
+      type: object
+      additionalProperties: false
+      properties:
+        duration:
+          type: integer
+          minimum: 1
+          maximum: 31536000
+        chat:
+          type: boolean
+          default: true
+        voice:
+          type: boolean
+          default: true
+        reason:
+          type: string
+          minLength: 0
+          maxLength: 512
+      required:
+      - duration
+      description: Enable at least one channel.
+    MuteResult:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        expiresAt:
+          type: string
+          format: date-time
+      required:
+      - id
+      - expiresAt
+    Mute:
+      type: object
+      additionalProperties: false
+      properties:
+        actor:
+          type: integer
+          format: int64
+        expiresAt:
+          type: string
+          format: date-time
+        chat:
+          type: boolean
+        voice:
+          type: boolean
+        reason:
+          type: string
+      required:
+      - actor
+      - expiresAt
+      - chat
+      - voice
+      - reason
+    BanListIssuer:
+      type: string
+      pattern: '^[a-z][a-z0-9_-]{0,63}$'
+    BanListPublicKey:
+      type: string
+      description: Raw Ed25519 public key as lower-case hex.
+      pattern: '^[0-9a-f]{64}$'
+    CreateBanList:
+      type: object
+      additionalProperties: false
+      required: [issuer, url, publicKey, reason]
+      properties:
+        issuer:
+          $ref: '#/components/schemas/BanListIssuer'
+        url:
+          type: string
+          format: uri
+          maxLength: 1024
+          description: Absolute HTTPS URL without credentials, query or fragment.
+        publicKey:
+          $ref: '#/components/schemas/BanListPublicKey'
+        reason: {type: string, minLength: 1, maxLength: 512}
+    BanListKeyChange:
+      type: object
+      additionalProperties: false
+      required: [publicKey, reason]
+      properties:
+        publicKey:
+          $ref: '#/components/schemas/BanListPublicKey'
+        reason: {type: string, minLength: 1, maxLength: 512}
+    BanListExceptionChange:
+      type: object
+      additionalProperties: false
+      required: [account, reason]
+      properties:
+        account:
+          $ref: '#/components/schemas/BanListPublicKey'
+        reason: {type: string, minLength: 1, maxLength: 512}
+    BanListStatus:
+      type: object
+      additionalProperties: false
+      required: [issuer, publicKey, serial, status, lastResult, stale, eligible, entries, exceptions]
+      properties:
+        issuer:
+          $ref: '#/components/schemas/BanListIssuer'
+        url:
+          type: string
+          format: uri
+          description: Visible only with SETTINGS.
+        publicKey:
+          $ref: '#/components/schemas/BanListPublicKey'
+        serial:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Highest accepted issuer revision, zero before first acceptance.
+        status:
+          type: string
+          enum: [PENDING, FRESH, STALE, EXPIRED, INVALID, REVOKED]
+        lastResult:
+          type: string
+          description: Last HTTP or validation result, or PENDING or REVOKED.
+        stale: {type: boolean}
+        eligible:
+          type: boolean
+          description: Meets the API host's configured approval and freshness checks. The hub checks its own pins.
+        lastFetch: {type: string, format: date-time}
+        lastSuccess: {type: string, format: date-time}
+        issuedAt: {type: string, format: date-time}
+        expiresAt: {type: string, format: date-time}
+        entries: {type: integer, minimum: 0, maximum: 256}
+        exceptions: {type: integer, minimum: 0}
+    BanListEntry:
+      type: object
+      additionalProperties: false
+      required: [account, action, reason, startsAt, duration, expiresAt, appeal, revoked, exempt, active]
+      properties:
+        account:
+          $ref: '#/components/schemas/BanListPublicKey'
+        action:
+          type: string
+          enum: [BAN, MUTE_CHAT, MUTE_VOICE]
+        reason: {type: string}
+        startsAt: {type: string, format: date-time}
+        duration: {type: integer, format: int64, minimum: 1}
+        expiresAt: {type: string, format: date-time}
+        appeal: {type: string}
+        revoked: {type: boolean}
+        exempt: {type: boolean}
+        active:
+          type: boolean
+          description: This issuer contributes this rule to the effective policy.
+    BanListPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/BanListStatus'
+        nextCursor: {type: string}
+    BanListPreviewPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/BanListEntry'
+        nextCursor: {type: string}
+    BanListExceptionPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/BanListPublicKey'
+        nextCursor: {type: string}
+    Ban:
+      type: object
+      additionalProperties: false
+      properties:
+        scope:
+          type: string
+          description: Authenticated registration scope. Empty for a hub-wide ban.
+        id:
+          type: string
+          format: uuid
+        target:
+          type: string
+          enum:
+          - account
+          - player_key
+          - device
+          - ip_prefix
+          - ip
+        value:
+          type: string
+        actor:
+          type: integer
+          format: int64
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 512
+        issuedAt:
+          type: string
+          format: date-time
+        permanent:
+          type: boolean
+        expiresAt:
+          type: string
+          format: date-time
+        revokedAt:
+          type: string
+          format: date-time
+      required:
+      - id
+      - target
+      - value
+      - actor
+      - reason
+      - issuedAt
+      - permanent
+    Audit:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: integer
+          format: int64
+        actor:
+          type: string
+        action:
+          type: string
+        target:
+          type: string
+        reason:
+          type: string
+        result:
+          type: string
+        clientIp:
+          type: string
+        time:
+          type: string
+          format: date-time
+      required:
+      - id
+      - actor
+      - action
+      - target
+      - reason
+      - result
+      - clientIp
+      - time
+    Point:
+      type: object
+      additionalProperties: false
+      properties:
+        groupName:
+          type: string
+          description: "Readable name of the group for game, disc, mod_set, map and mode groupings (\"All traffic\" for the ungrouped series); absent for region, reason and channel groups, whose codes are already words."
+        time:
+          type: string
+          format: date-time
+        group:
+          type: string
+        value:
+          type: number
+          format: double
+        samples:
+          type: integer
+          format: int64
+      required:
+      - time
+      - group
+      - value
+      - samples
+    Limits:
+      type: object
+      additionalProperties: false
+      properties:
+        maxPlayers:
+          type: integer
+          minimum: 0
+          maximum: 4096
+        maxRooms:
+          type: integer
+          minimum: 0
+          maximum: 2048
+      required:
+      - maxPlayers
+      - maxRooms
+      description: Zero disables the respective cap.
+    CreateBan:
+      oneOf:
+      - type: object
+        additionalProperties: false
+        properties:
+          target:
+            type: string
+            enum:
+            - account
+            - player_key
+            - device
+            - ip_prefix
+            - ip
+          value:
+            type: string
+            maxLength: 64
+            description: Decimal account id, lowercase public key or installation id, numeric IP or CIDR.
+          reason:
+            type: string
+            minLength: 1
+            maxLength: 512
+          duration:
+            type: integer
+            minimum: 1
+            maximum: 2147483647
+          permanent:
+            type: boolean
+            enum:
+            - false
+        required:
+        - target
+        - value
+        - reason
+        - duration
+      - type: object
+        additionalProperties: false
+        properties:
+          target:
+            type: string
+            enum:
+            - account
+            - player_key
+            - device
+            - ip_prefix
+            - ip
+          value:
+            type: string
+            maxLength: 64
+            description: Decimal account id, lowercase public key or installation id, numeric IP or CIDR.
+          reason:
+            type: string
+            minLength: 1
+            maxLength: 512
+          permanent:
+            type: boolean
+            enum:
+            - true
+        required:
+        - target
+        - value
+        - reason
+        - permanent
+    Settings:
+      type: object
+      additionalProperties: false
+      properties:
+        motd:
+          type: string
+          minLength: 0
+          maxLength: 256
+        maintenance:
+          type: boolean
+        maintenanceMessage:
+          type: string
+          minLength: 0
+          maxLength: 256
+        signupsOpen:
+          type: boolean
+        limits:
+          $ref: '#/components/schemas/Limits'
+      required:
+      - motd
+      - maintenance
+      - maintenanceMessage
+      - signupsOpen
+      - limits
+    Patch:
+      type: object
+      additionalProperties: false
+      properties:
+        motd:
+          type: string
+          minLength: 0
+          maxLength: 256
+        maintenance:
+          type: boolean
+        maintenanceMessage:
+          type: string
+          minLength: 0
+          maxLength: 256
+        signupsOpen:
+          type: boolean
+        limits:
+          type: object
+          additionalProperties: false
+          properties:
+            maxPlayers:
+              type: integer
+              minimum: 0
+              maximum: 4096
+            maxRooms:
+              type: integer
+              minimum: 0
+              maximum: 2048
+          minProperties: 1
+      minProperties: 1
+      description: Maintenance requires a nonblank effective message.
+    Player:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: integer
+          format: int64
+        username:
+          type: string
+        created:
+          type: string
+          format: date-time
+        lastSeen:
+          type: string
+          format: date-time
+        playerKey:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        fingerprint:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+      required:
+      - id
+      - username
+      - created
+    Profile:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: integer
+          format: int64
+        username:
+          type: string
+        created:
+          type: string
+          format: date-time
+        lastSeen:
+          type: string
+          format: date-time
+        playerKey:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        fingerprint:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        names:
+          type: array
+          items:
+            type: string
+        playerKeys:
+          type: array
+          items:
+            type: string
+            pattern: ^[0-9a-f]{64}$
+        identityLog:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            properties:
+              sequence:
+                type: integer
+                format: int64
+              time:
+                type: string
+                format: date-time
+              action:
+                type: string
+              author:
+                type: string
+                pattern: ^[0-9a-f]{64}$
+            required:
+            - sequence
+            - time
+            - action
+            - author
+        activity:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            properties:
+              disc:
+                type: string
+                enum:
+                - PAL
+                - NTSC_U
+                - NTSC_J
+                - UNKNOWN
+              discName:
+                type: string
+                description: "Readable disc name."
+              modSetName:
+                type: string
+                description: "Readable mod set."
+              version:
+                type: string
+              modSet:
+                type: string
+              firstSeen:
+                type: string
+                format: date-time
+              lastSeen:
+                type: string
+                format: date-time
+            required:
+            - disc
+            - version
+            - modSet
+            - firstSeen
+            - lastSeen
+        sessions:
+          type: array
+          items:
+            $ref: '#/components/schemas/Member'
+        loginHistory:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            properties:
+              created:
+                type: string
+                format: date-time
+              expiresAt:
+                type: string
+                format: date-time
+            required:
+            - created
+            - expiresAt
+        stats:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            properties:
+              game:
+                type: string
+              gameName:
+                type: string
+                description: "Readable name of the game family (see GET /v1/catalog); \"Unknown (code)\" for a family the table lacks."
+              games:
+                type: integer
+                format: int64
+              wins:
+                type: integer
+                format: int64
+              kills:
+                type: integer
+                format: int64
+              deaths:
+                type: integer
+                format: int64
+              score:
+                type: integer
+                format: int64
+            required:
+            - game
+            - games
+            - wins
+            - kills
+            - deaths
+            - score
+        ladder:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            properties:
+              game:
+                type: string
+              gameName:
+                type: string
+                description: "Readable name of the game family (see GET /v1/catalog); \"Unknown (code)\" for a family the table lacks."
+              type:
+                type: integer
+                format: int64
+              stats:
+                type: array
+                items:
+                  type: integer
+                  format: int64
+            required:
+            - game
+            - type
+            - stats
+        matches:
+          type: array
+          items:
+            $ref: '#/components/schemas/Match'
+        fairplay:
+          type: array
+          items:
+            $ref: '#/components/schemas/Event'
+        notes:
+          type: array
+          items:
+            $ref: '#/components/schemas/Note'
+        bans:
+          type: array
+          items:
+            $ref: '#/components/schemas/Ban'
+        mutes:
+          type: array
+          items:
+            $ref: '#/components/schemas/Mute'
+        kicks:
+          type: array
+          items:
+            $ref: '#/components/schemas/Audit'
+      required:
+      - id
+      - username
+      - created
+      - names
+      - playerKeys
+      - identityLog
+      - activity
+      - sessions
+      - stats
+      - ladder
+      - matches
+      - fairplay
+      - notes
+      - bans
+      - mutes
+      - kicks
+    Match:
+      type: object
+      additionalProperties: false
+      properties:
+        gameName:
+          type: string
+          description: "Readable name of the game family (see GET /v1/catalog); \"Unknown (code)\" for a family the table lacks."
+        mapName:
+          type: string
+          nullable: true
+          description: "Readable map name; null for a game without maps (Ratchet & Clank, Going Commando), \"Not chosen yet\" before the host picks one."
+        modeName:
+          type: string
+          nullable: true
+          description: "Readable mode name; null for a game without modes, \"Not chosen yet\" before the map is set."
+        id:
+          type: string
+        endedAt:
+          type: string
+          format: date-time
+        game:
+          type: string
+        map:
+          type: integer
+          format: int64
+        mode:
+          type: integer
+          format: int64
+        region:
+          type: string
+        server:
+          type: string
+        name:
+          type: string
+        winningTeam:
+          type: integer
+          format: int64
+        duration:
+          type: integer
+          format: int64
+        players:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            properties:
+              accountId:
+                type: integer
+                format: int64
+              account:
+                type: integer
+                format: int64
+              name:
+                type: string
+              team:
+                type: integer
+                format: int64
+              kills:
+                type: integer
+                format: int64
+              deaths:
+                type: integer
+                format: int64
+              score:
+                type: integer
+                format: int64
+              won:
+                type: boolean
+            required:
+            - name
+            description: Scoreboard players use accountId and scores. Reported participants use account and name.
+        integrity:
+          type: string
+          description: FAILED requires a mismatch. Incomplete rounds without a mismatch are UNKNOWN.
+          enum:
+          - UNKNOWN
+          - PASS
+          - FAILED
+        integrityRounds:
+          type: array
+          items:
+            $ref: '#/components/schemas/Event'
+        disconnects:
+          type: array
+          items:
+            $ref: '#/components/schemas/Event'
+        hostMigrations:
+          type: array
+          items:
+            $ref: '#/components/schemas/Event'
+      required:
+      - id
+      - endedAt
+      - game
+      - map
+      - mode
+      - region
+      - server
+      - duration
+      - players
+      - integrity
+      - integrityRounds
+      - disconnects
+      - hostMigrations
+      description: Decimal ids are hub results. A live- prefix identifies reported match history without a confirmed
+        scoreboard.
+    ServerPage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Server'
+        nextCursor:
+          type: string
+          description: Forward unchanged. Absent at the end.
+      required:
+      - items
+    RoomPage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Room'
+        nextCursor:
+          type: string
+          description: Forward unchanged. Absent at the end.
+      required:
+      - items
+    MemberPage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Member'
+        nextCursor:
+          type: string
+          description: Forward unchanged. Absent at the end.
+      required:
+      - items
+    PlayerPage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Player'
+        nextCursor:
+          type: string
+          description: Forward unchanged. Absent at the end.
+      required:
+      - items
+    ServerRole:
+      type: object
+      additionalProperties: false
+      properties:
+        scope:
+          type: string
+          pattern: ^[a-f0-9]{64}$
+        account:
+          type: integer
+          format: int64
+        role:
+          type: string
+          enum:
+          - OWNER
+          - ADMIN
+      required:
+      - scope
+      - account
+      - role
+    SetServerRole:
+      type: object
+      additionalProperties: false
+      properties:
+        scope:
+          type: string
+          pattern: ^[a-f0-9]{64}$
+        account:
+          type: integer
+          format: int64
+        role:
+          type: string
+          enum:
+          - owner
+          - admin
+          - player
+      required:
+      - scope
+      - account
+      - role
+    Evidence:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: integer
+          format: int64
+        time:
+          type: integer
+          format: int64
+        digest:
+          type: string
+          pattern: ^[a-f0-9]{64}$
+        record:
+          type: string
+          format: byte
+      required:
+      - id
+      - time
+      - digest
+      - record
+    PlayerReport:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        scope:
+          type: string
+          pattern: ^[a-f0-9]{64}$
+        reporter:
+          type: integer
+          format: int64
+        subject:
+          type: integer
+          format: int64
+        reporterSession:
+          type: integer
+        subjectSession:
+          type: integer
+        room:
+          type: string
+          description: Room code, empty for lobby reports
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 128
+        issuedAt:
+          type: string
+          format: date-time
+        evidence:
+          type: array
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/Evidence'
+      required:
+      - id
+      - scope
+      - reporter
+      - subject
+      - reporterSession
+      - subjectSession
+      - room
+      - reason
+      - issuedAt
+      - evidence
+    Appeal:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        ban:
+          type: string
+          format: uuid
+        actor:
+          type: integer
+          format: int64
+        message:
+          type: string
+          minLength: 1
+          maxLength: 1024
+        issuedAt:
+          type: string
+          format: date-time
+        decision:
+          type: string
+      required:
+      - id
+      - ban
+      - actor
+      - message
+      - issuedAt
+      - decision
+    AppealRequest:
+      oneOf:
+      - type: object
+        additionalProperties: false
+        properties:
+          ban:
+            type: string
+            format: uuid
+          message:
+            type: string
+            minLength: 1
+            maxLength: 1024
+        required:
+        - ban
+        - message
+      - type: object
+        additionalProperties: false
+        properties:
+          id:
+            type: string
+            format: uuid
+          accept:
+            type: boolean
+          reason:
+            type: string
+            minLength: 1
+            maxLength: 512
+        required:
+        - id
+        - accept
+        - reason
+    AppealResult:
+      oneOf:
+      - type: object
+        additionalProperties: false
+        properties:
+          id:
+            type: string
+            format: uuid
+        required:
+        - id
+      - $ref: '#/components/schemas/Ok'
+    ServerRolePage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ServerRole'
+        nextCursor:
+          type: string
+      required:
+      - items
+    PlayerReportPage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlayerReport'
+        nextCursor:
+          type: string
+      required:
+      - items
+    AppealPage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Appeal'
+        nextCursor:
+          type: string
+      required:
+      - items
+    BanPage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Ban'
+        nextCursor:
+          type: string
+          description: Forward unchanged. Absent at the end.
+      required:
+      - items
+    MatchPage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Match'
+        nextCursor:
+          type: string
+          description: Forward unchanged. Absent at the end.
+      required:
+      - items
+    PointPage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Point'
+        nextCursor:
+          type: string
+          description: Forward unchanged. Absent at the end.
+      required:
+      - items
+    EventPage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Event'
+        nextCursor:
+          type: string
+          description: Forward unchanged. Absent at the end.
+      required:
+      - items
+    AuditPage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Audit'
+        nextCursor:
+          type: string
+          description: Forward unchanged. Absent at the end.
+      required:
+      - items
+    OperatorPage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Operator'
+        nextCursor:
+          type: string
+          description: Forward unchanged. Absent at the end.
+      required:
+      - items

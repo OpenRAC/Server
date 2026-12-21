@@ -29,11 +29,12 @@ public record Profile(String root, long version, long id, Set<String> devices, S
      * @param change Signed request.
      * @param now Hub ordering time.
      * @param account Numeric account for stats.
+     * @param hub Ordering authority for verified delayed grants.
      * @param admins Trusted public keys for name removals.
      * @return The next revision. Name conflicts are checked by the log.
      */
 
-    Profile next(Change change, long now, long account, Set<String> admins) {
+    Profile next(Change change, long now, long account, Set<String> admins, String hub) {
         Change.require(!deleted && version + 1 == change.version(), "stale");
         boolean recovery = change.author().equals(root);
         String value = change.value();
@@ -46,8 +47,23 @@ public record Profile(String root, long version, long id, Set<String> devices, S
         RecoveryWait pending = waitState;
         boolean removed = false;
 
-        // Only the paper key can replace every device at once.
-        if (change.action().equals("recover")) {
+        /* Replicas enforce the same delay as the authority. The public log contains
+         * the candidate and decision, never backup material or a friendship graph. */
+        if (change.action().equals("pending") || change.action().equals("replace")) {
+            Change.require(change.author().equals(hub) && PlayerKeys.valid(value) && !root.equals(value)
+                    && !keys.contains(value), "owner");
+            if (change.action().equals("pending")) pending = pending.begin(value, now);
+            else {
+                Change.require(pending.finish(now).equals(value), "owner");
+                keys = Set.of(value);
+                pending = RecoveryWait.empty;
+                lastRecovery = now;
+            }
+        } else if (change.action().equals("cancel") && change.author().equals(hub)) {
+            // The ordering hub can veto but cannot nominate a replacement.
+            Change.require(value.isEmpty(), "invalid");
+            pending = pending.cancel(now);
+        } else if (change.action().equals("recover")) {
             Change.require(recovery && PlayerKeys.valid(value) && !root.equals(value), "owner");
             keys = Set.of(value);
             lastRecovery = now;
@@ -89,6 +105,7 @@ public record Profile(String root, long version, long id, Set<String> devices, S
                 // Deleting clears the name and every device.
                 case "delete" -> {
                     removed = true;
+                    pending = RecoveryWait.empty;
                     display = "";
                     latest = "";
                     undo = "";

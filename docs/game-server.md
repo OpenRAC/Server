@@ -144,7 +144,10 @@ slow receiver, `closed`), and the deepest queue it had. Every `STATS_LOG_SECONDS
 that relayed anything logs one line with its totals since the last, then one line per member that
 lost frames. Each drop is also logged as it happens, one line per `DROP_LOG_SECONDS` (5) per session
 with the sender, receiver, party, kind, channel and size, and the drops held back since the last
-line. There is no statistics endpoint; the log is where a test run counts them.
+line. The [admin API](admin.md) also exposes lifetime counters, independent of log resets.
+A registered region reports without sharing chat text or voice frames. Only the active hub link
+on an opted-in server can close a room, kick a player, drain or install policy. Draining refuses
+room creation, including the hosting branch of FIND. Existing rooms may still accept joins.
 
 ## Resuming
 

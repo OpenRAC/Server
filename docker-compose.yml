@@ -1,6 +1,6 @@
-# A whole OpenRAC network on one machine: PostgreSQL, the hub and one game server.
+# A whole OpenRAC network on one machine: PostgreSQL, the hub, the API and one game server.
 #   docker compose up -d          (docker compose logs -f, docker compose down)
-# A .env beside this file overrides .env.defaults in both containers, and sets the values below:
+# A .env beside this file overrides .env.defaults inside the containers, and sets the values below:
 # set DATABASE_PASSWORD, and REGION_HOST to this machine's public address for players outside it.
 services:
   postgres:
@@ -25,7 +25,7 @@ services:
     env_file:
       - path: .env
         required: false
-    environment:
+    environment: &database
       DATABASE_URL: jdbc:postgresql://postgres:5432/openrac
       DATABASE_USER: openrac
       DATABASE_PASSWORD: ${DATABASE_PASSWORD:-openrac}
@@ -42,6 +42,29 @@ services:
     ports:
       - "7177:7177/tcp"
 
+  api:
+    image: openrac-server
+    command: ["api.jar"]
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      <<: *database
+      MODE: api
+      API_BIND: 0.0.0.0
+      API_PORT: 7180
+      HUB_ADDRESS: hub:7177
+      HUB_TLS_CERT: ${TLS_CERT:-/app/hub-public/cert.pem}
+    depends_on:
+      hub:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${API_PORT:-7180}:7180/tcp"
+    volumes:
+      - api-data:/app/data
+      - hub-public:/app/hub-public:ro
+
   server:
     image: openrac-server
     command: ["server.jar"]
@@ -51,6 +74,10 @@ services:
         required: false
     environment:
       MODE: region
+      DATABASE_URL: ""
+      DATABASE_USER: ""
+      DATABASE_PASSWORD: ""
+      ADMIN_ACTIONS: "${ADMIN_ACTIONS:-true}"
       HUB_ADDRESS: hub:7177
       HUB_TLS_CERT: ${TLS_CERT:-/app/hub-public/cert.pem}
     depends_on:
@@ -65,7 +92,8 @@ services:
       - hub-public:/app/hub-public:ro
 
 volumes:
-  # Only the certificate crosses from the hub to the game server.
+  # Only the public certificate crosses service boundaries.
+  api-data:
   hub-data:
   hub-public:
   # The accounts, kept across rebuilds.

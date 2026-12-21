@@ -3,10 +3,14 @@ package com.openrac.net.tls;
 import org.bouncycastle.asn1.x500.X500Name;
 import org.bouncycastle.asn1.x509.BasicConstraints;
 import org.bouncycastle.asn1.x509.Extension;
+import org.bouncycastle.asn1.x509.GeneralName;
+import org.bouncycastle.asn1.x509.GeneralNames;
 import org.bouncycastle.asn1.x509.KeyUsage;
 import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder;
 import org.bouncycastle.operator.OperatorCreationException;
 import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder;
+
+import com.openrac.system.Environment;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -25,7 +29,9 @@ import java.security.spec.ECGenParameterSpec;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Base64;
+import java.util.ArrayList;
 import java.util.Date;
+import java.util.List;
 
 /**
  * The PEM files used by Netty. Private deployments keep their first certificate across restarts.
@@ -68,7 +74,8 @@ record TlsCertificate(Path chain, Path key) {
     }
 
     /**
-     * Creates an end-entity certificate for a private server without a DNS name.
+     * Creates an end-entity certificate for a private server without a DNS name. It names the loopback
+     * addresses, so a local panel can verify the host name, and any TLS_NAMES the operator lists.
      */
 
     private void generate() throws IOException, GeneralSecurityException, OperatorCreationException {
@@ -86,12 +93,33 @@ record TlsCertificate(Path chain, Path key) {
 
         builder.addExtension(Extension.basicConstraints, true, new BasicConstraints(false));
         builder.addExtension(Extension.keyUsage, true, new KeyUsage(KeyUsage.digitalSignature));
+        builder.addExtension(Extension.subjectAlternativeName, false, new GeneralNames(alternativeNames()));
 
         byte[] certificate = builder.build(new JcaContentSignerBuilder("SHA256withECDSA").build(pair.getPrivate())).getEncoded();
 
         Files.createDirectories(chain.getParent());
         ServerIdentity.writeSecret(key, pem("PRIVATE KEY", pair.getPrivate().getEncoded()));
         Files.write(chain, pem("CERTIFICATE", certificate), StandardOpenOption.CREATE_NEW);
+    }
+
+    /**
+     * @return Loopback names plus the comma-separated DNS names or numeric addresses in TLS_NAMES.
+     */
+
+    static GeneralName[] alternativeNames() {
+        List<GeneralName> names = new ArrayList<>(List.of(new GeneralName(GeneralName.dNSName, "localhost"),
+                new GeneralName(GeneralName.iPAddress, "127.0.0.1"), new GeneralName(GeneralName.iPAddress, "::1")));
+
+        for (String entry : Environment.getString("TLS_NAMES", "").split(",")) {
+            String name = entry.strip();
+
+            if (name.isEmpty()) continue;
+
+            boolean numeric = name.matches("[0-9.]+") || name.contains(":");
+
+            names.add(new GeneralName(numeric ? GeneralName.iPAddress : GeneralName.dNSName, name));
+        }
+        return names.toArray(new GeneralName[0]);
     }
 
     /**

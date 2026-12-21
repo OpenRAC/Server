@@ -10,14 +10,44 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Stats kept in memory, beside the memory accounts: gone when the hub stops. Games are added to
- * the totals but not kept themselves. The tests use it too.
+ * Stats kept in memory, beside the memory accounts: gone when the hub stops. A bounded list retains scoreboards
+ * for co-located operators.
  */
 
 public class MemoryStatsStore implements StatsStore {
+    private final List<Played> games = new ArrayList<>();
+    private long gameId;
     private final Map<Key, Totals> totals = new HashMap<>();
     private final Map<Key, Held> ladders = new HashMap<>();
     private final Map<Key, byte[]> careers = new HashMap<>();
+
+    /** @return Recent scoreboards in memory mode. */
+
+    public synchronized List<Played> games() {
+        return List.copyOf(games);
+    }
+
+    /**
+     * @param account Selected account.
+     * @param ladder Whether to project ladder rows instead of totals.
+     * @return The requested account's rows only.
+     */
+
+    public synchronized List<Object> rows(long account, boolean ladder) {
+        List<Object> result = new ArrayList<>();
+        if (ladder) ladders.forEach((key, held) -> {
+            if (key.accountId == account) result.add(Map.of("game", key.family, "type", key.type, "stats", held.stats.clone()));
+        });
+        else totals.forEach((key, row) -> {
+            if (key.accountId == account) result.add(Map.of("game", key.family, "games", row.games(), "wins", row.wins(), "kills", row.kills(),
+                    "deaths", row.deaths(), "score", row.score()));
+        });
+        return result;
+    }
+
+    /** A game reported by a registered region. */
+
+    public record Played(long id, long ended, String region, String server, GameResult result) {}
 
     /**
      * Adds a finished game to its players' totals. Guests (account 0) are left out.
@@ -28,6 +58,8 @@ public class MemoryStatsStore implements StatsStore {
 
     @Override
     public synchronized void recordGame(String region, String server, GameResult result) {
+        if (games.size() == 1000) games.removeFirst();
+        games.add(new Played(++gameId, System.currentTimeMillis(), region, server, result));
         for (GameResult.Player player : result.players()) {
             // A guest has no totals to add to.
             if (player.accountId() == 0) continue;

@@ -11,8 +11,10 @@ import org.junit.jupiter.api.io.TempDir;
 import com.openrac.net.NetworkConstants;
 import com.openrac.net.packets.Opcodes;
 import com.openrac.net.packets.Packets;
+import com.openrac.net.packets.model.Admin;
 import com.openrac.net.packets.model.InputBuffer;
 import com.openrac.net.packets.out.UiPacket;
+import com.openrac.server.hub.RegionAdmin;
 import com.openrac.server.ui.UiController;
 
 import java.io.IOException;
@@ -27,6 +29,7 @@ import java.util.List;
  * family or a game, the server block that stays on the server, and the notices answering actions.
  */
 
+@DisplayName("Ui Flow")
 public class UiFlowTests {
     private final List<Client> clients = new ArrayList<>();
 
@@ -100,6 +103,29 @@ public class UiFlowTests {
     class WireTests {
 
         @Test
+        @DisplayName("Negotiated notices retain the callback and older clients get whole characters")
+        void testNoticeDelivery() {
+            Client client = connect("Player");
+            Session session = SessionRegistry.get(client.id);
+            Admin.Notice notice = new Admin.Notice(Admin.NoticeKind.WARNING, "é".repeat(256), "server:rules");
+            RegionAdmin.deliver(session, notice);
+            for (int i = 0; i < 2; i++) {
+                InputBuffer text = client.receive(Packets.UI);
+                Assertions.assertEquals(Opcodes.Ui.NOTICE.ordinal(), text.readUnsignedByte());
+                Assertions.assertEquals("é".repeat(128), text.readString());
+                Assertions.assertEquals(0, text.size());
+            }
+            session.setExtensions(NetworkConstants.EXT_NOTICES);
+            RegionAdmin.deliver(session, notice);
+            InputBuffer extended = client.receive(Packets.UI);
+            Assertions.assertEquals(Opcodes.Ui.NOTICE.ordinal(), extended.readUnsignedByte());
+            Assertions.assertEquals(notice.text(), extended.readString());
+            Assertions.assertEquals(notice.kind().ordinal(), extended.readUnsignedByte());
+            Assertions.assertEquals(notice.action(), extended.readString());
+            Assertions.assertEquals(0, extended.size());
+        }
+
+        @Test
         @DisplayName("The server says it answers UI requests")
         public void testFeatureBit() {
             Assertions.assertEquals(NetworkConstants.FEATURE_UI, connect("Ratchet").features & NetworkConstants.FEATURE_UI);
@@ -119,6 +145,22 @@ public class UiFlowTests {
     @Nested
     @DisplayName("Description Tests")
     class DescriptionTests {
+
+        @Test
+        @DisplayName("Menu publications omit invalid files and private dictionaries")
+        void testMenuPublication() throws IOException {
+            write("rac3", "invalid");
+            write("rac3-pal-1", """
+                    {"schema":1,"revision":17,"server":{"notices":{"hint":"Private"}}}
+                    """);
+            List<Admin.Menu> menus = UiController.menus().items();
+            Assertions.assertEquals(3, menus.size());
+            Assertions.assertEquals("BUILTIN", menus.getFirst().source());
+            Assertions.assertEquals("INVALID", menus.get(1).validation());
+            Assertions.assertTrue(menus.get(1).json().isEmpty());
+            Assertions.assertEquals(17, menus.getLast().revision());
+            Assertions.assertFalse(menus.toString().contains("Private"));
+        }
 
         @Test
         @DisplayName("Up Your Arsenal gets its built-in description of the game's own menus")
@@ -163,6 +205,58 @@ public class UiFlowTests {
         }
 
         @Test
+        @DisplayName("Version 2 orders local controls without exposing notice configuration")
+        void testNativeControls() throws IOException {
+            write("rac3", """
+                    {"schema":2,"revision":27,"navigation":{
+                      "online_play":[{"kind":"button","key":"find"}],
+                      "create_game":[{"kind":"edit","key":"name"},{"kind":"choice","key":"map"}],
+                      "city_select":[{"kind":"list","key":"cities"}],
+                      "lobby":[{"kind":"edit","key":"chat"}],
+                      "staging":[{"kind":"list","key":"players"}],
+                      "player":[{"kind":"button","key":"actions"}],
+                      "picker":[{"kind":"choice","key":"skin"}],
+                      "chat":[{"kind":"button","key":"done"}]},
+                      "server":{"notices":{"vote":"Recorded"}}}
+                    """);
+            InputBuffer payload = get(connect("Ratchet"), "rac3-60-1");
+            Assertions.assertEquals(27, payload.readInt());
+            String json = new String(payload.readRemainingBytes(), StandardCharsets.UTF_8);
+            Assertions.assertTrue(json.contains("\"navigation\""));
+            Assertions.assertFalse(json.contains("Recorded"));
+        }
+
+        @Test
+        @DisplayName("A malformed family file cannot mask a valid game description")
+        void testMalformedControls() throws IOException {
+            write("rac3", """
+                    {"schema":1,"revision":18,"screens":[{"id":"game_list",
+                      "columns":[{"field":"name","width":100}],
+                      "items":[{"kind":"table","key":"games","action":"game:join"},
+                               {"kind":"button","label":"Rules","action":"open:rules"}]},
+                      {"id":"rules","items":[{"kind":"choice","key":"vote","label":"Vote",
+                        "choices":["A","B"],"action":"server:vote"}]}]}
+                    """);
+            for (String invalid : List.of(
+                    "\"schema\":1,\"schema\":1",
+                    "\"schema\":1.5",
+                    "\"schema\":1,\"revision\":1e30",
+                    "\"schema\":1,\"server\":{\"notices\":[]}",
+                    "\"schema\":1,\"name\":\"ééééééééééééééééééééé\"",
+                    "\"schema\":1,\"screens\":[{\"id\":\"x\",\"items\":[{\"kind\":\"button\",\"label\":\"X\",\"action\":\"game:kick\"}]}]",
+                    "\"schema\":1,\"navigation\":{}",
+                    "\"schema\":2,\"navigation\":{\"unknown\":[]}",
+                    "\"schema\":2,\"navigation\":{\"lobby\":[{\"kind\":\"list\",\"key\":\"chat\"}]}",
+                    "\"schema\":2,\"navigation\":{\"lobby\":[{\"kind\":\"edit\",\"key\":\"chat\",\"action\":\"server:ban\"}]}",
+                    "\"schema\":2,\"navigation\":{\"lobby\":[{\"kind\":\"edit\",\"key\":\"chat\"},{\"kind\":\"edit\",\"key\":\"chat\"}]}")) {
+                write("rac3-60-1", "{" + invalid + "}");
+                Client client = connect("Guest" + clients.size());
+                Assertions.assertEquals(18, get(client, "rac3-60-1").readInt(), invalid);
+                client.channel.close();
+            }
+        }
+
+        @Test
         @DisplayName("The server block never reaches clients")
         public void testServerBlockStays() throws IOException {
             write("rac3", "{\"schema\": 1, \"server\": {\"notices\": {\"vote\": \"Counted\"}}}");
@@ -180,6 +274,23 @@ public class UiFlowTests {
     @Nested
     @DisplayName("Action Tests")
     class ActionTests {
+
+        @Test
+        @DisplayName("A command-shaped action can only return its configured notice")
+        void testActionIsOnlyANotice() throws IOException {
+            write("rac3", """
+                    {"schema":1,"server":{"notices":{"kick":"Just a notice"}}}
+                    """);
+            Client client = connect("Clank");
+            get(client, "rac3-60-1");
+            client.send(new UiPacket("kick", 1));
+            InputBuffer payload = client.receive(Packets.UI);
+            Assertions.assertEquals(Opcodes.Ui.NOTICE, Opcodes.Ui.get(payload.readUnsignedByte()));
+            Assertions.assertEquals("Just a notice", payload.readString());
+            Assertions.assertTrue(client.channel.isActive());
+            client.send(new UiPacket("ban", 1));
+            client.assertSilent();
+        }
 
         @Test
         @DisplayName("An action the description names is answered with its notice")

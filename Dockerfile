@@ -1,4 +1,4 @@
-# The hub and the game server in one image: built with the JDK, run on the JRE alone.
+# The hub, API and game server in one image: built with the JDK, run on the JRE alone.
 #   docker build -t openrac-server .
 # Keep each service's data volume for its TLS and signing keys.
 #   docker run --rm -v openrac-modsets:/app/data -p 7770:7770/tcp -p 7770:7770/udp -p 7771:7771/tcp openrac-server
@@ -15,23 +15,26 @@ COPY build-logic build-logic
 COPY services/common/build.gradle.kts services/common/
 COPY services/hub/build.gradle.kts services/hub/
 COPY services/server/build.gradle.kts services/server/
+COPY services/api/build.gradle.kts services/api/
 RUN ./gradlew --no-daemon --quiet help
 
 COPY services services
-RUN ./gradlew --no-daemon --quiet :hub:buildHubJar :server:buildServerJar
+RUN ./gradlew --no-daemon --quiet :hub:buildHubJar :server:buildServerJar :api:buildApiJar
 
 FROM eclipse-temurin:25-jre
 WORKDIR /app
 
-# Neither needs privileges: they listen on their ports and write only the data folder.
+# The services listen on unprivileged ports and write only the data folder.
 RUN useradd --system --no-create-home openrac && mkdir -p data/tls/hub/public && chown -R openrac data
 
 COPY --from=build /src/services/hub/build/libs/openrac-hub-1.0.0.jar hub.jar
 COPY --from=build /src/services/server/build/libs/openrac-server-1.0.0.jar server.jar
+COPY --from=build /src/services/api/build/libs/openrac-api-1.0.0.jar api.jar
 COPY .env.defaults .
+COPY scripts/admin.sh scripts/admin.sh
 
 USER openrac
-EXPOSE 7177/tcp 7770/tcp 7770/udp 7771/tcp
+EXPOSE 7177/tcp 7180/tcp 7770/tcp 7770/udp 7771/tcp
 
 # ZGC keeps pauses under a millisecond. Compact headers shrink every object.
 ENTRYPOINT ["java", "-XX:+UseZGC", "-XX:+UseCompactObjectHeaders", "-jar"]

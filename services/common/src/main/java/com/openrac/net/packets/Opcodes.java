@@ -9,6 +9,36 @@ public final class Opcodes {
 
     private Opcodes() {}
 
+    public static final int EXT_RESULTS = 16;
+    public static final int RESULT_SCHEMA = 1;
+    public static final int RESULT_LIMIT = 2048;
+
+    /** Negotiated separately on the game and indexer links. */
+    public enum Results {
+        START, CHECKPOINT, FINAL, SIGNED_RESULT, ACK, INDEX;
+
+        /**
+         * @param id Wire opcode.
+         * @return The results operation or null for an unknown opcode.
+         */
+
+        public static Results get(int id) {
+            return Opcodes.get(values(), id);
+        }
+    }
+
+    /** Delivery outcomes for an exact signed result. */
+
+    public enum Receipt {
+        STORED, DUPLICATE, REJECTED, CONFLICT, DELETED, UNTRUSTED
+    }
+
+    /** A starting seat's status at the last accepted observation. */
+
+    public enum Participation {
+        PRESENT, LEFT, KICKED, AWAY
+    }
+
     /**
      * Opcodes of the PARTY packet: creating, joining, listing and running parties.
      */
@@ -30,7 +60,8 @@ public final class Opcodes {
         ADVERT, // Host sets the opaque bytes party lists show with its party.
         SLOTS, // Server tells slot readers each member's stable slot.
         STATE, // Host says whether its match is staging or started.
-        LOADING; // Client says it may be silent a while, loading a map.
+        LOADING, // Client says it may be silent a while, loading a map.
+        CREATE2, JOIN2, LIST2, CHANNEL2, RESERVED, ACTION, RECEIPT, EVIDENCE, ROLES;
 
         /**
          * Resolves a party opcode from its byte.
@@ -87,7 +118,8 @@ public final class Opcodes {
         INCOMPATIBLE, // The client cannot play with that party; what differs follows.
         ALREADY_PLAYING, // Another session needs signed consent to close.
         MODS, // Turn off mods before logging in.
-        GAME_DATA; // Match data differs or the check timed out.
+        GAME_DATA, // The submitted match data differs.
+        ROOM_PASSWORD, POLICY_CHANGED, FILTERED, SECURE_ONLY, RESERVATION_EXPIRED;
 
         /**
          * Resolves an error reason from its byte.
@@ -207,7 +239,10 @@ public final class Opcodes {
         FIRST_CHALLENGE, // Server asks for digests once maps have loaded.
         CHALLENGE, // Server asks for digests again during a match.
         ANSWER, // Client sends its digest.
-        RELEASE; // Server lets the members start after the first round passed.
+        RELEASE, // Server lets the members start after the first round passed.
+        OBSERVE, // Server announces the fair-play generation to opted-in members.
+        CLAIM, // A client submits a compact observation for review.
+        ACTIVITY; // Its own recent input, summarized to one bit per seat.
 
         /**
          * Resolves an integrity opcode from its byte.

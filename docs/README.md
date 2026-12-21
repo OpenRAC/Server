@@ -10,6 +10,8 @@ One topic per file. Each fact lives in one file, and the others link to it.
 
 ## The services
 
+- [Admin service](admin.md) covers operator access, live actions, analytics and the [HTTP contract](api/openapi.yaml).
+
 - [Hub](hub.md): registration, heartbeats and the live server list.
 - [Player keys](player-keys.md) covers recovery, signed login, name replication and the public archive.
 - [Accounts](accounts.md) covers legacy logins and session tokens.

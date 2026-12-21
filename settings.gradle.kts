@@ -22,8 +22,9 @@ dependencyResolutionManagement {
     }
 }
 
-// The modules live under services/ with the paths :common, :hub and :server.
-include("common", "hub", "server")
+// The modules live under services/ with the paths :common, :hub, :api and :server.
+include("common", "hub", "server", "api")
+project(":api").projectDir = file("services/api")
 project(":common").projectDir = file("services/common")
 project(":hub").projectDir = file("services/hub")
 project(":server").projectDir = file("services/server")

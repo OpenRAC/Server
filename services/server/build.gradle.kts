@@ -11,9 +11,13 @@ application {
 
 dependencies {
     implementation(project(":common"))
-    implementation(project(":hub"))
+    implementation(project(":hub")) {
+        exclude(group = "com.h2database", module = "h2-mvstore")
+    }
+    implementation(project(":api"))
     implementation(libs.netty.codec.http)
     implementation(libs.gson)
+    implementation(libs.h2) // Shares the API's MVStore implementation.
 
     testImplementation(testFixtures(project(":common")))
     testImplementation(libs.bcrypt) // Pre-migration account for the TLS login tests.

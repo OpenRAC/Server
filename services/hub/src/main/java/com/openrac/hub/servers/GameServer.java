@@ -2,6 +2,7 @@ package com.openrac.hub.servers;
 
 import io.netty.channel.Channel;
 
+import com.openrac.net.packets.model.Admin;
 import com.openrac.net.packets.model.OutgoingPacket;
 import com.openrac.net.packets.model.OutputBuffer;
 
@@ -21,6 +22,12 @@ public class GameServer {
     private final int port;
 
     // Its event loop writes these, the sweeper and list read them.
+    private volatile String version = "";
+    private volatile int capabilities;
+    private volatile boolean official;
+    private volatile long reported;
+    private volatile Admin.Report report;
+    private volatile Admin.Menus menus;
     private volatile int players;
     private volatile int parties;
     private volatile long heardAt; // Clock.now() of the last registration or status.
@@ -63,6 +70,70 @@ public class GameServer {
 
     public void close() {
         channel.close();
+    }
+
+    /**
+     * @param version Release advertised by the server.
+     * @param capabilities Extensions negotiated over TLS.
+     * @param official Whether the hub verified the operator credential.
+     */
+
+    public void negotiate(String version, int capabilities, boolean official) {
+        this.version = version;
+        this.capabilities = capabilities;
+        this.official = official;
+    }
+
+    /**
+     * @param sample Latest validated heartbeat, without historical events.
+     */
+
+    public void report(Admin.Report sample) {
+        report = sample;
+        reported = System.currentTimeMillis();
+    }
+
+    /**
+     * @param publication One snapshot per negotiated registration.
+     */
+
+    public void publish(Admin.Menus publication) {
+        // Repeated snapshots must not compete with live telemetry.
+        if ((capabilities & Admin.UI_DESCRIPTIONS) == 0 || menus != null || publication.items().size() > Admin.MAX_MENUS)
+            throw new IllegalArgumentException("Invalid menu publication.");
+
+        for (Admin.Menu menu : publication.items()) {
+            // Only bounded public descriptions may reach the API validator.
+            if (!menu.family().matches("[A-Za-z0-9_-]{1,32}") || !menu.source().matches("BUILTIN|FILE")
+                    || !menu.validation().matches("VALID|INVALID") || menu.revision() < 0
+                    || menu.json().getBytes(java.nio.charset.StandardCharsets.UTF_8).length > com.openrac.net.NetworkConstants.MAX_UI_LENGTH)
+                throw new IllegalArgumentException("Invalid menu metadata.");
+        }
+        menus = publication;
+    }
+
+    /** @return The registration's publication, or null until it arrives. */
+
+    public Admin.Menus getMenus() {
+        return menus;
+    }
+
+    /** @return The channel that owns this registration. */
+
+    public Channel getChannel() {
+        return channel;
+    }
+
+    /** @return Negotiated extensions for this connection. */
+
+    public int getCapabilities() {
+        return capabilities;
+    }
+
+    /** @return A snapshot for authenticated operators. */
+
+    public Admin.Server snapshot() {
+        return new Admin.Server(id, name, region, host, port, version, capabilities, official, players, parties, reported, report);
     }
 
     /**

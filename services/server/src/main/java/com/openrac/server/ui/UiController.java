@@ -3,12 +3,12 @@ package com.openrac.server.ui;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
-import com.google.gson.JsonParser;
 
+import com.openrac.net.MenuSchema;
 import com.openrac.net.NetworkConstants;
+import com.openrac.net.packets.model.Admin;
 import com.openrac.net.packets.Opcodes;
 import com.openrac.net.packets.out.UiPacket;
-import com.openrac.server.Constants;
 import com.openrac.server.Session;
 import com.openrac.utils.logger.Log;
 
@@ -18,7 +18,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.HashMap;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -31,6 +34,8 @@ import java.util.concurrent.ConcurrentHashMap;
 public class UiController {
     private static final Map<String, Description> descriptions = new ConcurrentHashMap<>(); // By file stem.
 
+    private static final Set<String> invalid = ConcurrentHashMap.newKeySet();
+
     private UiController() {}
 
     /**
@@ -41,12 +46,20 @@ public class UiController {
 
     public static void load(Path directory) {
         descriptions.clear();
+        invalid.clear();
 
         // Hosts that customise nothing need no directory.
         if (!Files.isDirectory(directory)) return;
 
         try (DirectoryStream<Path> files = Files.newDirectoryStream(directory, "*.json")) {
-            for (Path file : files) load(file, Files.readString(file, StandardCharsets.UTF_8));
+            for (Path file : files) {
+                try {
+                    load(file, Files.readString(file, StandardCharsets.UTF_8));
+                } catch (IOException exception) {
+                    invalid.add(stem(file));
+                    Log.error("UI drop=unreadable file=" + file + " " + exception.getMessage());
+                }
+            }
         } catch (IOException exception) {
             Log.error("Cannot read UI descriptions in " + directory + ": " + exception.getMessage() + ".");
         }
@@ -59,14 +72,61 @@ public class UiController {
      */
 
     private static void load(Path file, String text) {
-        String stem = file.getFileName().toString().replaceFirst("\\.json$", "");
+        String stem = stem(file);
         Description description = parse(text, file.toString());
 
         // A family falls back past an invalid file.
-        if (description == null) return;
+        if (description == null) {
+            invalid.add(stem);
+            return;
+        }
 
         descriptions.put(stem, description);
         Log.info("UI description " + stem + " (revision " + description.revision() + ") loaded.");
+    }
+
+    /**
+     * @param file Menu file.
+     * @return Its local lookup key.
+     */
+
+    private static String stem(Path file) {
+        String name = file.getFileName().toString();
+        return name.substring(0, name.length() - ".json".length());
+    }
+
+    /** @return A bounded registration snapshot without server-only notices. */
+
+    public static Admin.Menus menus() {
+        List<Admin.Menu> items = new ArrayList<>();
+        // A rejected game file still falls back to the built-in menu.
+        if (!descriptions.containsKey("rac3")) items.add(menu("rac3", "BUILTIN", builtIn("rac3")));
+
+        Set<String> names = new TreeSet<>(descriptions.keySet());
+        names.addAll(invalid);
+        for (String family : names) {
+            // Never publish a filesystem path or an unbounded directory.
+            if (!family.matches("[A-Za-z0-9_-]{1,32}")) continue;
+
+            if (items.size() == Admin.MAX_MENUS) return new Admin.Menus(items, true);
+
+            items.add(menu(family, "FILE", descriptions.get(family)));
+        }
+        return new Admin.Menus(items, false);
+    }
+
+    /**
+     * @param family Public game or family.
+     * @param source File or packaged fallback.
+     * @param description Validated client projection or null.
+     * @return Safe fields for operator inspection.
+     */
+
+    private static Admin.Menu menu(String family, String source, Description description) {
+        // Invalid files never supply text to the administration link.
+        if (description == null) return new Admin.Menu(family, source, "INVALID", 0, "");
+
+        return new Admin.Menu(family, source, "VALID", description.revision(), new String(description.json(), StandardCharsets.UTF_8));
     }
 
     /**
@@ -100,16 +160,17 @@ public class UiController {
         // A session that never asked for screens has no description.
         Description description = session.getUiFamily() == null ? null : find(session.getUiFamily());
 
-        Log.info("Session " + session.getId() + " (" + session.getName() + ") chose UI action " + key + " = " + value + ".");
-
-        // Actions are only answered under a description that names them.
-        if (description == null || !description.notices().containsKey(key)) return;
-
+        /* Even an action named like an administration command only looks up a notice. */
+        if (description == null || !MenuSchema.identifier(key) || !description.notices().containsKey(key)) {
+            Log.info("UI drop=unknown-action session=" + session.getId());
+            return;
+        }
+        Log.info("UI notice session=" + session.getId() + " key=" + key + " value=" + value);
         session.send(new UiPacket(Opcodes.Ui.NOTICE, description.notices().get(key)));
     }
 
     /**
-     * Parses and checks a description: its client part a schema 1 object within the wire limit,
+     * Parses and checks a description: its client part a validated schema 1 or 2 object within the wire limit,
      * its server part a map of notices.
      * @param text The file's JSON.
      * @param source The file's name, for the log.
@@ -118,59 +179,19 @@ public class UiController {
 
     static Description parse(String text, String source) {
         try {
-            JsonElement root = JsonParser.parseString(text);
-
-            // A description is one JSON object.
-            if (!root.isJsonObject()) throw new JsonParseException("not an object");
-
-            JsonObject client = root.getAsJsonObject().deepCopy();
+            JsonObject client = MenuSchema.parse(text);
             JsonElement server = client.remove("server");
-            JsonElement schema = client.get("schema");
-
-            // Clients read schema 1 alone and refuse the rest.
-            if (schema == null || !schema.isJsonPrimitive() || schema.getAsInt() != NetworkConstants.UI_SCHEMA) throw new JsonParseException("schema is not " + NetworkConstants.UI_SCHEMA);
-
+            int revision = MenuSchema.validate(client);
             byte[] json = client.toString().getBytes(StandardCharsets.UTF_8);
 
             // Clients refuse larger descriptions whole.
             if (json.length > NetworkConstants.MAX_UI_LENGTH) throw new JsonParseException(json.length + " bytes, over " + NetworkConstants.MAX_UI_LENGTH);
 
-            // A file without a revision counts as the first.
-            int revision = client.has("revision") ? client.get("revision").getAsInt() : 0;
-
-            return new Description(revision, json, readNotices(server));
-        } catch (JsonParseException | IllegalStateException | UnsupportedOperationException | NumberFormatException exception) {
-            Log.error("UI description " + source + " is invalid, skipping: " + exception.getMessage() + ".");
+            return new Description(revision, json, UiSchema.readNotices(server));
+        } catch (IOException | JsonParseException | IllegalStateException | ArithmeticException | NumberFormatException exception) {
+            Log.error("UI drop=invalid-description file=" + source + " " + exception.getMessage());
             return null;
         }
-    }
-
-    /**
-     * Reads the notices of a description's server block.
-     * @param server The block, or null.
-     * @return The notices by action key.
-     */
-
-    private static Map<String, String> readNotices(JsonElement server) {
-        Map<String, String> notices = new HashMap<>();
-
-        // A description without a server block answers no action.
-        if (server == null) return notices;
-
-        JsonObject block = server.getAsJsonObject();
-        // A server block may hold no notices yet.
-        JsonObject read = block.has("notices") ? block.getAsJsonObject("notices") : new JsonObject();
-
-        for (Map.Entry<String, JsonElement> entry : read.entrySet()) {
-            String notice = entry.getValue().getAsString();
-
-            // Games draw a notice on one line.
-            if (notice.length() > Constants.MAX_CHAT_LENGTH) throw new JsonParseException("notice " + entry.getKey() + " is too long");
-
-            notices.put(entry.getKey(), notice);
-        }
-
-        return notices;
     }
 
     /**

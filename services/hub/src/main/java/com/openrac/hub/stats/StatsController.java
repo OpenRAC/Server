@@ -1,14 +1,19 @@
 package com.openrac.hub.stats;
 
 import io.netty.channel.Channel;
+import io.netty.util.AttributeKey;
 
 import com.openrac.hub.Background;
 import com.openrac.hub.accounts.Account;
+import com.openrac.hub.indexer.Rankings;
 import com.openrac.hub.servers.GameServer;
 import com.openrac.net.packets.Opcodes;
+import com.openrac.net.packets.Packets;
 import com.openrac.net.packets.model.GameResult;
+import com.openrac.net.packets.model.OutgoingPacket;
 import com.openrac.net.packets.model.OutputBuffer;
 import com.openrac.net.packets.out.StatsPacket;
+import com.openrac.results.SignedResult;
 import com.openrac.utils.logger.Log;
 
 /**
@@ -18,6 +23,31 @@ import com.openrac.utils.logger.Log;
 
 public class StatsController {
     private static volatile StatsStore store = new MemoryStatsStore();
+    private static final AttributeKey<Rankings.Source> VERIFIED = AttributeKey.valueOf("verifiedRanking");
+
+    /** Legacy links retain their original writable ladders, including type zero. */
+    public static void verified(Channel channel, Rankings.Source source) {
+        channel.attr(VERIFIED).set(source);
+        OutgoingPacket index = new OutgoingPacket(Packets.RESULTS.ordinal(), Opcodes.Results.INDEX.ordinal());
+        index.writeUnsignedByte(Opcodes.RESULT_SCHEMA);
+        channel.writeAndFlush(index);
+    }
+
+    /**
+     * @param channel Client connection.
+     * @param family Requested game family.
+     * @return The negotiated ranking source, if any.
+     */
+
+    public static Rankings.Source index(Channel channel, String family) {
+        return SignedResult.FAMILY.equals(family) ? channel.attr(VERIFIED).get() : null;
+    }
+
+    /** @return Local history when the hub runs without a database. */
+
+    public static MemoryStatsStore memory() {
+        return store instanceof MemoryStatsStore memory ? memory : null;
+    }
 
     /**
      * Stores a game a server reports as finished.
@@ -43,7 +73,14 @@ public class StatsController {
 
     public static void totals(Channel channel, String family, long accountId) {
         Background.run(channel, () -> {
-            StatsStore.Totals totals = store.getTotals(accountId, family);
+            Rankings.Source source = index(channel, family);
+            StatsStore.Totals totals;
+            if (source == null) totals = store.getTotals(accountId, family);
+            else {
+                Rankings.Rank rank = source.rank(accountId);
+                totals = rank == null ? new StatsStore.Totals(0, 0, 0, 0, 0)
+                        : new StatsStore.Totals(rank.games(), rank.wins(), rank.kills(), rank.deaths(), rank.points());
+            }
             OutputBuffer answer = new OutputBuffer();
 
             answer.writeLong(accountId);
@@ -88,7 +125,11 @@ public class StatsController {
 
             answer.writeLong(accountId);
             answer.writeInt(type);
-            writeStats(answer, store.readLadder(accountId, family, type));
+            Rankings.Source source = index(channel, family);
+            if (source != null) {
+                Rankings.Rank rank = source.rank(accountId);
+                writeStats(answer, rank == null ? null : rank.ladder());
+            } else writeStats(answer, store.readLadder(accountId, family, type));
 
             channel.writeAndFlush(new StatsPacket(Opcodes.Stats.LADDER_READ, answer));
         });
@@ -107,7 +148,9 @@ public class StatsController {
 
     public static void page(Channel channel, String family, int type, int index, boolean descending, int start, int count) {
         Background.run(channel, () -> {
-            StatsStore.LadderPage page = store.getLadderPage(family, type, index, descending, start, count);
+            Rankings.Source source = index(channel, family);
+            StatsStore.LadderPage page = source != null ? source.page(index, descending, start, count)
+                    : store.getLadderPage(family, type, index, descending, start, count);
             OutputBuffer answer = new OutputBuffer();
 
             answer.writeInt(page.total());
@@ -136,7 +179,9 @@ public class StatsController {
 
     public static void position(Channel channel, String family, long accountId, int type, int index, boolean descending) {
         Background.run(channel, () -> {
-            StatsStore.Position position = store.getLadderPosition(accountId, family, type, index, descending);
+            Rankings.Source source = index(channel, family);
+            StatsStore.Position position = source != null ? source.position(accountId, index, descending)
+                    : store.getLadderPosition(accountId, family, type, index, descending);
             OutputBuffer answer = new OutputBuffer();
 
             answer.writeLong(accountId);

@@ -58,7 +58,7 @@ public class Log {
 
     public static void info(String message) {
         // Skip if we are not logging any info messages.
-        if (level != DebugLevel.INFO && level != DebugLevel.ALL) return;
+        if (level != DebugLevel.INFO && level != DebugLevel.VERBOSE && level != DebugLevel.ALL) return;
 
         log("INFO", message, "28");
     }

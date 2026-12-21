@@ -3,12 +3,13 @@ package com.openrac.hub.accounts.identity;
 import java.time.Duration;
 
 /**
- * State for a future backup or friend quorum after independent verification.
+ * Journaled delay for a verified backup or friend quorum.
  * The verifier must persist the returned state and notify every linked device.
  * No network request may nominate a replacement directly.
  */
 
 public record RecoveryWait(String candidate, long ready, long blocked) {
+    public static final long BLOCK_SECONDS = 7L * 86400;
     public static final RecoveryWait empty = new RecoveryWait("", 0, 0);
 
     /**
@@ -20,7 +21,7 @@ public record RecoveryWait(String candidate, long ready, long blocked) {
     public RecoveryWait begin(String candidate, long now) {
         Change.require(this.candidate.isEmpty() && !candidate.isEmpty() && now >= blocked, "wait");
 
-        return new RecoveryWait(candidate, now + Duration.ofHours(72).toSeconds(), 0);
+        return new RecoveryWait(candidate, Math.addExact(now, Duration.ofHours(72).toSeconds()), 0);
     }
 
     /**
@@ -31,7 +32,7 @@ public record RecoveryWait(String candidate, long ready, long blocked) {
     public RecoveryWait cancel(long now) {
         Change.require(!candidate.isEmpty(), "missing");
 
-        return new RecoveryWait("", 0, now + Duration.ofDays(7).toSeconds());
+        return new RecoveryWait("", 0, Math.addExact(now, BLOCK_SECONDS));
     }
 
     /**

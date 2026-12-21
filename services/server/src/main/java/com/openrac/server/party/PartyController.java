@@ -1,8 +1,11 @@
 package com.openrac.server.party;
 
+import io.netty.channel.Channel;
+
 import com.openrac.net.NetworkConstants;
 import com.openrac.net.packets.MatchState;
 import com.openrac.net.packets.Opcodes;
+import com.openrac.net.packets.model.Admin;
 import com.openrac.net.packets.model.OutputBuffer;
 import com.openrac.net.packets.out.ErrorPacket;
 import com.openrac.net.packets.out.HelloPacket;
@@ -12,16 +15,18 @@ import com.openrac.server.Constants;
 import com.openrac.server.Session;
 import com.openrac.server.SessionRegistry;
 import com.openrac.server.chat.LobbyRooms;
+import com.openrac.server.hub.RegionAdmin;
+import com.openrac.server.hub.Telemetry;
+import com.openrac.server.moderation.AdminService;
+import com.openrac.server.moderation.Reports;
 import com.openrac.server.net.SecureDatagram;
 import com.openrac.server.relay.RelayStats;
 import com.openrac.utils.Clock;
 import com.openrac.utils.logger.Log;
 
-import io.netty.channel.Channel;
-
+import java.nio.ByteBuffer;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
-import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -37,8 +42,139 @@ public class PartyController {
     // Kept in creation order, so match finding fills the oldest party first.
     private static final Map<String, Party> parties = new LinkedHashMap<>();
 
-    // The join code is all that keeps strangers out.
+    // Unpredictable codes and per-connection reservation challenges.
     private static final SecureRandom random = new SecureRandom();
+
+    /** A short-lived seat hold bound to one identity and room revision. */
+
+    private record Reservation(Party party, int players, int revision, String identity, long token, long until) {}
+    private static final Map<Session, Reservation> reservations = new LinkedHashMap<>();
+    /* Password derivation can finish after LEAVE or a newer request. Only the original attempt can reserve. */
+    private static final Map<Session, Object> verifying = new LinkedHashMap<>();
+
+    private static boolean cancelReservation(Session session) {
+        boolean checking = verifying.remove(session) != null;
+        return reservations.remove(session) != null || checking;
+    }
+
+    static int reserved(Party party, Session except, long now) {
+        int count = 0;
+        for (Map.Entry<Session, Reservation> entry : reservations.entrySet()) {
+            Reservation hold = entry.getValue();
+            if (hold.party == party && entry.getKey() != except && hold.until > now && hold.revision == party.revision) count += hold.players;
+        }
+        return count;
+    }
+
+    /** Bind the off-thread verifier to this CREATE. LEAVE and a new request cancel it just like a JOIN. */
+    static synchronized void createLocked(Session session, String name, String family, int players, int size, PartyPolicy policy, String secret) {
+        cancelReservation(session);
+        Object attempt = new Object();
+        String identity = AdmissionPolicy.identity(session);
+        verifying.put(session, attempt);
+        if (!Passwords.compute(session, () -> {
+            PartyPolicy locked = policy.lock(secret);
+            synchronized (PartyController.class) {
+                if (!verifying.remove(session, attempt)) return;
+                if (!identity.equals(AdmissionPolicy.identity(session))) AdmissionPolicy.refuse(session, Opcodes.Error.POLICY_CHANGED);
+                else create2(session, name, family, players, size, locked);
+            }
+        })) {
+            verifying.remove(session, attempt);
+            AdmissionPolicy.refuse(session, Opcodes.Error.TRY_LATER);
+        }
+    }
+
+    static synchronized void create2(Session session, String name, String family, int players, int size, PartyPolicy policy) {
+        if (!session.getChannel().isActive()) return;
+        cancelReservation(session);
+        // Password work can outlive the creator's admission score.
+        if (!policy.admitsTrust(session)) {
+            AdmissionPolicy.refuse(session, Opcodes.Error.FILTERED);
+            return;
+        }
+
+        if (session.getParty() != null || !policy.matches(session.card()) || !AdmissionPolicy.begin(session, Clock.now())) {
+            AdmissionPolicy.refuse(session, Opcodes.Error.TRY_LATER);
+            return;
+        }
+        session.setPlayers(players);
+        host(session, name, family, size, policy);
+    }
+
+    /** FIND selects only public unlocked games. Codes and invitations enter the same decision below. */
+    static synchronized void request(Session session, String family, int players, String code, int revision, String password) {
+        verifying.remove(session);
+        Party party = code.isEmpty() ? parties.values().stream().filter(candidate -> family.equals(candidate.getFamily())
+                && !candidate.policy.hidden() && AdmissionPolicy.check(candidate, session, players, false, false) == null)
+                .findFirst().orElse(null) : parties.get(code);
+        if (party == null || !party.getFamily().equals(family) || !AdmissionPolicy.visible(party, session)) {
+            AdmissionPolicy.refuse(session, Opcodes.Error.PARTY_NOT_FOUND);
+            return;
+        }
+        if (session.getParty() != null || !AdmissionPolicy.begin(session, Clock.now())) {
+            AdmissionPolicy.refuse(session, Opcodes.Error.TRY_LATER);
+            return;
+        }
+        cancelReservation(session);
+        int current = party.revision;
+        if (revision != 0 && revision != current) {
+            AdmissionPolicy.refuse(session, Opcodes.Error.POLICY_CHANGED);
+            return;
+        }
+        String identity = AdmissionPolicy.identity(session);
+        Passwords verifier = party.policy.password();
+        if (verifier == null) reserve(session, party, players, current, identity, null);
+        else {
+            Object attempt = new Object();
+            verifying.put(session, attempt);
+            verifier.verify(session, password, error -> {
+                synchronized (PartyController.class) {
+                    if (verifying.remove(session, attempt)) reserve(session, party, players, current, identity, error);
+                }
+            });
+        }
+    }
+
+    private static synchronized void reserve(Session session, Party party, int players, int revision, String identity, Opcodes.Error error) {
+        if (!session.getChannel().isActive()) return;
+        if (error != null) {
+            AdmissionPolicy.refuse(session, error);
+            return;
+        }
+        if (!available(session, party, players, revision, identity)) return;
+        long token = random.nextLong();
+        reservations.put(session, new Reservation(party, players, revision, identity, token, Clock.now() + 20_000));
+        PartyPacket reply = new PartyPacket(Opcodes.Party.RESERVED);
+        reply.writeLong(token);
+        session.send(reply);
+        Log.debug("Reservation session=" + session.getId() + " party=" + party.getCode() + " players=" + players);
+    }
+
+    private static boolean available(Session session, Party party, int players, int revision, String identity) {
+        if (session.getParty() != null || parties.get(party.getCode()) != party || revision != party.revision
+                || !identity.equals(AdmissionPolicy.identity(session))) {
+            AdmissionPolicy.refuse(session, Opcodes.Error.POLICY_CHANGED);
+            return false;
+        }
+        ErrorPacket error = AdmissionPolicy.check(party, session, players, true, false);
+        // Keep the original detail for the client alone.
+        if (error != null) AdmissionPolicy.refuse(session, error);
+        return error == null;
+    }
+
+    static synchronized void confirm(Session session, long token, long now) {
+        Reservation hold = reservations.get(session);
+        if (hold == null || hold.until <= now || hold.token != token) {
+            if (hold != null && hold.until <= now) reservations.remove(session);
+            AdmissionPolicy.refuse(session, Opcodes.Error.RESERVATION_EXPIRED);
+            return;
+        }
+        reservations.remove(session);
+        if (!available(session, hold.party, hold.players, hold.revision, hold.identity)) return;
+        session.setPlayers(hold.players);
+        add(session, hold.party);
+    }
 
     private static long statsAt; // Clock.now() of the last statistics lines, under the lock.
 
@@ -59,7 +195,7 @@ public class PartyController {
         }
 
         session.setPlayers(players);
-        host(session, description, family, size);
+        host(session, description, family, size, null);
     }
 
     /**
@@ -98,7 +234,7 @@ public class PartyController {
 
         // Waiting for its host, running, built differently or full.
         if (refusal != null) {
-            session.send(refusal);
+            AdmissionPolicy.refuse(session, refusal);
             return;
         }
 
@@ -129,15 +265,15 @@ public class PartyController {
             // Waiting for its host, running, built differently or full.
             if (party.check(session) != null) continue;
 
-            // Match finding never hands a host back the player it removed.
-            if (party.hasKicked(session)) continue;
+            // Hidden games never participate in automatic matching.
+            if (party.policy.hidden() || party.wasKicked(session)) continue;
 
             add(session, party);
             return;
         }
 
         // No party has room, so the finder hosts the next one.
-        host(session, "", family, 0);
+        host(session, "", family, 0, null);
     }
 
     /**
@@ -156,7 +292,7 @@ public class PartyController {
             if (!party.getFamily().equals(family)) continue;
 
             // A session has no use for the party it is already in.
-            if (party == session.getParty()) continue;
+            if (party == session.getParty() || party.policy.hidden()) continue;
 
             // The list is for joining, and this one would refuse the asker.
             if (party.check(session) != null) continue;
@@ -232,7 +368,13 @@ public class PartyController {
      * @param asked The game slots the host asks for, 0 for its family's.
      */
 
-    private static void host(Session session, String description, String family, int asked) {
+    private static void host(Session session, String description, String family, int asked, PartyPolicy policy) {
+        // CREATE and the hosting branch of FIND share this gate.
+        if (!RegionAdmin.canHost() || !AdmissionPolicy.admitted(session)) {
+            AdmissionPolicy.refuse(session, Opcodes.Error.TRY_LATER);
+            return;
+        }
+
         int size = Constants.getPartySize(family);
 
         // A host may ask for fewer slots than its family, never more.
@@ -241,9 +383,19 @@ public class PartyController {
         // Nor more than its own game shows.
         if (session.getWidth() > 0) size = Math.min(size, session.getWidth());
 
+        if (session.getPlayers() > size && (policy != null || family.equals("rac3-60-1"))) {
+            AdmissionPolicy.refuse(session, Opcodes.Error.PARTY_FULL);
+            return;
+        }
         Party party = new Party(generateCode(), session, description, family, Math.max(size, session.getPlayers()));
+        if (policy != null) {
+            party.versioned = true;
+            party.policy = policy;
+        }
+        cancelReservation(session);
 
         parties.put(party.getCode(), party);
+        Telemetry.event(Admin.Kind.ROOM, session, party, "CREATED", 0);
         LobbyRooms.leave(session);
         session.setParty(party);
 
@@ -263,6 +415,7 @@ public class PartyController {
      */
 
     private static void add(Session session, Party party) {
+        cancelReservation(session);
         party.add(session);
         LobbyRooms.leave(session);
         session.setParty(party);
@@ -273,6 +426,7 @@ public class PartyController {
         if (session.canReadSlots()) session.send(new PartyPacket(Opcodes.Party.SLOTS, party.serializeSlots()));
 
         party.admit(session);
+        Reports.event(party.getMembers(), Opcodes.Party.JOINED, session.getId(), party.getSlot(session));
 
         PartyPacket joined = new PartyPacket(Opcodes.Party.JOINED, party.serializeJoined(session, false));
         PartyPacket joinedWithSlot = new PartyPacket(Opcodes.Party.JOINED, party.serializeJoined(session, true));
@@ -293,8 +447,8 @@ public class PartyController {
     }
 
     /**
-     * Removes a member at its host's word: it is told, the others hear it left. The connection
-     * stays, and its code still works, so a kick is not a ban.
+     * Check a legacy host kick against the same hierarchy as an ACTION request.
+     * A managed region waits for the API to audit it before removing the member.
      * @param session The session asking.
      * @param target The id of the member to remove.
      */
@@ -307,31 +461,35 @@ public class PartyController {
             return;
         }
 
-        // Only the host has the say.
-        if (!party.isHost(session)) {
-            session.send(new ErrorPacket(Opcodes.Error.NOT_HOST));
-            return;
-        }
-
         for (Session member : party.getMembers()) {
-            // A host cannot remove itself: leaving is how a party ends.
-            if (member.getId() != target || party.isHost(member)) continue;
-
-            party.remove(member);
-            party.markKicked(member);
-            member.setParty(null);
-
-            member.send(new PartyPacket(Opcodes.Party.KICKED));
-            party.broadcast(new PartyPacket(Opcodes.Party.LEFT, member.getId()));
-            sendSlots(party);
-            party.publishRoster();
-            LobbyRooms.enter(member);
-
-            Log.info(describe(member) + " was removed from party " + party.getCode() + " by its host.");
+            if (member.getId() != target) continue;
+            // v1 treats a host selecting its own row as a silent no-op.
+            if (!AdminService.kick(session, member) && member != session) session.send(new ErrorPacket(Opcodes.Error.NOT_HOST));
             return;
         }
 
         // Likely left a moment ago: nothing to do or tell the host.
+    }
+
+    /** Operational reasons never include player or operator free text. */
+
+    public enum KickReason {
+        HOST, HOST_IDLE, HOST_AWAY, MODERATOR, PANEL, INTEGRITY_MISMATCH
+    }
+
+    /**
+     * Removes a member through ordinary leave and host election.
+     * @param member Console to remove.
+     * @param reason Validated source of the decision.
+     */
+
+    public static synchronized void eject(Session member, KickReason reason) {
+        Party party = member.getParty();
+        if (party == null) return;
+        Log.info("Kick party=" + party.getCode() + " session=" + member.getId() + " slot=" + party.getSlot(member) + " reason=" + reason + ".");
+        party.markKicked(member);
+        member.send(new PartyPacket(Opcodes.Party.KICKED));
+        leave(member, Opcodes.Participation.KICKED);
     }
 
     /**
@@ -341,14 +499,20 @@ public class PartyController {
      */
 
     public static synchronized boolean leave(Session session) {
+        return leave(session, session.isAway() ? Opcodes.Participation.AWAY : Opcodes.Participation.LEFT);
+    }
+
+    private static boolean leave(Session session, Opcodes.Participation reason) {
         Party party = session.getParty();
 
         // Disconnects call this for sessions in no party too.
-        if (party == null) return false;
+        if (party == null) return cancelReservation(session);
 
-        party.remove(session);
+        party.remove(session, reason);
         session.setParty(null);
         LobbyRooms.enter(session);
+
+        Log.info(describe(session) + " left party " + party.getCode() + " reason=" + reason + ".");
 
         // The party goes on under the next host, or has ended.
         if (party.isHost(session) && !takeOver(party)) return true;
@@ -357,7 +521,6 @@ public class PartyController {
         sendSlots(party);
         party.publishRoster();
 
-        Log.info(describe(session) + " left party " + party.getCode() + ".");
         return true;
     }
 
@@ -369,15 +532,17 @@ public class PartyController {
      */
 
     public static synchronized void dropped(Session session, long now) {
+        cancelReservation(session);
         LobbyRooms.leave(session);
         Party party = session.getParty();
 
         // In no party, or one with no way back.
         if (party == null || !session.resumes()) {
-            leave(session);
+            leave(session, Opcodes.Participation.AWAY);
             return;
         }
 
+        party.away(session, now);
         session.markAway(now);
         party.broadcast(new PartyPacket(session.getId(), false));
 
@@ -395,7 +560,9 @@ public class PartyController {
 
         if (next != null) {
             int epoch = party.changeHost(next);
+            Telemetry.event(Admin.Kind.HOST_MIGRATION, next, party, "SUCCESSOR", 0);
 
+            Reports.event(party.getMembers(), Opcodes.Party.HOST_CHANGED, next.getId(), epoch);
             party.broadcast(new PartyPacket(next.getId(), epoch));
             party.publishRoster();
 
@@ -403,6 +570,11 @@ public class PartyController {
             return true;
         }
 
+        if (party.getState() == MatchState.STARTED && !party.getMembers().isEmpty())
+            Telemetry.event(Admin.Kind.OFFLINE_CONVERSION, party.getHost(), party, "NO_SUCCESSOR", 0);
+
+        Telemetry.event(Admin.Kind.ROOM, party.getHost(), party, "ENDED", 0);
+        party.finish();
         parties.remove(party.getCode());
 
         // Without a host there is no game left to link to.
@@ -473,14 +645,15 @@ public class PartyController {
         if (changed)
             Log.info("Party " + party.getCode() + " is " + state.name().toLowerCase(Locale.ROOT) + (admitsJoins ? ", taking newcomers." : "."));
 
+        if (changed) {
+            Telemetry.event(Admin.Kind.ROOM, session, party, state.name(), 0);
+            Reports.event(party.getMembers(), Opcodes.Party.STATE, session.getId(), state.ordinal());
+        }
+
         party.setState(state, admitsJoins);
 
-        // Only this family checks map data between consoles.
-        if (changed && party.getFamily().equals("rac3-60-1")) {
-            // Only a started match has a vote to run.
-            party.integrity = state == MatchState.STARTED ? new IntegrityRound() : null;
-            checkData(party, Clock.now());
-        }
+        // Issue the initial ballot before the next sweep.
+        if (changed && state == MatchState.STARTED) checkData(party, Clock.now());
     }
 
     /**
@@ -492,8 +665,14 @@ public class PartyController {
     public static synchronized void ready(Session session, long now) {
         Party party = session.getParty();
 
-        // Only a party with a live vote waits on map loads.
-        if (party != null && party.integrity != null) party.integrity.ready(session, now);
+        // A menu load can finish after leaving the party.
+        if (party == null) return;
+
+        synchronized (party) {
+            party.ready(session, now);
+            // Only a party with a live vote waits on map loads.
+            if (party.integrity != null) party.integrity.ready(session, now);
+        }
     }
 
     /**
@@ -508,14 +687,20 @@ public class PartyController {
     public static synchronized void answer(Session session, int match, int round, byte[] pair, long now) {
         Party party = session.getParty();
 
-        // Stale, duplicate or unexpected answers are logged and ignored.
-        if (party == null || party.integrity == null || !party.integrity.answer(session, match, round, pair, now)) {
-            Log.warning("Integrity drop session=" + session.getId() + " match=" + match + " round=" + round + ".");
-            return;
-        }
+        // A reply may cross a room closure.
+        if (party == null) return;
 
-        Log.info("Integrity reply session=" + session.getId() + " slot=" + party.getSlot(session) + " match=" + match + " round=" + round + ".");
-        checkData(party, now);
+        synchronized (party) {
+            // Stale, duplicate or unexpected answers are logged and ignored.
+            if (party.integrity == null || !party.integrity.answer(session, match, round, pair, now)) {
+                Log.warning("Integrity drop session=" + session.getId() + " match=" + match + " round=" + round + ".");
+                return;
+            }
+
+            party.ready(session, now);
+            Log.info("Integrity reply session=" + session.getId() + " slot=" + party.getSlot(session) + " match=" + match + " round=" + round + ".");
+            checkData(party, now);
+        }
     }
 
     /**
@@ -524,46 +709,48 @@ public class PartyController {
      * @param now Monotonic milliseconds.
      */
 
-    private static void checkData(Party party, long now) {
-        // No match is running a vote.
-        if (party.integrity == null) return;
+    static synchronized void checkData(Party party, long now) {
+        // Relay and FINAL handlers also retire ballots under this lock.
+        synchronized (party) {
+            // No match is running a vote.
+            if (party.integrity == null) return;
 
-        IntegrityRound.Result result = party.integrity.poll(party, now);
+            IntegrityRound.Result result = party.integrity.poll(party, now);
 
-        // The vote is still open.
-        if (result == null) return;
+            // The vote is still open.
+            if (result == null) return;
 
-        Session host = party.getHost();
-        boolean badHost = result.mismatched().contains(host);
-        ErrorPacket error = new ErrorPacket(Opcodes.Error.GAME_DATA, "Your game data does not match.");
+            Session host = party.getHost();
+            boolean badHost = result.mismatched().contains(host);
+            ErrorPacket error = new ErrorPacket(Opcodes.Error.GAME_DATA, "Your game data does not match.");
 
-        // A flagged host is named in the log.
-        if (badHost) Log.warning("Integrity host flag session=" + host.getId() + " key=" + host.getPlayerKey() + ".");
+            // A flagged host is named in the log.
+            if (badHost) Log.info("Integrity host flag session=" + host.getId() + " reason=MISMATCH.");
 
-        // A tie or an unreliable host ends the match without election.
-        if (result.tie() || badHost || result.missing().contains(host)) {
-            Log.warning("Integrity end party=" + party.getCode() + " host=" + host.getId() + ".");
-            parties.remove(party.getCode());
-            party.integrity = null;
-            for (Session member : party.getMembers()) {
-                // Only data-checking clients know the error.
-                if (member.checksData()) member.send(error);
-                member.setParty(null);
+            // A tie or an unreliable host ends the match without election.
+            if (result.tie() || badHost) {
+                Log.warning("Integrity end party=" + party.getCode() + " host=" + host.getId() + ".");
+                party.finish();
+                parties.remove(party.getCode());
+                for (Session member : party.getMembers()) {
+                    // END alone tells other members the host cannot continue.
+                    if (result.mismatched().contains(member)) member.send(error);
+                    member.setParty(null);
+                }
+                party.broadcast(new PartyPacket(Opcodes.Party.END));
+                for (Session member : party.getMembers()) LobbyRooms.enter(member);
+                return;
             }
-            party.broadcast(new PartyPacket(Opcodes.Party.END));
-            for (Session member : party.getMembers()) LobbyRooms.enter(member);
-            return;
-        }
 
-        for (Session member : party.getMembers()) {
-            // Only the outvoted and silent members are removed.
-            if (!result.mismatched().contains(member) && !result.missing().contains(member)) continue;
-            Log.warning("Integrity remove party=" + party.getCode() + " session=" + member.getId() + " slot=" + party.getSlot(member)
-                    + " missing=" + result.missing().contains(member) + ".");
-            member.send(error);
-            kick(host, member.getId());
+            for (Session member : party.getMembers()) {
+                // Silence supplies no evidence of a disagreement.
+                if (!result.mismatched().contains(member)) continue;
+
+                member.send(error);
+                eject(member, KickReason.INTEGRITY_MISMATCH);
+            }
+            party.integrity.release();
         }
-        party.integrity.release();
     }
 
     /**
@@ -591,8 +778,19 @@ public class PartyController {
 
         if (held == null || !MessageDigest.isEqual(asked, ByteBuffer.allocate(Long.BYTES).putLong(held.getResumeToken()).array())) return null;
 
+        // Held slots retain the original account and player key.
+        if (RegionAdmin.policy().limits(held.getAccountId(), held.getPlayerKey(), held.getInstallId(), fresh.getChannel().remoteAddress()).banned()) return null;
+        if (held.getAccountId() != fresh.getAccountId() || !held.getPlayerKey().equals(fresh.getPlayerKey())
+                || !held.getInstallId().equals(fresh.getInstallId()) || held.filters() && !fresh.filters()
+                || held.isAway() && Clock.now() - held.getAwayAt() >= Constants.RESUME_SECONDS * 1000L
+                || AdmissionPolicy.check(party, fresh, held.getPlayers(), true, true, party.creator() == held.getId()) != null) return null;
+        cancelReservation(fresh);
+        held.unlocked = fresh.unlocked;
+        if (fresh.filters() || party.policy.restrictsCard()) held.setCard(fresh.card());
+
         // Back before the drop was noticed, so the old connection is stale.
         Channel stale = held.rebind(fresh.getChannel());
+        held.refreshLimits();
 
         stale.close();
 
@@ -604,7 +802,7 @@ public class PartyController {
         held.send(new HelloPacket(held.getId()));
         UdpPacket offer = new UdpPacket(held.getToken(), Constants.PORT, Constants.FEATURES, held.getResumeToken());
         // Chat is offered only when both connections can chat.
-        if (fresh.canChat() && held.canChat()) offer.writeUnsignedByte(NetworkConstants.OFFER_CHAT);
+        if (fresh.canChat() && held.canChat()) offer.writeUnsignedByte(NetworkConstants.OFFER_CHAT | (fresh.filters() ? NetworkConstants.OFFER_FILTERS : 0));
         else held.setCard(null);
         held.send(offer);
         held.setExtensions(fresh.extensions());
@@ -630,6 +828,14 @@ public class PartyController {
      */
 
     public static synchronized void sweep(long now) {
+        reservations.entrySet().removeIf(entry -> {
+            Reservation hold = entry.getValue();
+            if (now < hold.until && parties.get(hold.party.getCode()) == hold.party) return false;
+            Log.info("Reservation expired session=" + entry.getKey().getId() + " party=" + hold.party.getCode());
+            return true;
+        });
+        long wall = System.currentTimeMillis();
+        for (Session session : SessionRegistry.members()) session.reports.expire(wall);
         // Statistics go out every few seconds, not every sweep.
         if (now - statsAt >= Constants.STATS_LOG_SECONDS * 1000L) {
             statsAt = now;
@@ -644,20 +850,27 @@ public class PartyController {
             if (!parties.containsKey(party.getCode())) continue;
 
             // A host that stays gone keeps its slot, like any member.
-            if (party.isWaiting() && now - party.getHost().getAwayAt() >= Constants.HOST_GRACE_SECONDS * 1000L) takeOver(party);
+            if (party.isWaiting()) {
+                boolean empty = party.versioned && party.getMembers().stream().allMatch(Session::isAway);
+                long deadline = empty ? 120_000L : Constants.HOST_GRACE_SECONDS * 1000L;
+                if (now - party.getHost().getAwayAt() >= deadline && !takeOver(party)) continue;
+            }
 
             for (Session member : party.getMembers()) {
                 // A client loading a map said it would be silent this long.
-                if (member.isLoading(now)) continue;
+                if (!member.isAway() && member.isLoading(now)) continue;
 
                 // Only resuming clients keep talking while they stand still.
                 if (member.resumes() && !member.isAway() && now - member.getHeardAt() >= Constants.PARTY_IDLE_SECONDS * 1000L) {
+                    member.metrics.disconnect = "PARTY_IDLE";
                     Log.info(describe(member) + " went quiet.");
                     member.close();
                 }
 
                 // A client that promised TIME and sends nothing has hung or died.
                 if (!member.resumes() && member.hasKeepAlive() && now - member.getHeardAt() >= Constants.KEEP_ALIVE_IDLE_SECONDS * 1000L) {
+                    member.metrics.disconnect = "KEEP_ALIVE_TIMEOUT";
+                    Telemetry.event(Admin.Kind.CRASH, member, party, "SUSPECTED_HANG", 0);
                     Log.info(describe(member) + " stopped sending, dropping it.");
                     member.close();
                 }
@@ -743,6 +956,42 @@ public class PartyController {
 
     public static synchronized boolean exists(String code) {
         return parties.containsKey(code);
+    }
+
+    /** @return Parties in creation order, including those awaiting resume. */
+
+    public static synchronized List<Party> parties() {
+        return List.copyOf(parties.values());
+    }
+
+    /**
+     * @param command Hub action for an exact session within one party.
+     * @return Acknowledgement after mutation under the membership lock.
+     */
+
+    public static synchronized String moderate(Admin.Command command) {
+        Party party = parties.get(command.room());
+        if (party == null) return "ROOM_NOT_FOUND";
+
+        if (command.action() == Admin.Action.CLOSE) {
+            party.finish();
+            parties.remove(party.getCode());
+            Telemetry.event(Admin.Kind.ROOM, party.getHost(), party, "CLOSED", 0);
+            party.broadcast(new PartyPacket(Opcodes.Party.END));
+            for (Session member : party.getMembers()) {
+                member.setParty(null);
+                LobbyRooms.enter(member);
+            }
+            return "OK";
+        }
+        for (Session member : party.getMembers()) {
+            if (member.getId() != command.session()) continue;
+
+            // Administrative kicks can also remove the host.
+            eject(member, KickReason.PANEL);
+            return "OK";
+        }
+        return "MEMBER_NOT_FOUND";
     }
 
     /**

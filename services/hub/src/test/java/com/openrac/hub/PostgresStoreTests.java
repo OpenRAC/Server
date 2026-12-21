@@ -1,6 +1,8 @@
 package com.openrac.hub;
 
 import org.flywaydb.core.Flyway;
+import org.flywaydb.core.api.configuration.FluentConfiguration;
+import org.flywaydb.database.postgresql.PostgreSQLConfigurationExtension;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
@@ -11,6 +13,18 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
+import com.openrac.TestKeys;
+import com.openrac.hub.accounts.identity.Change;
+import com.openrac.hub.accounts.identity.Directory;
+import com.openrac.hub.accounts.identity.Profile;
+import com.openrac.identity.ServerKey;
+import com.openrac.hub.accounts.identity.RecoveryWait;
+import com.openrac.hub.indexer.Ingest;
+import com.openrac.hub.indexer.TrustPolicy;
+import com.openrac.results.SignedResult;
+import com.openrac.results.SignedResult.Row;
+import com.openrac.results.SignedResult.Score;
+import com.openrac.results.SignedResult.Seat;
 import com.openrac.hub.accounts.AccountController;
 import com.openrac.hub.accounts.AccountStore;
 import com.openrac.hub.accounts.MemoryAccountStore;
@@ -30,8 +44,10 @@ import com.openrac.net.packets.out.AccountPacket;
 import com.openrac.net.packets.out.HubPacket;
 import com.openrac.net.packets.out.StatsPacket;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -39,6 +55,7 @@ import java.util.UUID;
  * TEST_DATABASE_PASSWORD in the environment. Skipped when they are unset or nothing answers.
  */
 
+@DisplayName("Postgres Store")
 public class PostgresStoreTests {
     private static Database database;
     private static PostgresAccountStore store;
@@ -77,6 +94,48 @@ public class PostgresStoreTests {
         if (database != null) database.close();
     }
 
+    /** Exercise BYTEA, unique match ids and durable deletion independently of legacy ladder rows. */
+    @Test
+    @DisplayName("Signed results survive rebuild and deletion")
+    public void testSignedResultsSurviveRebuildAndDeletion() throws Exception {
+        String schema = "results_" + UUID.randomUUID().toString().replace("-", "");
+        String url = System.getenv("TEST_DATABASE_URL");
+        Sql main = new Sql(database.getPool());
+        main.update("CREATE SCHEMA " + schema);
+        try (Database isolated = new Database(url + (url.contains("?") ? "&" : "?") + "currentSchema=" + schema,
+                System.getenv().getOrDefault("TEST_DATABASE_USER", "openrac"), System.getenv().getOrDefault("TEST_DATABASE_PASSWORD", ""), 2)) {
+            Sql sql = new Sql(isolated.getPool());
+            TestKeys key = TestKeys.create();
+            TrustPolicy policy = new TrustPolicy(key.publicKey());
+            String a = "01".repeat(32), b = "02".repeat(32);
+            long now = System.currentTimeMillis();
+            SignedResult.Match match = new SignedResult.Match(UUID.randomUUID(), key.publicKey(), 41, 2, 0, true, 0,
+                    now - 60_000, now, List.of(new SignedResult.Host(0, 0)), 1, 0, 0, -1, List.of(
+                    new Row(new Seat(0, 0, 0, -1, 1, a), 55_000, Opcodes.Participation.PRESENT, Score.ZERO),
+                    new Row(new Seat(1, 1, 0, -1, 2, b), 55_000, Opcodes.Participation.PRESENT, Score.ZERO)));
+            byte[] bytes = new SignedResult(match, key.sign(match.body())).bytes();
+            java.util.function.Function<String, Profile> profiles = root -> new Profile(root, 1, root.equals(a) ? 1 : 2,
+                    Set.of(), "Player", "", "", 0, 0, false, RecoveryWait.empty);
+            Assertions.assertEquals(Opcodes.Receipt.STORED, new Ingest(sql, policy, profiles).accept(bytes, 0, now));
+            Ingest recovered = new Ingest(sql, policy, profiles);
+            Assertions.assertEquals(40, recovered.rank(1).points());
+            Assertions.assertEquals(Opcodes.Receipt.DUPLICATE, recovered.accept(bytes, 1, now));
+            Assertions.assertEquals(Opcodes.Receipt.DUPLICATE, recovered.accept(bytes, 1, now + 1));
+            SignedResult.Match other = new SignedResult.Match(match.id(), match.issuer(), 42, match.mode(), match.rules(), true, 0,
+                    match.start(), now, match.hosts(), 1, 0, 0, -1, match.roster());
+            Assertions.assertEquals(Opcodes.Receipt.CONFLICT, recovered.accept(new SignedResult(other, key.sign(other.body())).bytes(), 0, now));
+            Assertions.assertEquals(3, (int) sql.queryOne("SELECT COUNT(*) FROM result_receipts", r -> r.getInt(1)));
+            Assertions.assertEquals(4, (int) sql.queryOne("SELECT SUM(deliveries) FROM result_receipts", r -> r.getInt(1)));
+            recovered.delete(2);
+            Assertions.assertEquals(0, (int) sql.queryOne("SELECT COUNT(*) FROM result_receipts", r -> r.getInt(1)));
+            Assertions.assertEquals(Opcodes.Receipt.DELETED, new Ingest(sql, policy, profiles).accept(bytes, 1, now));
+            Assertions.assertEquals(0, (int) sql.queryOne("SELECT COUNT(*) FROM verified_rankings", r -> r.getInt(1)));
+            Assertions.assertEquals(0, (int) sql.queryOne("SELECT COUNT(*) FROM signed_results", r -> r.getInt(1)));
+        } finally {
+            main.update("DROP SCHEMA " + schema + " CASCADE");
+        }
+    }
+
     @Nested
     @DisplayName("Postgres Store Tests")
     class PostgresTests extends StoreContract {
@@ -106,12 +165,71 @@ public class PostgresStoreTests {
         private static final String SCHEMA = "shared_family";
 
         /**
-         * @param target The last migration to run ("2", or "latest").
+         * @param target The last migration to run, or "latest".
          * @return Flyway on a schema of its own.
          */
 
         private Flyway migrateTo(String target) {
-            return Flyway.configure().dataSource(database.getPool()).schemas(SCHEMA).locations("classpath:db/migration").target(target).cleanDisabled(false).load();
+            FluentConfiguration config = Flyway.configure().dataSource(database.getPool()).schemas(SCHEMA)
+                    .locations("classpath:db/migration").target(target).cleanDisabled(false);
+            // Embedded PostgreSQL multiplexes sessions over one transaction at a time.
+            config.getConfigurationExtension(PostgreSQLConfigurationExtension.class).setTransactionalLock(false);
+            return config.load();
+        }
+
+        @Test
+        @DisplayName("A V4 account survives all multiplayer migrations and a second startup")
+        public void testMasterUpgrade() throws Exception {
+            Flyway master = migrateTo("4");
+            master.clean();
+            master.migrate();
+            Sql sql = new Sql(database.getPool());
+            String key = TestKeys.create().publicKey();
+            sql.update("INSERT INTO shared_family.accounts (name, player_key) VALUES (?, ?)", "Returning", key);
+
+            Flyway latest = migrateTo("latest");
+            latest.migrate();
+            latest.validate();
+            Assertions.assertEquals(0, latest.migrate().migrationsExecuted);
+            Assertions.assertEquals(key, sql.queryOne("SELECT player_key FROM shared_family.accounts WHERE name = ?", row -> row.getString(1), "Returning"));
+            Assertions.assertThrows(IllegalStateException.class, () -> sql.update("DELETE FROM shared_family.admin_audit WHERE FALSE"));
+            latest.clean();
+        }
+
+        @Test
+        @DisplayName("Sealed social state reopens against the same PostgreSQL identity journal")
+        public void testSocialHomeRestart() throws Exception {
+            Flyway isolated = migrateTo("latest");
+            isolated.clean();
+            isolated.migrate();
+            String url = System.getenv("TEST_DATABASE_URL");
+            // Keep the fixture journal independent of real store contract accounts.
+            String separator = url.contains("?") ? "&" : "?";
+            try (Database connection = new Database(url + separator + "currentSchema=" + SCHEMA, System.getenv().getOrDefault("TEST_DATABASE_USER", "openrac"),
+                    System.getenv().getOrDefault("TEST_DATABASE_PASSWORD", ""), 2, false)) {
+                Sql sql = new Sql(connection.getPool());
+                PostgresAccountStore accounts = new PostgresAccountStore(sql);
+                TestKeys authority = TestKeys.create();
+                Directory directory = new Directory(accounts, authority);
+                List<String> records = new String(getClass().getResourceAsStream("/public-records.txt").readAllBytes(), StandardCharsets.UTF_8).lines().toList();
+                Change start = Change.read(records.getFirst());
+                ServerKey device = TestKeys.fixture(11, start.value());
+                directory.request("apply:" + records.getFirst(), "", 100);
+                directory.request("apply:" + records.get(1), "", 100);
+                String body = "openrac-social-v1|" + start.root() + "|" + device.publicKey() + "|visible|1|1";
+                String update = "home:" + body + "|" + device.sign(body.getBytes(StandardCharsets.UTF_8));
+                directory.request(update, "", 100);
+
+                Directory restarted = new Directory(accounts, authority);
+                Assertions.assertThrows(IllegalArgumentException.class, () -> restarted.request(update, "", 101));
+                Assertions.assertEquals(1, sql.queryOne("SELECT COUNT(*) FROM social_home", row -> row.getInt(1)).intValue());
+                // Journal verification precedes opening encrypted social data.
+                TestKeys other = TestKeys.create();
+                Assertions.assertThrows(IllegalArgumentException.class, () -> new Directory(accounts, other));
+                Assertions.assertThrows(IllegalStateException.class, () -> accounts.homes().load(other, (slot, value) -> Assertions.fail()));
+            } finally {
+                isolated.clean();
+            }
         }
 
         @Test

@@ -1,5 +1,6 @@
 package com.openrac.server.chat;
 
+import com.openrac.server.party.AdmissionPolicy;
 import com.openrac.server.Session;
 import com.openrac.utils.logger.Log;
 
@@ -30,7 +31,7 @@ public final class LobbyRooms {
      * @return The room's members, or an empty list when it is in none.
      */
 
-    static List<Session> members(Session session) {
+    public static List<Session> members(Session session) {
         return memberships.getOrDefault(session, List.of());
     }
 
@@ -40,7 +41,8 @@ public final class LobbyRooms {
 
     public static void enter(Session session) {
         // Only chat-enabled, partyless, connected sessions join once.
-        if (session.card() == null || session.getParty() != null || !session.getChannel().isActive() || memberships.containsKey(session)) return;
+        if (session.card() == null || session.getParty() != null || !session.getChannel().isActive()
+                || memberships.containsKey(session) || !AdmissionPolicy.admitted(session)) return;
 
         // Rooms fill up to 32 before a new one opens.
         List<Session> room = rooms.stream().filter(list -> list.size() < 32).findFirst().orElseGet(() -> {
@@ -51,7 +53,7 @@ public final class LobbyRooms {
 
         room.add(session);
         memberships.put(session, room);
-        Log.debug("Lobby join session=" + session.getId() + " size=" + room.size());
+        Log.info("Lobby join session=" + session.getId() + " size=" + room.size());
         ChatRouter.roster(null, room);
     }
 
@@ -65,7 +67,7 @@ public final class LobbyRooms {
         if (room == null) return;
 
         room.remove(session);
-        Log.debug("Lobby leave session=" + session.getId() + " size=" + room.size());
+        Log.info("Lobby leave session=" + session.getId() + " size=" + room.size());
         // An empty room is dropped, others hear the new roster.
         if (room.isEmpty()) rooms.remove(room);
         else ChatRouter.roster(null, room);

@@ -9,11 +9,15 @@ import io.netty.channel.nio.NioIoHandler;
 import io.netty.channel.socket.nio.NioServerSocketChannel;
 import io.netty.util.concurrent.Future;
 
+import com.openrac.hub.admin.Policies;
+import com.openrac.hub.admin.AdminController;
 import com.openrac.hub.accounts.AccountController;
 import com.openrac.hub.accounts.PostgresAccountStore;
 import com.openrac.hub.accounts.identity.NameArchive;
 import com.openrac.hub.database.Database;
 import com.openrac.hub.database.Sql;
+import com.openrac.hub.indexer.Ingest;
+import com.openrac.hub.indexer.TrustPolicy;
 import com.openrac.hub.net.HubChannelInitializer;
 import com.openrac.hub.servers.ServerController;
 import com.openrac.hub.stats.PostgresStatsStore;
@@ -41,6 +45,8 @@ public class Hub {
 
     private final ServerTls tls;
     private final Path names;
+    private String localIssuer = "";
+
     private Channel channel;
     private Database database; // Null while accounts live in memory.
 
@@ -52,6 +58,11 @@ public class Hub {
 
         return thread;
     });
+
+    /** A co-located game service can supply the default pin before the first registration. */
+    public void trustLocal(String key) {
+        localIssuer = key;
+    }
 
     /**
      * @param tls The hub's TLS and signing keys.
@@ -108,11 +119,17 @@ public class Hub {
 
             Sql sql = new Sql(database.getPool());
 
+            AdminController.install(Policies.command(sql));
             AccountController.setStore(new PostgresAccountStore(sql));
             StatsController.setStore(new PostgresStatsStore(sql));
         }
 
         AccountController.loadKeys(ServerKeys.resolve(tls.getIdentity()));
+
+        String issuers = Environment.getString("RESULT_ISSUERS", "");
+        if (issuers.isBlank()) issuers = localIssuer;
+        Ingest.install(new Ingest(database == null ? null : new Sql(database.getPool()), new TrustPolicy(issuers),
+                AccountController.directory().getLog()::profile));
 
         channel = new ServerBootstrap()
                 .group(bossGroup, workerGroup)
@@ -124,6 +141,7 @@ public class Hub {
                 .channel();
 
         sweeper.scheduleWithFixedDelay(() -> ServerController.sweep(Clock.now()), 1, 1, TimeUnit.SECONDS);
+        sweeper.scheduleWithFixedDelay(() -> Background.run("replicate homes", AccountController.directory()::replicate), 5, 30, TimeUnit.SECONDS);
         sweeper.scheduleWithFixedDelay(AccountController::sweep, Constants.LOGIN_WINDOW_SECONDS, Constants.LOGIN_WINDOW_SECONDS, TimeUnit.SECONDS);
         sweeper.scheduleWithFixedDelay(() -> Background.run("export names", () -> NameArchive.export(names)), 0, 1, TimeUnit.HOURS);
 
@@ -150,6 +168,7 @@ public class Hub {
         workers.syncUninterruptibly();
 
         // Memory accounts need no closing.
+        Ingest.install(null);
         if (database != null) database.close();
 
         Log.notice(Constants.NAME + " stopped.");

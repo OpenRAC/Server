@@ -6,7 +6,9 @@ import io.netty.channel.group.DefaultChannelGroup;
 import io.netty.util.concurrent.GlobalEventExecutor;
 
 import com.openrac.hub.Constants;
+import com.openrac.hub.moderation.banlist.Eligibility;
 import com.openrac.net.packets.Opcodes;
+import com.openrac.net.packets.model.Admin;
 import com.openrac.net.packets.model.OutgoingPacket;
 import com.openrac.net.packets.model.OutputBuffer;
 import com.openrac.net.packets.out.RegionsPacket;
@@ -14,6 +16,7 @@ import com.openrac.net.packets.out.ServersPacket;
 import com.openrac.utils.logger.Log;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -27,6 +30,10 @@ import java.util.Map;
 public class ServerController {
     // Kept in registration order, so the list reads the same every time.
     private static final Map<Integer, GameServer> servers = new LinkedHashMap<>();
+
+    // Hidden registrations still receive policies and can become eligible later.
+    private static final Map<GameServer, Long> published = new HashMap<>();
+    private static final Map<GameServer, Offer> pending = new HashMap<>();
 
     // Closed channels leave the group on their own.
     private static final ChannelGroup watchers = new DefaultChannelGroup(GlobalEventExecutor.INSTANCE);
@@ -52,7 +59,8 @@ public class ServerController {
         GameServer server = new GameServer(nextId++, channel, region, name, host, port, players, now);
 
         servers.put(server.getId(), server);
-        watchers.writeAndFlush(new ServersPacket(Opcodes.Servers.ADDED, server.serialize()));
+        // Official listings wait for TLS negotiation and a policy receipt.
+        if (!Eligibility.required()) publish(server, Long.MAX_VALUE);
 
         // A server without a name is known by its region alone.
         String title = name.isEmpty() ? "" : " (" + name + ")";
@@ -60,6 +68,76 @@ public class ServerController {
         Log.info("Server " + server.getId() + title + " registered in region " + region + ".");
 
         return server;
+    }
+
+    /**
+     * @param server The negotiated registration on its original channel.
+     * @param request Unique admin request id.
+     * @param deadline Last instant covered by any eligible subscription.
+     * @param unchanged Whether the same policy was already sent.
+     * @return The id requiring acknowledgement or zero for a regular broadcast.
+     */
+
+    public static synchronized int offerPolicy(GameServer server, int request, long deadline, boolean unchanged) {
+        if (servers.get(server.getId()) != server) return 0;
+
+        pending.remove(server);
+        long now = System.currentTimeMillis();
+        if (deadline <= now || (server.getCapabilities() & Admin.ACTIONS) == 0) {
+            withdraw(server);
+            return 0;
+        }
+        // A 304 may extend freshness without changing any enforced rule.
+        if (unchanged && published.getOrDefault(server, 0L) > now) {
+            published.put(server, deadline);
+            return 0;
+        }
+        withdraw(server);
+        pending.put(server, new Offer(request, deadline));
+        return request;
+    }
+
+    /**
+     * @param server The region owning the authenticated channel.
+     * @param result The receipt after applying a policy.
+     * @return Whether this was an outstanding publication receipt.
+     */
+
+    public static synchronized boolean policyReply(GameServer server, Admin.Reply result) {
+        Offer offer = pending.get(server);
+        // An older reply cannot publish a replacement policy.
+        if (offer == null || offer.request != result.request()) return false;
+
+        pending.remove(server);
+        if (offer.until > System.currentTimeMillis() && "OK".equals(result.result())) publish(server, offer.until);
+        else Log.warning("BAN_LIST_POLICY_REJECTED server=" + server.getId() + " request=" + offer.request + ".");
+
+        return true;
+    }
+
+    /** Announce each transition once, including eligibility restored after an outage. */
+
+    private static void publish(GameServer server, long deadline) {
+        published.put(server, deadline);
+        watchers.writeAndFlush(new ServersPacket(Opcodes.Servers.ADDED, server.serialize()));
+        Log.info("SERVER_PUBLISHED server=" + server.getId() + ".");
+    }
+
+    /** Hidden servers never generate count updates or unmatched removals. */
+
+    private static void withdraw(GameServer server) {
+        if (published.remove(server) == null) return;
+
+        watchers.writeAndFlush(new ServersPacket(server.getId()));
+        Log.info("SERVER_WITHDRAWN server=" + server.getId() + ".");
+    }
+
+    /** The hub must also delist on expiry when the API is offline. */
+
+    private static void expireListings() {
+        long now = System.currentTimeMillis();
+        for (GameServer server : servers.values())
+            if (published.getOrDefault(server, Long.MAX_VALUE) <= now) withdraw(server);
     }
 
     /**
@@ -75,7 +153,10 @@ public class ServerController {
         if (servers.get(server.getId()) != server) return;
 
         // Only a change is worth a packet to every watcher.
-        if (server.setStatus(players, parties, now)) watchers.writeAndFlush(new ServersPacket(Opcodes.Servers.CHANGED, server.serializeCounts()));
+        if (server.setStatus(players, parties, now) && published.containsKey(server)) {
+            if (published.get(server) <= System.currentTimeMillis()) withdraw(server);
+            else watchers.writeAndFlush(new ServersPacket(Opcodes.Servers.CHANGED, server.serializeCounts()));
+        }
     }
 
     /**
@@ -87,7 +168,8 @@ public class ServerController {
         // Closing after CLOSING, or after the sweep, removes it twice.
         if (servers.remove(server.getId()) == null) return;
 
-        watchers.writeAndFlush(new ServersPacket(server.getId()));
+        pending.remove(server);
+        withdraw(server);
 
         Log.info("Server " + server.getId() + " left region " + server.getRegion() + ".");
     }
@@ -98,6 +180,7 @@ public class ServerController {
      */
 
     public static synchronized void sweep(long now) {
+        expireListings();
         List<GameServer> silent = new ArrayList<>();
 
         for (GameServer server : servers.values()) {
@@ -119,7 +202,9 @@ public class ServerController {
      */
 
     public static synchronized void watch(Channel channel) {
-        for (GameServer server : servers.values()) channel.write(new ServersPacket(Opcodes.Servers.ADDED, server.serialize()));
+        expireListings();
+        for (GameServer server : servers.values())
+            if (published.containsKey(server)) channel.write(new ServersPacket(Opcodes.Servers.ADDED, server.serialize()));
 
         channel.flush();
 
@@ -132,15 +217,24 @@ public class ServerController {
      */
 
     public static synchronized OutgoingPacket getRegionsPacket() {
+        expireListings();
         OutputBuffer listing = new OutputBuffer();
         OutputBuffer names = new OutputBuffer();
 
         for (GameServer server : servers.values()) {
+            if (!published.containsKey(server)) continue;
+
             listing.append(server.serializeRegion());
             names.writeString(server.getName());
         }
 
-        return new RegionsPacket(servers.size(), listing, names);
+        return new RegionsPacket(published.size(), listing, names);
+    }
+
+    /** @return Registrations current at the start of an admin request. */
+
+    public static synchronized List<GameServer> registered() {
+        return List.copyOf(servers.values());
     }
 
     /**
@@ -148,6 +242,11 @@ public class ServerController {
      */
 
     public static synchronized int getCount() {
-        return servers.size();
+        expireListings();
+        return published.size();
     }
+
+    /** Latest pending policy on one registration. */
+
+    private record Offer(int request, long until) {}
 }

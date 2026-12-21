@@ -3,6 +3,8 @@ package com.openrac.hub.database;
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 import org.flywaydb.core.Flyway;
+import org.flywaydb.core.api.configuration.FluentConfiguration;
+import org.flywaydb.database.postgresql.PostgreSQLConfigurationExtension;
 
 import com.openrac.utils.logger.Log;
 
@@ -25,6 +27,18 @@ public class Database implements AutoCloseable {
      */
 
     public Database(String url, String user, String password, int size) {
+        this(url, user, password, size, true);
+    }
+
+    /**
+     * @param url PostgreSQL JDBC URL.
+     * @param user Database user.
+     * @param password Database credential.
+     * @param size Maximum connections.
+     * @param migrate Only the hub applies schema changes.
+     */
+
+    public Database(String url, String user, String password, int size, boolean migrate) {
         HikariConfig config = new HikariConfig();
 
         config.setJdbcUrl(url);
@@ -43,7 +57,14 @@ public class Database implements AutoCloseable {
 
         pool = new HikariDataSource(config);
 
-        int applied = Flyway.configure().dataSource(pool).locations("classpath:db/migration").load().migrate().migrationsExecuted;
+        if (!migrate) return;
+
+        FluentConfiguration migrations = Flyway.configure().dataSource(pool).locations("classpath:db/migration");
+        // Multiplexed PostgreSQL cannot run migrations under another session's transaction.
+        if ("false".equalsIgnoreCase(System.getenv("FLYWAY_POSTGRESQL_TRANSACTIONAL_LOCK")))
+            migrations.getConfigurationExtension(PostgreSQLConfigurationExtension.class).setTransactionalLock(false);
+
+        int applied = migrations.load().migrate().migrationsExecuted;
 
         Log.notice("Connected to PostgreSQL, " + applied + " migrations applied.");
     }

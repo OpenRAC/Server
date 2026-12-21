@@ -118,6 +118,7 @@ public final class VoiceRouter {
             return;
         }
 
+        sender.metrics.voice.increment();
         byte[] message = ByteBuffer.allocate(4 + body.length).putInt(sender.getId()).put(body).array();
         for (Member listener : audience.members) {
             // Only listeners on the speaker's side hear it.
@@ -140,6 +141,7 @@ public final class VoiceRouter {
      */
 
     private static void drop(Session sender, String reason) {
+        sender.getStats().reject(sender, "VOICE", reason);
         Log.debug("Voice drop session=" + sender.getId() + " reason=" + reason + ".");
     }
 

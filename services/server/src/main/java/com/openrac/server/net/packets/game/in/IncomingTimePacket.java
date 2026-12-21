@@ -2,6 +2,7 @@ package com.openrac.server.net.packets.game.in;
 
 import com.openrac.net.packets.model.InputBuffer;
 import com.openrac.net.packets.out.TimePacket;
+import com.openrac.server.Session;
 import com.openrac.server.net.Connection;
 import com.openrac.server.net.packets.model.IncomingPacket;
 import com.openrac.utils.Clock;
@@ -27,6 +28,15 @@ public class IncomingTimePacket extends IncomingPacket {
 
     @Override
     public void handle(Connection connection, InputBuffer payload) {
-        connection.getSession().send(new TimePacket(payload.readLong(), Clock.now()));
+        Session session = connection.getSession();
+        long mark = payload.readLong();
+        long now = Clock.now();
+        if (session.filters() && mark == -1 && payload.size() == Long.BYTES) {
+            session.latency.echo(payload.readLong(), now);
+            return;
+        }
+        TimePacket reply = new TimePacket(mark, now);
+        if (session.filters()) reply.writeLong(session.latency.challenge(now));
+        session.send(reply);
     }
 }

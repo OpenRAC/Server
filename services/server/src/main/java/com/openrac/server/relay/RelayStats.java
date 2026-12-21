@@ -1,5 +1,6 @@
 package com.openrac.server.relay;
 
+import com.openrac.server.hub.Telemetry;
 import com.openrac.server.Constants;
 import com.openrac.server.Session;
 import com.openrac.server.party.Party;
@@ -7,6 +8,9 @@ import com.openrac.utils.logger.Log;
 import com.openrac.utils.logger.LogThrottle;
 
 import java.util.Locale;
+import java.util.Map;
+import java.util.HashMap;
+import java.util.concurrent.atomic.LongAdder;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicLongArray;
 
@@ -17,6 +21,10 @@ import java.util.concurrent.atomic.AtomicLongArray;
  */
 
 public class RelayStats {
+    private final Map<String, LongAdder> other = new java.util.concurrent.ConcurrentHashMap<>();
+    public final LongAdder totalIn = new LongAdder();
+    public final LongAdder totalOut = new LongAdder();
+    private final AtomicLongArray lifetime = new AtomicLongArray(DropReason.values().length);
     private final AtomicLong framesIn = new AtomicLong();
     private final AtomicLong bytesIn = new AtomicLong();
     private final AtomicLong framesOut = new AtomicLong();
@@ -33,6 +41,7 @@ public class RelayStats {
      */
 
     public void received(RelayFrame frame) {
+        totalIn.increment();
         framesIn.incrementAndGet();
         bytesIn.addAndGet(frame.getLength());
     }
@@ -43,6 +52,7 @@ public class RelayStats {
      */
 
     public void sent(RelayFrame frame) {
+        totalOut.increment();
         framesOut.incrementAndGet();
         bytesOut.addAndGet(frame.getLength());
     }
@@ -66,6 +76,8 @@ public class RelayStats {
      */
 
     public void drop(DropReason reason, RelayFrame frame, Session receiver) {
+        lifetime.incrementAndGet(reason.ordinal());
+        Telemetry.refuse(frame.getSender(), reason.name(), frame.getChannel() == null ? "OTHER" : frame.getChannel().name());
         drops.incrementAndGet(reason.ordinal());
 
         long held = dropLines.pass();
@@ -84,6 +96,30 @@ public class RelayStats {
 
         Log.warning("Relay drop (" + reason.name().toLowerCase(Locale.ROOT) + "): from session " + sender.getId() + " (" + sender.getName() + ")" + to + " "
                 + where + ", " + frame.describe() + "; " + held + " more drops since the last line.");
+    }
+
+    /**
+     * @param sender Authenticated sender.
+     * @param channel Source subsystem.
+     * @param reason Internal reason, independent of client input.
+     */
+
+    public void reject(Session sender, String channel, String reason) {
+        String code = channel + "_" + reason.toUpperCase(Locale.ROOT).replace('-', '_');
+        other.computeIfAbsent(code, ignored -> new LongAdder()).increment();
+        Telemetry.refuse(sender, code, channel);
+    }
+
+    /** @return Nonzero lifetime drops, unaffected by the statistics logger. */
+
+    public Map<String, Long> losses() {
+        Map<String, Long> losses = new HashMap<>();
+        for (DropReason reason : DropReason.values()) {
+            long count = lifetime.get(reason.ordinal());
+            if (count > 0) losses.put(reason.name(), count);
+        }
+        other.forEach((reason, count) -> losses.put(reason, count.sum()));
+        return losses;
     }
 
     /**

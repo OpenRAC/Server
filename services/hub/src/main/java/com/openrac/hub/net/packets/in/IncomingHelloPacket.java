@@ -1,11 +1,17 @@
 package com.openrac.hub.net.packets.in;
 
+import com.openrac.net.packets.out.UiPacket;
+import com.openrac.net.packets.model.Admin;
+import com.openrac.hub.admin.AdminController;
 import com.openrac.hub.Constants;
 import com.openrac.hub.net.Connection;
 import com.openrac.hub.net.packets.model.IncomingPacket;
 import com.openrac.identity.Login;
 import com.openrac.identity.ServerKeys;
+import com.openrac.hub.indexer.Ingest;
+import com.openrac.hub.stats.StatsController;
 import com.openrac.net.NetworkConstants;
+import com.openrac.net.packets.Opcodes;
 import com.openrac.net.packets.model.AdmissionPolicy;
 import com.openrac.net.packets.model.HelloDetails;
 import com.openrac.net.packets.model.InputBuffer;
@@ -58,18 +64,31 @@ public class IncomingHelloPacket extends IncomingPacket {
         HelloDetails details = HelloDetails.read(payload);
 
         // Clients the admission policy refuses get no guest session.
-        if (!AdmissionPolicy.admit(connection.getChannel(), payload)) return;
+        if (!AdminController.admit(connection.getChannel())) return;
+
+        if (!AdmissionPolicy.admit(connection.getChannel(), payload)) {
+            AdminController.publish(0, new Admin.Event(Admin.Kind.MOD_REFUSAL, "", 0, 0, "MODS", "HELLO", 1, 0, System.currentTimeMillis()));
+            return;
+        }
         int keys = Login.feature(connection.getChannel(), ServerKeys.forChannel(connection.getChannel()), details.features());
 
         connection.setGuest(true);
 
         int id = nextGuestId.getAndIncrement();
 
-        Log.info("Guest " + id + " (" + name + ", version " + version + ") from " + connection.getChannel().remoteAddress() + ".");
+        Log.info("Guest " + id + " (" + name + ", version " + version + ") connection=" + connection.getChannel().id().asShortText() + ".");
 
         connection.getContext().write(new HelloPacket(id));
 
         // The hub takes no datagrams, so token and port are 0.
         connection.getContext().writeAndFlush(new UdpPacket(0, 0, NetworkConstants.FEATURE_REGIONS | NetworkConstants.FEATURE_SERVERS | keys, 0));
+        String motd = AdminController.policy().settings().motd();
+        if (!motd.isEmpty()) connection.getContext().writeAndFlush(new UiPacket(Opcodes.Ui.NOTICE, motd));
+
+        Ingest index = Ingest.current();
+        // Only opted-in key clients understand verified ladder reads.
+        if (keys != 0 && index != null && (details.features() & NetworkConstants.CLIENT_EXTENDED) != 0
+                && payload.size() == 4 && (payload.readInt() & Opcodes.EXT_RESULTS) != 0)
+            StatsController.verified(connection.getChannel(), index);
     }
 }

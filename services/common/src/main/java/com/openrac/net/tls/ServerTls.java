@@ -32,6 +32,7 @@ public final class ServerTls {
     public static final String PROTOCOL = "TLSv1.3";
     public static final int HANDSHAKE_SECONDS = 5;
 
+    public static final AttributeKey<Integer> handshakeMillis = AttributeKey.valueOf(ServerTls.class, "handshakeMillis");
     private static final AttributeKey<ServerIdentity> signingKey = AttributeKey.valueOf(ServerTls.class, "identity");
     private static final Semaphore handshakes = new Semaphore(Environment.getInt("MAX_HANDSHAKES", 128));
 
@@ -96,6 +97,17 @@ public final class ServerTls {
      */
 
     public ChannelHandler secure(ChannelHandler application, boolean http) {
+        return secure(application, http, allowPlain);
+    }
+
+    /**
+     * @param application Protocol after negotiation.
+     * @param http Whether a refusal needs HTTP framing.
+     * @param allowPlain False for listeners carrying administrative credentials.
+     * @return A transport enforcing the listener's TLS policy.
+     */
+
+    public ChannelHandler secure(ChannelHandler application, boolean http, boolean allowPlain) {
         return new ChannelInitializer<Channel>() {
             /**
              * @param channel The accepted connection.

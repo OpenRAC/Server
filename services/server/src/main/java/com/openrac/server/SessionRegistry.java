@@ -1,9 +1,13 @@
 package com.openrac.server;
 
+import com.openrac.server.party.PartyController;
 import com.openrac.hub.accounts.identity.Profile;
 import com.openrac.identity.Login;
 
 import java.util.Map;
+import java.util.List;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -69,6 +73,14 @@ public class SessionRegistry {
 
     public static Session get(int id) {
         return sessions.get(id);
+    }
+
+    /** @return Connected sessions and slots awaiting resume, once each. */
+
+    public static List<Session> members() {
+        Set<Session> all = new LinkedHashSet<>(sessions.values());
+        PartyController.parties().forEach(party -> all.addAll(party.getMembers()));
+        return List.copyOf(all);
     }
 
     /**

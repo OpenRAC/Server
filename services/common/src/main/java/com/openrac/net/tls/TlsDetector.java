@@ -62,7 +62,7 @@ final class TlsDetector extends ByteToMessageDecoder {
         }
 
         deadline = ctx.executor().schedule(() -> {
-            Log.warning(ctx.channel().remoteAddress() + " exceeded the TLS handshake deadline.");
+            Log.warning(ctx.channel().id().asShortText() + " exceeded the TLS handshake deadline.");
             ctx.close();
         }, ServerTls.HANDSHAKE_SECONDS, TimeUnit.SECONDS);
         ctx.channel().closeFuture().addListener(done -> release());
@@ -85,14 +85,18 @@ final class TlsDetector extends ByteToMessageDecoder {
 
         // A failed TLS handshake can never enter the legacy decoder.
         if (input.getUnsignedByte(offset) == HANDSHAKE && input.getUnsignedByte(offset + 1) == TLS_MAJOR) {
+            long started = System.nanoTime();
             SslHandler tls = context.newHandler(ctx.alloc());
 
             tls.setHandshakeTimeout(ServerTls.HANDSHAKE_SECONDS, TimeUnit.SECONDS);
             tls.handshakeFuture().addListener(result -> {
                 release();
                 // The packet handlers log errors for failed handshakes.
-                if (result.isSuccess()) Log.info(ctx.channel().remoteAddress() + " negotiated " + tls.engine().getSession().getProtocol() + ".");
-                else ctx.close();
+                if (result.isSuccess()) {
+                    // TLS 1.3 completes one round trip after ClientHello.
+                    ctx.channel().attr(ServerTls.handshakeMillis).set((int) TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
+                    Log.info(ctx.channel().id().asShortText() + " negotiated " + tls.engine().getSession().getProtocol() + ".");
+                } else ctx.close();
             });
 
             // Replacement forwards the entire buffered ClientHello to SslHandler.

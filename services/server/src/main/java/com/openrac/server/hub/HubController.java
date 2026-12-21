@@ -1,5 +1,7 @@
 package com.openrac.server.hub;
 
+import com.openrac.server.moderation.AdminService;
+import com.openrac.server.ui.UiController;
 import io.netty.bootstrap.Bootstrap;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelFutureListener;
@@ -11,7 +13,11 @@ import io.netty.channel.EventLoopGroup;
 import io.netty.channel.socket.nio.NioSocketChannel;
 import io.netty.handler.ssl.SslContext;
 import io.netty.handler.ssl.SslHandler;
+import io.netty.util.AttributeKey;
 
+import com.openrac.net.packets.model.Admin;
+import com.openrac.net.packets.out.AdminPacket;
+import com.openrac.system.Environment;
 import com.openrac.net.netty.PacketChannelInitializer;
 import com.openrac.net.netty.handlers.PacketHandler;
 import com.openrac.net.packets.Opcodes;
@@ -47,6 +53,9 @@ public class HubController {
     private static final Map<Integer, Session> pending = new ConcurrentHashMap<>();
     private static final AtomicInteger nextRequest = new AtomicInteger(1);
 
+    private static final AttributeKey<Admin.Scores> scores = AttributeKey.valueOf(HubController.class, "scores");
+    private static volatile int extensions;
+    private static String localCredential = "";
     private static EventLoopGroup group;
     private static SslContext tls;
     private static String host;
@@ -98,13 +107,14 @@ public class HubController {
      */
 
     public static void attach(Channel link) {
+        extensions = 0;
         channel = link;
         warned = false;
 
         // An unnamed server logs under the process's name.
         String title = Constants.SERVER_NAME.isEmpty() ? Constants.NAME : Constants.SERVER_NAME;
 
-        Log.notice("Registering " + title + " in region " + Constants.REGION + " with the hub at " + link.remoteAddress() + ".");
+        Log.notice("Registering " + title + " in region " + Constants.REGION + " with the hub connection=" + link.id().asShortText() + ".");
 
         link.writeAndFlush(getRegistration());
     }
@@ -202,6 +212,8 @@ public class HubController {
         }
 
         link.writeAndFlush(getStatus());
+        if (moderates()) AdminService.retry();
+        if ((extensions & Admin.TELEMETRY_V1) != 0 && link.isWritable()) AdminPacket.send(link, Admin.Op.REPORT, Telemetry.report());
     }
 
     /**
@@ -224,8 +236,12 @@ public class HubController {
         }
 
         // A delayed legacy token cannot replace an authenticated key.
-        if (!session.getPlayerKey().isEmpty()) return;
+        if (!session.getPlayerKey().isEmpty() || session.getAccountId() != 0 || session.getParty() != null) return;
 
+        if (RegionAdmin.policy().limits(accountId, "", session.getInstallId(), session.getChannel().remoteAddress()).banned()) {
+            session.close();
+            return;
+        }
         session.identify(name, "", session.getInstallId(), accountId);
         session.send(new AccountPacket(accountId, name, "", false));
 
@@ -261,14 +277,89 @@ public class HubController {
     }
 
     /**
-     * @return The link to the hub while it is open, else null.
+     * @param link Authenticated channel carrying the original registration.
+     * @param snapshot Scores calculated for that registration alone.
      */
 
+    public static void receiveScores(Channel link, Admin.Scores snapshot) {
+        // A late reply cannot survive reconnecting on a different channel.
+        if (accepts(link) && (extensions & Admin.TRUST_SCORES) != 0) link.attr(scores).set(snapshot);
+    }
+
+    /**
+     * @param account Account verified by the hub or player key login.
+     * @return Whether the current registration can vouch for this account.
+     */
+
+    public static boolean trusted(long account) {
+        Channel link = getLink();
+        // Missing hub state keeps private rooms closed.
+        if (link == null || !accepts(link)) return false;
+
+        Admin.Scores snapshot = link.attr(scores).get();
+        return snapshot != null && snapshot.permits(account, Constants.TRUSTED_MIN_SCORE, System.currentTimeMillis());
+    }
+
+    /** A managed server must still require an audit acknowledgement during a hub outage. */
+    public static boolean requiresAudit() {
+        return Constants.MODE == Mode.ALL || RegionAdmin.enabled() && !Environment.getString("OFFICIAL_SERVER_KEY", "").isEmpty();
+    }
+
+    /** @return Whether the active hub can authorize in-game operations. */
+
+    public static boolean moderates() {
+        Channel link = getLink();
+        return link != null && (extensions & Admin.GAME_ACTIONS) != 0 && accepts(link);
+    }
+
+    /**
+     * Submits an operation over the current authenticated link.
+     * @param action Region decision awaiting audit.
+     */
+
+    public static void submit(Admin.GameAction action) {
+        Channel link = getLink();
+        if (link != null && moderates() && link.isWritable()) AdminPacket.send(link, Admin.Op.GAME, action);
+    }
+
+    /** @return The link to the hub while it is open, else null. */
     private static Channel getLink() {
         Channel link = channel;
 
         // A closed link counts as none.
         return link != null && link.isActive() ? link : null;
+    }
+
+    /**
+     * @param credential In-process region credential for MODE=all.
+     */
+
+    public static void setLocalCredential(String credential) {
+        localCredential = credential;
+    }
+
+    /**
+     * @param link Registration connection.
+     * @param bits Accepted server extensions.
+     */
+
+    public static void negotiate(Channel link, int bits) {
+        // A previous connection cannot publish menus on its replacement.
+        if (link != channel) return;
+
+        extensions = bits;
+        // The menu set is static for the lifetime of this process.
+        if ((bits & Admin.UI_DESCRIPTIONS) != 0) AdminPacket.send(link, Admin.Op.MENUS, UiController.menus());
+    }
+
+    /**
+     * @param link Channel that delivered an operation.
+     * @return Whether the active authenticated hub negotiated administrative actions.
+     */
+
+    public static boolean accepts(Channel link) {
+        SslHandler tls = link.pipeline().get(SslHandler.class);
+        return link == getLink() && tls != null && tls.handshakeFuture().isSuccess() && RegionAdmin.enabled() && (extensions & Admin.ACTIONS) != 0;
     }
 
     /**
@@ -304,8 +395,18 @@ public class HubController {
      */
 
     public static OutgoingPacket getRegistration() {
-        return new RegisterPacket(Constants.REGION_KEY, Constants.REGION.name(), Constants.REGION_HOST, Constants.PORT, SessionRegistry.getCount(),
-                Constants.SERVER_NAME);
+        RegisterPacket registration = new RegisterPacket(Constants.REGION_KEY, Constants.REGION.name(), Constants.REGION_HOST, Constants.PORT,
+                SessionRegistry.getCount(), Constants.SERVER_NAME);
+        int bits = Admin.TELEMETRY_V1 | Admin.UI_DESCRIPTIONS;
+        // Only opted-in regions can receive the hub's private projections.
+        if (RegionAdmin.enabled()) {
+            bits |= Admin.ACTIONS | Admin.GAME_ACTIONS;
+            if (Constants.TRUSTED_MIN_SCORE > 0 && Constants.TRUSTED_MIN_SCORE <= 100) bits |= Admin.TRUST_SCORES;
+        }
+        registration.writeInt(bits);
+        registration.writeString(Constants.VERSION);
+        registration.writeString(Constants.MODE == Mode.ALL ? localCredential : Environment.getString("OFFICIAL_SERVER_KEY", ""));
+        return registration;
     }
 
     /**

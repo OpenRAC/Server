@@ -24,6 +24,11 @@ are skipped otherwise (`TEST_DATABASE_USER` defaults to `openrac`):
 TEST_DATABASE_URL=jdbc:postgresql://localhost:5432/openrac_test TEST_DATABASE_PASSWORD=... ./gradlew :hub:test
 ```
 
+For an embedded PostgreSQL server multiplexing several sockets onto one backend, export
+`FLYWAY_POSTGRESQL_TRANSACTIONAL_LOCK=false` so Flyway holds a session advisory lock.
+Use the default transaction lock on a normal PostgreSQL server. On macOS export
+`JAVA_TOOL_OPTIONS=-Djava.io.tmpdir=/tmp` to keep local socket names short.
+
 | Module | Tests |
 |---|---|
 | `:common` | `PacketCodecTests`, `RateLimitTests`, `RegionsTests`, `limits/ConnectionLimitTests`, `system/EnvironmentTests`; the shared embedded peer is in `src/testFixtures` (`EmbeddedPeer`) |

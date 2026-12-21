@@ -9,6 +9,8 @@ import com.openrac.net.packets.model.OutgoingPacket;
  */
 
 public class ErrorPacket extends OutgoingPacket {
+    private final Opcodes.Error reason;
+
     /**
      * Creates an error packet.
      * @param reason Why the request was refused.
@@ -16,6 +18,7 @@ public class ErrorPacket extends OutgoingPacket {
 
     public ErrorPacket(Opcodes.Error reason) {
         super(Packets.ERROR.ordinal(), reason.ordinal());
+        this.reason = reason;
     }
 
     /**
@@ -28,5 +31,11 @@ public class ErrorPacket extends OutgoingPacket {
         this(reason);
 
         writeString(detail);
+    }
+
+    /** @return The public error code without the accompanying detail. */
+
+    public Opcodes.Error getReason() {
+        return reason;
     }
 }

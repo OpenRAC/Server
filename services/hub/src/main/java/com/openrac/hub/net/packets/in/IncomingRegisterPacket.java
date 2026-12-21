@@ -1,8 +1,12 @@
 package com.openrac.hub.net.packets.in;
 
 import io.netty.channel.ChannelFutureListener;
+import io.netty.handler.ssl.SslHandler;
 
+import com.openrac.net.packets.model.Admin;
+import com.openrac.hub.admin.AdminController;
 import com.openrac.hub.Constants;
+import com.openrac.hub.indexer.Ingest;
 import com.openrac.hub.net.Connection;
 import com.openrac.hub.net.packets.model.IncomingPacket;
 import com.openrac.hub.servers.GameServer;
@@ -69,7 +73,7 @@ public class IncomingRegisterPacket extends IncomingPacket {
         }
 
         // A keyed hub lists only its operators' servers.
-        if (!Constants.REGION_KEY.isEmpty() && !Constants.REGION_KEY.equals(key)) {
+        if (!Constants.REGION_KEY.isEmpty() && !AdminController.matches(Constants.REGION_KEY, key)) {
             refuse(connection, Opcodes.Error.REGION_KEY);
             return;
         }
@@ -77,6 +81,19 @@ public class IncomingRegisterPacket extends IncomingPacket {
         // A server on the hub's own network leaves players the hub's address.
         if (host.isEmpty() && connection.getChannel().remoteAddress() instanceof InetSocketAddress remote && !isPrivate(remote.getAddress()))
             host = remote.getAddress().getHostAddress();
+
+        // Only TLS peers can negotiate the optional service extensions.
+        SslHandler tls = connection.getChannel().pipeline().get(SslHandler.class);
+        boolean extended = payload.size() > 0 && tls != null && tls.handshakeFuture().isSuccess();
+        int capabilities = extended ? payload.readInt() & (Admin.TELEMETRY_V1 | Admin.ACTIONS | Admin.GAME_ACTIONS | Admin.TRUST_SCORES | Admin.UI_DESCRIPTIONS) : 0;
+        String version = extended ? payload.readStrictString(32) : "";
+        boolean official = extended && AdminController.official(payload.readStrictString(256));
+        // Self-reported telemetry must never be able to create an operator audit entry.
+        if (!official || (capabilities & Admin.ACTIONS) == 0) capabilities &= ~(Admin.GAME_ACTIONS | Admin.TRUST_SCORES);
+        if (extended && (payload.size() != 0 || !Utils.isPrintable(version, 32) || (capabilities & Admin.TELEMETRY_V1) == 0)) {
+            connection.reject("sent invalid server extensions");
+            return;
+        }
 
         GameServer server = ServerController.add(connection.getChannel(), region.name(), name, host, port, players, Clock.now());
 
@@ -87,7 +104,15 @@ public class IncomingRegisterPacket extends IncomingPacket {
         }
 
         connection.setServer(server);
-        connection.getContext().writeAndFlush(new HubPacket(server.getId()));
+        server.negotiate(version, capabilities, official);
+        HubPacket registered = new HubPacket(server.getId());
+        if (extended) registered.writeInt(capabilities);
+
+        // The result schema follows any negotiated admin mask.
+        if (Ingest.current() != null) registered.writeUnsignedByte(Opcodes.RESULT_SCHEMA);
+
+        connection.getContext().writeAndFlush(registered);
+        AdminController.synchronize(server);
     }
 
     /**
@@ -97,7 +122,7 @@ public class IncomingRegisterPacket extends IncomingPacket {
      */
 
     private void refuse(Connection connection, Opcodes.Error reason) {
-        Log.warning(connection.getChannel().remoteAddress() + " was refused as a server: " + reason + ".");
+        Log.warning(connection.getChannel().id().asShortText() + " was refused as a server: " + reason + ".");
 
         connection.getContext().writeAndFlush(new ErrorPacket(reason)).addListener(ChannelFutureListener.CLOSE);
     }

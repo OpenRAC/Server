@@ -77,6 +77,7 @@ public record RelayState(SecureDatagram link, int generation, int sequence, long
             if (recipient != null && recipient.state()) {
                 // A confirmed UDP path carries the envelope directly.
                 if (recipient.sendState(body, now)) {
+                    member.metrics.udp.increment();
                     member.getStats().sent(original);
                     transport = "udp";
                 } else {
@@ -86,6 +87,7 @@ public record RelayState(SecureDatagram link, int generation, int sequence, long
                         packet.writeBytes(body);
                         fallback = new RelayFrame(original.getSender(), payload, packet);
                     }
+                    member.metrics.fallback.increment();
                     member.relay(fallback);
                     transport = "tcp";
                 }
@@ -99,6 +101,7 @@ public record RelayState(SecureDatagram link, int generation, int sequence, long
                 transport = "typed";
             } else {
                 // Ports predating RELAY_KINDS only understand kind 1, without the send flags.
+
                 // The legacy frame is built once for every such receiver.
                 if (legacy == null) legacy = original.legacy(payload);
                 member.relay(legacy);

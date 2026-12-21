@@ -51,8 +51,8 @@ public abstract class PacketHandler extends SimpleChannelInboundHandler<ByteBuff
     @Override
     public void exceptionCaught(ChannelHandlerContext ctx, Throwable cause) {
         // A peer dropping the link is routine, not a server error.
-        if (cause instanceof IOException) Log.info("Connection from " + ctx.channel().remoteAddress() + " lost: " + cause.getMessage() + ".");
-        else Log.error("Error on " + ctx.channel().remoteAddress() + ", closing: " + cause.getMessage());
+        if (cause instanceof IOException) Log.info("Connection " + ctx.channel().id().asShortText() + " lost: " + cause.getClass().getSimpleName() + ".");
+        else Log.error("Error on " + ctx.channel().id().asShortText() + ", closing: " + cause.getClass().getSimpleName());
 
         ctx.close();
     }
@@ -64,7 +64,7 @@ public abstract class PacketHandler extends SimpleChannelInboundHandler<ByteBuff
      */
 
     public static void reject(ChannelHandlerContext ctx, String reason) {
-        Log.warning(ctx.channel().remoteAddress() + " " + reason + ", closing.");
+        Log.warning(ctx.channel().id().asShortText() + " " + reason + ", closing.");
 
         ctx.close();
     }
