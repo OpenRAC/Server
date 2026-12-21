@@ -25,6 +25,18 @@ public class Database implements AutoCloseable {
      */
 
     public Database(String url, String user, String password, int size) {
+        this(url, user, password, size, true);
+    }
+
+    /**
+     * @param url PostgreSQL JDBC URL.
+     * @param user Database user.
+     * @param password Database credential.
+     * @param size Maximum connections.
+     * @param migrate Only the hub applies schema changes.
+     */
+
+    public Database(String url, String user, String password, int size, boolean migrate) {
         HikariConfig config = new HikariConfig();
 
         config.setJdbcUrl(url);
@@ -42,6 +54,8 @@ public class Database implements AutoCloseable {
         config.setKeepaliveTime(30_000);
 
         pool = new HikariDataSource(config);
+
+        if (!migrate) return;
 
         int applied = Flyway.configure().dataSource(pool).locations("classpath:db/migration").load().migrate().migrationsExecuted;
 

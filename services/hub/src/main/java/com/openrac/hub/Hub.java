@@ -9,6 +9,8 @@ import io.netty.channel.nio.NioIoHandler;
 import io.netty.channel.socket.nio.NioServerSocketChannel;
 import io.netty.util.concurrent.Future;
 
+import com.openrac.hub.admin.Policies;
+import com.openrac.hub.admin.AdminController;
 import com.openrac.hub.accounts.AccountController;
 import com.openrac.hub.accounts.PostgresAccountStore;
 import com.openrac.hub.accounts.identity.NameArchive;
@@ -108,6 +110,7 @@ public class Hub {
 
             Sql sql = new Sql(database.getPool());
 
+            AdminController.install(Policies.load(sql));
             AccountController.setStore(new PostgresAccountStore(sql));
             StatsController.setStore(new PostgresStatsStore(sql));
         }

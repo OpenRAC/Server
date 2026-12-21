@@ -20,6 +20,9 @@ public class MemoryAccountStore implements AccountStore {
     private final Map<Long, Account> byId = new HashMap<>();
     private final Map<String, Held> sessions = new HashMap<>(); // Keyed by token hash.
 
+    private final Map<Long, String> keys = new HashMap<>();
+    private final Map<Long, Instant> created = new HashMap<>();
+    private final Map<Long, Instant> logins = new HashMap<>();
     private final List<String> log = new ArrayList<>();
     private long nextId = 1;
 
@@ -40,6 +43,8 @@ public class MemoryAccountStore implements AccountStore {
 
             byName.put(fold(account.name()), account);
             byId.put(account.id(), account);
+            keys.put(account.id(), profile.root());
+            created.put(account.id(), Instant.now());
         });
         for (long index = 1; index <= verified.size(); index++) log.add(verified.entry(index));
     }
@@ -96,6 +101,8 @@ public class MemoryAccountStore implements AccountStore {
 
             byName.put(fold(account.name()), account);
             byId.put(id, account);
+            keys.put(id, profile.root());
+            created.putIfAbsent(id, Instant.now());
         }
 
         log.add(entry);
@@ -127,17 +134,30 @@ public class MemoryAccountStore implements AccountStore {
 
         byName.put(fold(name), account);
         byId.put(account.id(), account);
+        created.put(account.id(), Instant.now());
 
         return account;
     }
 
     /**
-     * Nothing to note: memory keeps no login times.
+     * Records the most recent login for local operators.
      * @param accountId The account that logged in.
      */
 
     @Override
-    public void touch(long accountId) {}
+    public synchronized void touch(long accountId) {
+        logins.put(accountId, Instant.now());
+    }
+
+    /** @return The co-located hub's ephemeral directory. */
+
+    public synchronized List<Entry> entries() {
+        return byId.values().stream().map(account -> new Entry(account, keys.get(account.id()), created.get(account.id()), logins.get(account.id()))).toList();
+    }
+
+    /** Local projection used when no PostgreSQL database exists. */
+
+    public record Entry(Account account, String key, Instant created, Instant login) {}
 
     /**
      * Starts a session.
