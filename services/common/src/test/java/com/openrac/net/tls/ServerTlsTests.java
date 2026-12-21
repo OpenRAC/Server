@@ -46,6 +46,25 @@ public class ServerTlsTests {
     }
 
     /**
+     * A generated certificate names the loopback addresses, so a panel on the same host can verify the name.
+     */
+
+    @Nested
+    @DisplayName("Generated certificate")
+    class CertificateTests {
+        @Test
+        @DisplayName("names localhost, 127.0.0.1 and ::1")
+        void testNames() throws Exception {
+            TlsCertificate files = TlsCertificate.load(data, "", "");
+            java.util.Set<String> names = new java.util.HashSet<>();
+
+            for (java.util.List<?> entry : TlsCertificate.getLeaf(files.chain()).getSubjectAlternativeNames()) names.add(entry.get(1).toString());
+
+            Assertions.assertTrue(names.containsAll(java.util.List.of("localhost", "127.0.0.1", "0:0:0:0:0:0:0:1")), names.toString());
+        }
+    }
+
+    /**
      * Each peer has to negotiate before its first application byte.
      */
 
