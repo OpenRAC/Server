@@ -112,7 +112,7 @@ class BanListTests {
             store.add("one", URL, first.publicKey());
             Assertions.assertNull(store.finish(before, new ListFetcher.Response(200, null, doc), now * 1000));
             Assertions.assertEquals("ROLLBACK", receive("one", doc));
-            storage.sql.update("INSERT INTO bans VALUES ('local', 'PLAYER_KEY', ?, 'Test', 1, 1, ?, NULL)", ROOT, Long.MAX_VALUE);
+            Moderation.ban(storage.sql, "local", "PLAYER_KEY", ROOT, "Test", 1, 1, Long.MAX_VALUE, "");
             store.exception("one", ROOT, true);
             store.remove("one");
             Assertions.assertEquals(Long.MAX_VALUE, limits().ban());

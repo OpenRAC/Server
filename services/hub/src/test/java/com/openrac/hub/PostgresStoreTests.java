@@ -216,7 +216,10 @@ public class PostgresStoreTests {
                 Directory restarted = new Directory(accounts, authority);
                 Assertions.assertThrows(IllegalArgumentException.class, () -> restarted.request(update, "", 101));
                 Assertions.assertEquals(1, sql.queryOne("SELECT COUNT(*) FROM social_home", row -> row.getInt(1)).intValue());
-                Assertions.assertThrows(IllegalStateException.class, () -> new Directory(accounts, TestKeys.create()));
+                // Journal verification precedes opening encrypted social data.
+                TestKeys other = TestKeys.create();
+                Assertions.assertThrows(IllegalArgumentException.class, () -> new Directory(accounts, other));
+                Assertions.assertThrows(IllegalStateException.class, () -> accounts.homes().load(other, (slot, value) -> Assertions.fail()));
             } finally {
                 isolated.clean();
             }

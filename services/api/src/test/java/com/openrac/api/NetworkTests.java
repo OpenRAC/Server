@@ -183,6 +183,9 @@ class NetworkTests {
             Assertions.assertEquals(target, proof.readInt());
             Assertions.assertEquals(123, proof.readInt());
             Assertions.assertEquals(target, receive(staff, Packets.CHAT2).readInt());
+            // The author receives the same chat and recipient-bound receipt.
+            Assertions.assertEquals(target, party(subject, Opcodes.Party.EVIDENCE).readInt());
+            Assertions.assertEquals(target, receive(subject, Packets.CHAT2).readInt());
             for (Admin.Operation op : java.util.List.of(Admin.Operation.REPORT, Admin.Operation.MUTE_VOICE, Admin.Operation.MUTE_CHAT)) {
                 PartyPacket action = new PartyPacket(Opcodes.Party.ACTION);
                 action.writeUnsignedByte(op.ordinal());
