@@ -29,6 +29,11 @@ final class Rac3Relay {
     private boolean started;
     private boolean individual;
 
+    /** Zero disables markers while settings are absent or deathmatch is individual. */
+    int pingMap() {
+        return individual ? 0 : map;
+    }
+
     boolean individual() {
         return individual;
     }
@@ -297,14 +302,14 @@ final class Rac3Relay {
             Log.debug("Roster party=" + party.getCode() + " session=" + (slots[i] == null ? 0 : slots[i].getId())
                     + " slot=" + i + " team=" + sides[i]);
         }
-        if (changed) party.publishRoster();
-
+        changed |= map != level;
         revision = next;
         if (settings == 0) objectLog("create", party.getHost(), id, -1);
         settings = id;
         map = level;
         mode = game;
         started = m.half(256) >= 7;
+        if (changed) party.publishRoster();
         return true;
     }
 

@@ -22,6 +22,7 @@ import java.net.InetAddress;
 public class Connection {
     private final ChannelHandlerContext context;
 
+    private final RateLimit pingLimit = new RateLimit(12, 6);
     private final RateLimit cardLimit = new RateLimit(1, 0.5);
     private final RateLimit chatLimit = new RateLimit(Constants.CHAT_BURST, Constants.CHAT_PER_SECOND);
     private final RateLimit partyLimit = new RateLimit(Constants.PARTY_BURST, Constants.PARTY_PER_SECOND);
@@ -133,6 +134,11 @@ public class Connection {
 
     public InetAddress getAddress() {
         return address;
+    }
+
+    /** A separate ingress bound for malformed markers and repeated cancels. */
+    public RateLimit getPingLimit() {
+        return pingLimit;
     }
 
     /** @return One player card every two seconds. */

@@ -24,7 +24,7 @@ import java.util.Set;
 
 public class PacketRouterTests {
     private static final Set<Packets> FROM_PLAYERS = EnumSet.of(Packets.HELLO, Packets.PARTY, Packets.CHAT, Packets.DATA, Packets.RELAY,
-            Packets.ACCOUNT, Packets.TIME, Packets.UI, Packets.INTEGRITY, Packets.CHAT2, Packets.CARD, Packets.RELAY_STATE);
+            Packets.ACCOUNT, Packets.TIME, Packets.UI, Packets.INTEGRITY, Packets.CHAT2, Packets.CARD, Packets.RELAY_STATE, Packets.PING);
     private static final Set<Packets> FROM_HUB = EnumSet.of(Packets.HUB, Packets.ERROR);
 
     @Nested
@@ -74,6 +74,7 @@ public class PacketRouterTests {
             Assertions.assertSame(connection.getChatLimit(), PacketRouter.getGame(Packets.CHAT2).getRateLimit(connection));
             assertBurst(PacketRouter.getGame(Packets.CHAT), connection, Constants.CHAT_BURST);
             assertBurst(PacketRouter.getGame(Packets.CARD), connection, 1);
+            assertBurst(PacketRouter.getGame(Packets.PING), connection, 12);
             assertBurst(PacketRouter.getGame(Packets.PARTY), connection, Constants.PARTY_BURST);
             assertBurst(PacketRouter.getGame(Packets.DATA), connection, Constants.DATA_BURST);
             assertBurst(PacketRouter.getGame(Packets.TIME), connection, Constants.TIME_BURST);

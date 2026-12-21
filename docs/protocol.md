@@ -444,8 +444,9 @@ sender name or team assignment.
 ## Secure UDP and party voice
 
 The game connection can set HELLO bit 7 (128) and append **one big-endian u32 after the
-mod-state string**. Bit 0 requests secure datagrams, bit 1 requests voice and bit 2
-requests [RAC3 movement](#rac3-movement-over-secure-udp). The hub needs none of
+mod-state string**. Bit 0 requests secure datagrams, bit 1 requests voice, bit 2
+requests [RAC3 movement](#rac3-movement-over-secure-udp) and bit 3 requests
+[reliable team pings](#rac3-team-pings). The hub needs none of
 these extensions. Old game servers can stop at the mod declaration.
 The UDP offer, policy and chat byte stay unchanged. Absence of the following
 TLS packet means no secure UDP. An ordinary UDP token never authorizes voice.
@@ -502,7 +503,7 @@ and reason. Verbose logs identify deliveries without audio or key material.
 
 ## RAC3 movement over secure UDP
 
-The game requests extension mask 7. Packet 20 must grant both secure datagrams and
+The game requests extension mask 15. The low three bits retain their mask 7 meanings. Packet 20 must grant both secure datagrams and
 movement (mask 5) on the authenticated game connection. Movement works with voice
 off and without a chat subscription. Without this negotiation use the ordinary TCP
 RELAY (7), accepting both the original kind 1 and typed kind 10. The old token-based
@@ -560,3 +561,25 @@ A new generation invalidates old queued movement. The UDP reader retains at most
 256 samples for less than 500 ms during stalls. State cannot consume or cancel a
 wide companion. Between a host's two reliable halves, skip delayed host movement
 for older receivers that cannot distinguish it from the next TCP 7 record.
+
+## RAC3 team pings
+
+A game HELLO with CLIENT_CHAT and extension bit 3 (8) requests reliable PING (TCP id 24).
+After ROSTER, a five-byte PING from the server advertises support and carries
+a big-endian generation u32 and settings level u8. Zero disables markers. A new
+match, host, membership, team or map retires the old generation. This exchange
+is independent of UDP setup. Clients without this bit receive no PING frames.
+
+A request is exactly 12 bytes, in network order. It contains generation u32,
+nonzero marker id u8, flags u8 and x, y, z as three u16 values in 1/32 world
+units (0 through 32768 inclusive). Flags bits 0-1 select Go, Enemy, Help or
+Item. Bit 2 cancels and bits 3-7 select the local player. The server prepends
+the session u32 and echoes accepted markers to all eligible teammates including
+the sender. One shared display requires all seats on the same team. Individual
+deathmatch, staging, missing seats and other parties have no audience.
+
+Only the owning local player can cancel an id. A new tap within one world unit
+of a live point also cancels it even before its echo. The server sends the
+original id, kind and position on cancel. Each local player may create one
+marker per second and keep three for six seconds. Cancellation does not refund
+the second. Recipients expire markers locally and may mute pings independently.

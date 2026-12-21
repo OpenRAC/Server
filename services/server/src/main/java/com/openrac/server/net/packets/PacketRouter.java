@@ -10,6 +10,7 @@ import com.openrac.server.net.packets.game.in.IncomingDataPacket;
 import com.openrac.server.net.packets.game.in.IncomingHelloPacket;
 import com.openrac.server.net.packets.game.in.IncomingPartyPacket;
 import com.openrac.server.net.packets.game.in.IncomingRelayPacket;
+import com.openrac.server.party.PingRouter;
 import com.openrac.server.net.packets.game.in.IncomingIntegrityPacket;
 import com.openrac.server.net.packets.game.in.IncomingTimePacket;
 import com.openrac.server.net.packets.game.in.IncomingUiPacket;
@@ -35,6 +36,7 @@ public class PacketRouter {
         game.put(Packets.CHAT, new IncomingChatPacket(false));
         game.put(Packets.CHAT2, new IncomingChatPacket(true));
         game.put(Packets.CARD, new IncomingCardPacket());
+        game.put(Packets.PING, new PingRouter());
         game.put(Packets.DATA, new IncomingDataPacket());
         game.put(Packets.RELAY, new IncomingRelayPacket(false));
         game.put(Packets.RELAY_STATE, new IncomingRelayPacket(true));

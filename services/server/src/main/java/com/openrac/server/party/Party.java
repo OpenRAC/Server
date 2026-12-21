@@ -5,6 +5,7 @@ import com.openrac.net.packets.MatchState;
 import com.openrac.net.packets.Opcodes;
 import com.openrac.net.packets.Packets;
 import com.openrac.net.packets.RelayKind;
+import com.openrac.net.packets.model.InputBuffer;
 import com.openrac.net.packets.model.OutgoingPacket;
 import com.openrac.net.packets.model.OutputBuffer;
 import com.openrac.net.packets.out.ErrorPacket;
@@ -40,6 +41,7 @@ public class Party {
     private final Map<Session, StateWindow> movement = new HashMap<>();
     private final Set<Session> typed = new HashSet<>();
     private int stateGeneration; // Zero disables the extension in staging.
+    private final PingRouter.Markers pings = new PingRouter.Markers();
     private final VoiceRouter voice = new VoiceRouter();
     private final String code;
     private volatile Session host; // Read from other members' threads, written under the party lock.
@@ -107,12 +109,18 @@ public class Party {
         return gameRelay == null ? -1 : gameRelay.team(member);
     }
 
+    /** The party lock serializes ping delivery with seat changes and generation publication. */
+    synchronized void ping(Session sender, InputBuffer body, long now) {
+        pings.route(this, sender, body, now);
+    }
+
     /** Send membership and settings together, after INFO and SLOTS. */
 
     public synchronized void publishRoster() {
         if (joining.isEmpty()) {
             ChatRouter.roster(this, members);
             publishVoice();
+            if (gameRelay != null) pings.publish(this, gameRelay.pingMap(), false);
         }
     }
 
@@ -229,6 +237,7 @@ public class Party {
     private void refreshState() {
         if (gameRelay == null || state == MatchState.STAGING && stateGeneration == 0) return;
 
+        pings.publish(this, gameRelay.pingMap(), true);
         movement.clear();
         stateGeneration = state == MatchState.STARTED ? nextGeneration.updateAndGet(n -> n == -1 ? 1 : n + 1) : 0;
         OutgoingPacket generation = new OutgoingPacket(Packets.STATE_GENERATION.ordinal());

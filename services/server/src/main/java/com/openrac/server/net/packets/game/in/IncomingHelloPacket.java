@@ -88,7 +88,8 @@ public class IncomingHelloPacket extends IncomingPacket {
 
         session.setClient(protocol, build, region, width);
         if ((features & NetworkConstants.CLIENT_INTEGRITY) != 0) session.enableDataChecks();
-        if (keyFeature != 0) session.setExtensions(extensions);
+        // Team markers use the TCP roster even on a chat server without key login.
+        session.setExtensions(keyFeature != 0 ? extensions : extensions & NetworkConstants.EXT_PING);
         connection.setSession(session);
 
         Log.info("Session " + session.getId() + " (" + name + ", version " + version + ", protocol " + protocol + ", " + region + ", width " + width

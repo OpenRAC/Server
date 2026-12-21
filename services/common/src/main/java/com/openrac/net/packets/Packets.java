@@ -29,7 +29,8 @@ public enum Packets {
     SECURE_UDP,
     VOICE_ROSTER,
     RELAY_STATE,
-    STATE_GENERATION;
+    STATE_GENERATION,
+    PING;
 
     /**
      * Resolves a packet from its id.
