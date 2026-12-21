@@ -43,27 +43,20 @@ final class Passwords {
     }
 
     /** Never stall the membership lock or the Netty event loop doing a password derivation. */
-    static void compute(Session session, Runnable task) {
-        compute(session, () -> {
-            task.run();
-            return null;
-        }, error -> {
-            if (error != null) AdmissionPolicy.refuse(session, error);
-        });
-    }
-
-    static void compute(Session session, Supplier<Opcodes.Error> task, Consumer<Opcodes.Error> done) {
-        if (!workers.tryAcquire()) {
-            done.accept(Opcodes.Error.TRY_LATER);
-            return;
-        }
+    static boolean compute(Session session, Runnable task) {
+        if (!workers.tryAcquire()) return false;
         Thread.startVirtualThread(() -> {
             try {
-                if (session.getChannel().isActive()) done.accept(task.get());
+                if (session.getChannel().isActive()) task.run();
             } finally {
                 workers.release();
             }
         });
+        return true;
+    }
+
+    static void compute(Session session, Supplier<Opcodes.Error> task, Consumer<Opcodes.Error> done) {
+        if (!compute(session, () -> done.accept(task.get()))) done.accept(Opcodes.Error.TRY_LATER);
     }
 
     /** Reserve a failure before expensive work to bound simultaneous guesses. Refund success. */

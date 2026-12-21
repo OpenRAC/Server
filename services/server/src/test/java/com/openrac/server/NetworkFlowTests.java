@@ -21,22 +21,23 @@ import com.openrac.hub.accounts.MemoryAccountStore;
 import com.openrac.net.NetworkConstants;
 import com.openrac.net.packets.DiscRegion;
 import com.openrac.net.packets.Opcodes;
-import com.openrac.net.packets.out.HelloPacket;
-import com.openrac.net.packets.out.PartyPacket;
-import com.openrac.server.party.PartyController;
 import com.openrac.net.packets.Packets;
 import com.openrac.net.packets.model.InputBuffer;
 import com.openrac.net.packets.out.AccountPacket;
+import com.openrac.net.packets.out.HelloPacket;
+import com.openrac.net.packets.out.PartyPacket;
 import com.openrac.net.packets.out.RegionsPacket;
 import com.openrac.net.packets.out.ServersPacket;
 import com.openrac.net.tls.ServerTls;
 import com.openrac.server.hub.HubController;
 import com.openrac.server.net.ServerChannelInitializer;
+import com.openrac.server.party.PartyController;
+import com.openrac.system.Environment;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.PrintStream;
 import java.io.InputStream;
+import java.io.PrintStream;
 import java.io.UncheckedIOException;
 import java.net.ServerSocket;
 import java.nio.file.Files;
@@ -303,7 +304,9 @@ public class NetworkFlowTests {
             int features = offer.readUnsignedByte();
             offer.readLong();
             offer.readString();
-            Assertions.assertEquals(NetworkConstants.OFFER_CHAT | NetworkConstants.OFFER_FILTERS, offer.readUnsignedByte());
+            String channel = Environment.getString("SERVER_PASSWORD", "");
+            int expected = NetworkConstants.OFFER_CHAT | NetworkConstants.OFFER_FILTERS;
+            Assertions.assertEquals(channel.isEmpty() ? expected : expected | NetworkConstants.OFFER_LOCKED, offer.readUnsignedByte());
             if ((features & NetworkConstants.FEATURE_KEYS) != 0) {
                 client.send(new AccountPacket(Opcodes.Account.BEGIN));
                 Assertions.assertEquals(Opcodes.Account.CHALLENGE, Opcodes.Account.get(client.receive(Packets.ACCOUNT).readUnsignedByte()));
@@ -312,7 +315,23 @@ public class NetworkFlowTests {
                 client.send(guest);
                 Assertions.assertEquals(Opcodes.Account.LOGGED_IN, Opcodes.Account.get(client.receive(Packets.ACCOUNT).readUnsignedByte()));
             }
+            if (!channel.isEmpty()) {
+                client.send(request(Opcodes.Party.LIST2));
+                Assertions.assertEquals(Opcodes.Error.PARTY_NOT_FOUND, client.receiveError());
+                authenticateChannel(client, "Wrong", Opcodes.Error.ROOM_PASSWORD.ordinal() + 1);
+            }
+            authenticateChannel(client, channel, 0);
             return client;
+        }
+
+        private void authenticateChannel(SocketClient client, String password, int result) {
+            PartyPacket request = new PartyPacket(Opcodes.Party.CHANNEL2);
+            request.writeUnsignedByte(NetworkConstants.POLICY_VERSION);
+            request.writeString(password);
+            client.send(request);
+            InputBuffer answer = client.receive(Packets.PARTY);
+            Assertions.assertEquals(Opcodes.Party.CHANNEL2.ordinal(), answer.readUnsignedByte());
+            Assertions.assertEquals(result, answer.readUnsignedByte());
         }
 
         private PartyPacket request(Opcodes.Party op) {

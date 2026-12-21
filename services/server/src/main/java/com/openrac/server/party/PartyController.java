@@ -64,8 +64,28 @@ public class PartyController {
         return count;
     }
 
+    /** Bind the off-thread verifier to this CREATE. LEAVE and a new request cancel it just like a JOIN. */
+    static synchronized void createLocked(Session session, String name, String family, int players, int size, PartyPolicy policy, String secret) {
+        cancelReservation(session);
+        Object attempt = new Object();
+        String identity = AdmissionPolicy.identity(session);
+        verifying.put(session, attempt);
+        if (!Passwords.compute(session, () -> {
+            PartyPolicy locked = policy.lock(secret);
+            synchronized (PartyController.class) {
+                if (!verifying.remove(session, attempt)) return;
+                if (!identity.equals(AdmissionPolicy.identity(session))) AdmissionPolicy.refuse(session, Opcodes.Error.POLICY_CHANGED);
+                else create2(session, name, family, players, size, locked);
+            }
+        })) {
+            verifying.remove(session, attempt);
+            AdmissionPolicy.refuse(session, Opcodes.Error.TRY_LATER);
+        }
+    }
+
     static synchronized void create2(Session session, String name, String family, int players, int size, PartyPolicy policy) {
         if (!session.getChannel().isActive()) return;
+        cancelReservation(session);
         if (session.getParty() != null || !policy.matches(session.card()) || !AdmissionPolicy.begin(session, Clock.now())) {
             AdmissionPolicy.refuse(session, Opcodes.Error.TRY_LATER);
             return;
@@ -76,6 +96,7 @@ public class PartyController {
 
     /** FIND selects only public unlocked games. Codes and invitations enter the same decision below. */
     static synchronized void request(Session session, String family, int players, String code, int revision, String password) {
+        verifying.remove(session);
         Party party = code.isEmpty() ? parties.values().stream().filter(candidate -> family.equals(candidate.getFamily())
                 && !candidate.policy.hidden() && AdmissionPolicy.check(candidate, session, players, false, false) == null)
                 .findFirst().orElse(null) : parties.get(code);

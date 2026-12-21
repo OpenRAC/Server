@@ -253,6 +253,18 @@ class AdmissionMatrixTests {
     }
 
     @Test
+    void leaveCancelsPendingPrivateCreateBeforePublication() {
+        Session host = user();
+        synchronized (PartyController.class) {
+            // Even a fast worker cannot finish publishing until this command sequence completes.
+            PartyController.createLocked(host, "private", FAMILY, 1, 4, PartyPolicy.OPEN, "secret");
+            assertTrue(PartyController.leave(host));
+            assertFalse(PartyController.leave(host));
+            assertNull(host.getParty());
+        }
+    }
+
+    @Test
     void legacyCodesCannotBypassPolicyAndNewClientsCanJoinLegacyRooms() {
         Session host = user(), legacy = user(), viewer = user();
         legacy.setExtensions(0);

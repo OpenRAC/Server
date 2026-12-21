@@ -170,7 +170,7 @@ public final class AdmissionPolicy {
             String title = description.substring(0, Math.min(description.length(), Constants.MAX_DESCRIPTION_LENGTH));
             if (secret.isEmpty()) PartyController.create2(session, title, family, locals, capacity, policy);
             else if (!secure(session)) refuse(session, Opcodes.Error.SECURE_ONLY);
-            else Passwords.compute(session, () -> PartyController.create2(session, title, family, locals, capacity, policy.lock(secret)));
+            else PartyController.createLocked(session, title, family, locals, capacity, policy, secret);
         } else {
             int route = in.readUnsignedByte();
             String code = in.readStrictString(Constants.CODE_LENGTH).toUpperCase(Locale.ROOT);
