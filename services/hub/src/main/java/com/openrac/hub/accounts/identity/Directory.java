@@ -4,6 +4,7 @@ import at.favre.lib.crypto.bcrypt.BCrypt;
 
 import com.openrac.hub.admin.AdminController;
 import com.openrac.hub.Constants;
+import com.openrac.hub.home.ProfileStore;
 import com.openrac.hub.accounts.Account;
 import com.openrac.hub.accounts.AccountController;
 import com.openrac.hub.accounts.AccountStore;
@@ -28,6 +29,7 @@ public final class Directory {
     private final AccountStore store;
     private final ServerKey key;
     private final NameLog log;
+    private final ProfileStore homes;
     private final Map<String, Integer> legacy = new HashMap<>();
     private final Map<String, Invitation> invitations = new HashMap<>();
 
@@ -43,6 +45,7 @@ public final class Directory {
 
         for (String entry : store.history()) log.accept(entry);
         for (String name : store.legacyNames()) reserve(name);
+        homes = new ProfileStore(key, log, store.homes());
     }
 
     /**
@@ -101,6 +104,20 @@ public final class Directory {
      */
 
     public synchronized String request(String request, String password, long now) {
+        if (request.startsWith("home:")) {
+            Change.require(password.isEmpty(), "invalid");
+            try {
+                return homes.request(request.substring(5), now, (action, candidate) -> {
+                    String root = request.split("\\|", 3)[1];
+                    String body = "openrac-id-v1:" + root + ":" + (log.profile(root).version() + 1)
+                            + ":" + action + ":" + key.publicKey() + ":" + candidate + ":0";
+                    apply(Change.read(body + ":" + key.sign(body.getBytes(StandardCharsets.UTF_8))), "", now);
+                });
+            } catch (IllegalArgumentException e) {
+                com.openrac.utils.logger.Log.debug("home drop");
+                throw e;
+            }
+        }
         Change.require(request.length() <= 1100 && password.length() <= Constants.MAX_PASSWORD_LENGTH, "invalid");
         String[] parts = request.split(":", 2);
 
@@ -117,7 +134,11 @@ public final class Directory {
                 yield check(new String(HexFormat.of().parseHex(fields[0]), StandardCharsets.US_ASCII), fields.length == 2 ? fields[1] : "", now);
             }
             case "status" -> status(log.profile(value));
-            case "apply" -> status(apply(Change.read(value), password, now));
+            case "apply" -> {
+                Change change = Change.read(value);
+                Change.require(!Set.of("pending", "replace").contains(change.action()), "owner");
+                yield status(apply(change, password, now));
+            }
             case "pair" -> invite(value, now);
             case "find" -> lookup(value, now);
             case "owner" -> log.owner(value);
@@ -171,6 +192,9 @@ public final class Directory {
 
     private Profile apply(Change change, String password, long now) {
         Profile before = log.profile(change.root());
+        // Complete an interrupted home transaction before the next identity
+        // event can supersede the corresponding policy change or veto.
+        if (before != null) homes.reconcile(change.root());
 
         // A first claim has no account id yet.
         long id = before == null ? 0 : before.id();
@@ -216,6 +240,7 @@ public final class Directory {
         if (action.equals("migrate")) legacy.computeIfPresent(Names.skeleton(change.text()), (name, count) -> count == 1 ? null : count - 1);
 
         NameFeed.changed();
+        homes.identity(after, change);
         return after;
     }
 
@@ -251,6 +276,11 @@ public final class Directory {
 
     public NameLog getLog() {
         return log;
+    }
+
+    /** Retry signed mirror writes outside the directory lock. */
+    public void replicate() {
+        homes.replicate();
     }
 
     /**

@@ -110,7 +110,7 @@ public class AccountController {
 
                 reply = switch (String.valueOf(code)) {
                     // Only these codes are defined in the protocol.
-                    case "password", "busy", "taken", "close", "owner", "stale", "linked", "expired", "cooldown", "missing", "depth" -> code;
+                    case "quota", "home", "quorum", "wait", "password", "busy", "taken", "close", "owner", "stale", "linked", "expired", "cooldown", "missing", "depth" -> code;
                     default -> "invalid";
                 };
             }

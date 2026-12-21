@@ -16,6 +16,7 @@ import java.util.TreeMap;
 
 final class Certificates {
     private static final int LIMIT = 7168;
+    private final String hub;
     private final MVMap<String, String> paths;
     private final MVMap<String, String> claims;
 
@@ -23,7 +24,8 @@ final class Certificates {
      * @param storage The same transaction as the public profile.
      */
 
-    Certificates(MVStore storage) {
+    Certificates(MVStore storage, String hub) {
+        this.hub = hub;
         paths = storage.openMap("certificates");
         claims = storage.openMap("claimAuthors");
     }
@@ -56,7 +58,7 @@ final class Certificates {
         switch (change.action()) {
             case "start" -> paths.put(change.value(), change.signed());
             case "link" -> paths.put(change.value(), path(change.author()) + "~" + change.signed());
-            case "recover" -> {
+            case "recover", "replace" -> {
                 String first = path(before.devices().iterator().next()).split("~", 2)[0];
 
                 paths.put(change.value(), first + "~" + change.signed());
@@ -78,7 +80,7 @@ final class Certificates {
      * @return The last device in the chain with no name or stats rights.
      */
 
-    static Profile offline(String path) {
+    static Profile offline(String path, String hub) {
         Change.require(path.length() <= LIMIT, "certificate");
         String[] records = path.split("~", -1);
         Change first = Change.read(records[0]);
@@ -89,9 +91,10 @@ final class Certificates {
         for (int index = 1; index < records.length; index++) {
             Change grant = Change.read(records[index]);
             boolean paper = grant.action().equals("recover") && index == 1 && grant.author().equals(start.root());
+            boolean delayed = grant.action().equals("replace") && index == 1 && grant.author().equals(hub);
             boolean linked = grant.action().equals("link") && grant.author().equals(device);
 
-            Change.require((paper || linked) && grant.root().equals(start.root()) && grant.version() > version
+            Change.require((paper || delayed || linked) && grant.root().equals(start.root()) && grant.version() > version
                     && PlayerKeys.valid(grant.value()) && !start.root().equals(grant.value()), "certificate");
             version = grant.version();
             device = grant.value();
@@ -121,7 +124,7 @@ final class Certificates {
 
         Change.require(saved.devices().keySet().equals(profile.devices()), "snapshot");
         saved.devices().forEach((device, path) -> {
-            Profile signer = offline(path);
+            Profile signer = offline(path, hub);
 
             Change.require(signer.root().equals(profile.root()) && signer.devices().contains(device) && signer.version() <= profile.version(), "snapshot");
             paths.put(device, path);
@@ -129,7 +132,7 @@ final class Certificates {
         // The owner of a current claim may since have been revoked.
         if (!profile.claim().isEmpty()) {
             Change claim = Change.read(profile.claim());
-            Profile signer = offline(saved.author());
+            Profile signer = offline(saved.author(), hub);
 
             Change.require(signer.root().equals(profile.root()) && signer.devices().contains(claim.author()) && signer.version() < claim.version(), "snapshot");
             claims.put(profile.root(), saved.author());
