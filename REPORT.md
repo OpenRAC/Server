@@ -1,5 +1,219 @@
 # OpenRAC multiplayer Server integration
 
+## Native integration and panel API, 21 December 2026
+
+The current round started at `d291b2d` on `feat/mp-server-integ`. All changes
+are local to Server. The fixed native tree and website are unchanged. This
+section supersedes the original integration notes below, particularly the
+packet assignments, outstanding client work and HTTP route count.
+
+### Deployment and behaviour
+
+- Upgrade the hub, API and regions together. The native client uses TCP
+  RESULTS **25**, EXT_RESULTS **16**, EXT_FILTERS **32**, HELLO flags
+  **254**, discovery mask **48** and game mask **1087**. Internal ADMIN
+  moved to **26**. The old integrated service ids are incompatible.
+  The region caps listings at 32 rows, listing text at 128 bytes, adverts
+  at 512 bytes and relay frames at 2048 bytes. CREATE2 accepts up to 64
+  title bytes. See the [client handoff](CLIENT_HANDOFF.md) for layouts.
+- The host's accepted reliable channel 5 match-end broadcast (0x82),
+  accepted FINAL, map unload reported as STAGING, and closure retire the
+  ballot. A repeated STARTED cannot revive it. LOADING 0 also occurs during
+  normal play. A fresh match creates a fresh ballot.
+- Missing replies have no vote, including the host's. Ties can end the
+  match. Only an outvoted response receives GAME_DATA or contributes to
+  integrity failures and review flags. Live and historical rounds retain
+  MISSING and TIE. An incomplete match summary is UNKNOWN unless there was
+  a MISMATCH. This applies to old events and rollups without rewriting them.
+- Set `DEBUG_LEVEL=verbose` to see INFO for joins, departures, host changes,
+  refusals, applied restrictions, kick source, vote counts and outcomes.
+  Operational kick reasons are HOST, HOST_IDLE, HOST_AWAY, MODERATOR,
+  PANEL and INTEGRITY_MISMATCH. Free text stays out of these lines.
+- Use PARTY KICK or negotiated ACTION KICK. The server recognizes held
+  sessions and, with `FAIRPLAY_AFK=true`, two minutes of continuous neutral
+  reports on every local seat with recent movement traffic. The host must
+  select the target. No timer issues a sanction. Managed regions require
+  an audited hub decision and recheck the room, authority and observed
+  condition on return. Standalone host decisions use the local log.
+- The hub applies `V63__result_receipts.sql` after V62. Give the API SELECT
+  on the signed index, receipts and verified rankings. Keep sealed homes
+  private to the primary. Internal ADMIN SOCIAL (12) uses that writer.
+  MENUS (13) carries public UI descriptions for registrations advertising
+  capability 16. Deploy the updated journal reader on replicas before a
+  hub-signed recovery veto.
+
+### Panel handoff for this round
+
+The [OpenAPI contract](docs/api/openapi.yaml) has 67 operations. Twelve
+routes were added and one request body was extended. Legacy match and
+player routes keep their own data. Read minimum roles below as inclusive.
+Every read here requires READ. Forward the session as Bearer and send
+`X-OpenRAC-Admin: 1` on writes. Successful writes return `{"ok":true}`.
+Every write attempts an audit entry including denials. Times are UTC.
+
+Page requests take optional `cursor` and `limit` (1 to 100, default 50).
+A page has `items` and, when another page exists, `nextCursor`. Match ids
+are lowercase UUIDs. Other ids are positive integers. Pass the last seen
+numeric revision unchanged. Reasons are nonblank and at most 512 characters.
+
+| Method | Path | Minimum role | Request | Response |
+|---|---|---|---|---|
+| GET | `/v1/signed-results` | viewer | Page | SignedResult page, newest end first |
+| GET | `/v1/signed-results/{id}` | viewer | Match id, page for receipts | SignedMatch with receipt page and total conflicts |
+| GET | `/v1/signed-results/{id}/receipts` | viewer | Match id, page | ResultReceipt page including conflicts |
+| GET | `/v1/verified-rankings/{id}` | viewer | Account id | VerifiedRanking |
+| GET | `/v1/clans` | viewer | Page | Clan page on the primary |
+| GET | `/v1/clans/{id}` | viewer | Clan id | Clan |
+| POST | `/v1/clans/{id}/moderate` | admin | Clan id, `{action,revision,reason}` plus `account` only for REMOVE_MEMBER | Ok |
+| GET | `/v1/recoveries` | viewer | Page | Recovery page of pending waits and vetoes |
+| GET | `/v1/recoveries/{id}` | viewer | Account id | Recovery |
+| POST | `/v1/recoveries/{id}/cancel` | owner | Account id, `{revision,reason}` | Ok, vetoes a pending request |
+| GET | `/v1/mirrors` | viewer | Page | Mirror page |
+| GET | `/v1/servers/{id}/ui` | viewer | Live registration id | ServerMenus |
+| POST | `/v1/servers/{id}/notice` | moderator | Live registration id, `{kind,text,action?}` | Ok after region acknowledgement |
+
+**Signed index.** SignedResult contains `id,issuer,endedAt,verified`.
+Verification checks canonical bytes, signature, UUID, issuer, end time
+and plausibility. On success it adds `complete,game,startedAt,map,mode,winner,players`.
+SignedMatch adds `receipts,conflicts` and, when verified,
+`schema,signature,rules,individual,limit,reason,blue,red,hosts,roster`.
+Hosts have `epoch,client`. Each roster row contains `seat,played,state,score`.
+Played time is milliseconds. The seat contains `slot,client,local,team,account,root`
+and score contains `kills,deaths,suicides,first,second,third`.
+
+ResultReceipt contains `source,status,issuer,signature,count,firstAt,lastAt`.
+Sources are SERVER and PLAYER. Valid submissions produce STORED, DUPLICATE
+or CONFLICT. Identical retries increment the same counter. Conflicts count
+distinct conflict rows across pages. The original match never changes.
+Deleting an indexed match also removes its receipts. VerifiedRanking returns
+`account,position,total,points,games,wins,kills,deaths,suicides,partials,playedMs`.
+Equal points share a position. The hub rebuilds the ladder using its issuer
+trust policy and account bindings.
+
+**Social.** Clan has `id,name,revision,leader,members,noticeRevision,notice`.
+Member and leader values are account ids. Use MODERATE_CLANS for CLEAR_NOTICE,
+REMOVE_MEMBER or DISBAND. Removal follows the existing succession rule.
+Disband checks every member against protected roles. Audit actions are
+CLAN_CLEAR_NOTICE, CLAN_REMOVE_MEMBER and CLAN_DISBAND. A change of leadership
+also invalidates an outstanding moderation revision.
+
+Recovery has `account,revision,state,method,approvals` and optional
+`readyAt,vetoedAt,blockedUntil`. States are WAITING, READY and VETOED.
+The primary receives completed quorums. TRUSTEES means three verified
+approvals, PASSWORD means zero and UNKNOWN means unavailable metadata
+(-1) for older records. No trustee identities, private contact lists,
+encrypted data or inbox items cross this interface. Cancellation requires
+KEYS, audits CANCEL_RECOVERY and signs the same seven-day veto used by a
+device. It cannot install a replacement. Mirror has `id,state,pending,failures`
+and optional `lastAttempt,lastSuccess`. The id is a digest of the endpoint.
+Queue counts persist. Attempt and success times and consecutive failures
+cover this process lifetime. States are UNKNOWN, HEALTHY, PENDING, FAILING
+and DISABLED.
+
+**UI.** ServerMenus contains `server,state,items,truncated`. The state is
+AVAILABLE or UNSUPPORTED. Up to 16 items per registration carry
+`family,source,validation,revision` and a public `description` only if VALID.
+An INVALID file can coexist with a BUILTIN fallback. The other source is
+FILE. A registration publishes once. Render all returned labels as text.
+
+NOTICE accepts INFO, WARNING or MAINTENANCE and 1 to 256 Unicode scalars of
+plain text. Optional actions match `^server:[a-z0-9_]{1,24}$`. The prior
+`{message}` body remains accepted separately as INFO. Audit records the
+kind and action. The fixed client receives text in UTF-8 chunks of at most
+256 bytes. The optional structured trailer requires game EXT_NOTICES 64
+and OFFER_NOTICES 8. Only explicit player selection invokes the callback.
+
+**Error handling.** The existing error envelope applies. A stale home
+revision returns 409 STALE_REVISION. Refresh the entity before retrying.
+Other relevant codes include 422 INVALID_INPUT, 403 FORBIDDEN,
+403 ADMIN_HEADER_REQUIRED, 404 NOT_FOUND, 409 UNAVAILABLE and 409
+ACTIONS_DISABLED. An ACTION_TIMEOUT leaves delivery uncertain. Check the
+target before retrying. The social writers are scoped to the primary and
+not to an individual game region. Notices require action consent on that
+specific registration. UI reads do not require action consent.
+
+### Build, startup and verification
+
+Use Java 25 and the Gradle 9.8.2 wrapper. Set `TEST_DATABASE_URL` to an
+empty disposable PostgreSQL JDBC database, and supply `TEST_DATABASE_USER`
+and `TEST_DATABASE_PASSWORD` privately. The full run used cached dependencies.
+
+```sh
+./gradlew --offline --no-build-cache --max-workers=3 --no-daemon clean build --continue \
+  :hub:buildHubJar :api:buildApiJar :server:buildServerJar
+```
+
+Omit `--offline` on first download. For the combined service set the runtime
+`DATABASE_URL`, `DATABASE_USER`, `DATABASE_PASSWORD` and a private persistent
+`TLS_DIRECTORY` as in [administration](docs/admin.md). From the clone root run
+
+```sh
+HOST=127.0.0.1 MODE=all DEBUG_LEVEL=verbose java -jar services/server/build/libs/openrac-server-1.0.0.jar
+```
+
+Grant the first owner on the host with `./scripts/admin.sh grant account-name owner`
+for an existing account. The API defaults to HTTPS on 127.0.0.1 port 7180.
+Use the separate API jar with `MODE=api` and the hub's ADMIN_KEYS when
+deploying services independently. See [configuration](docs/configuration.md).
+
+The single full build passed all 419 tests in 91 seconds. Subsequent review
+found an old match summary that counted every non-pass as FAILED. After
+fixing that and filtering legacy evidence and totals, the API suite passed
+all 40 tests including the new regression. The API and combined jars were
+rebuilt. The final module reports cover 420 distinct tests.
+
+| Module | Passing | Failures | Errors | Skips |
+|---|---:|---:|---:|---:|
+| api | 40 | 0 | 0 | 0 |
+| common | 53 | 0 | 0 | 0 |
+| hub | 67 | 0 | 0 | 0 |
+| server | 260 | 0 | 0 | 0 |
+
+- Sixteen tests used embedded PostgreSQL 19.0 through PGlite 0.6.3 over
+  loopback, including upgrade, restart, receipt deletion and audit checks.
+  The disposable socket used `prepareThreshold=0` and
+  `FLYWAY_POSTGRESQL_TRANSACTIONAL_LOCK=false` to accommodate serialized
+  sessions. The full build used Kotlin's in-process fallback. macOS file
+  watching was unavailable. Shadow reported duplicate dependency metadata.
+- Packaged all-mode TLS 1.3 checks pinned generated certificates and used
+  disposable credentials. API, DB and hub health were UP. Verified all 16
+  migrations in order and 10 audit entries. On the rebuilt jars the probe
+  initially read the empty server list before the first dashboard poll.
+  Waiting for registration resolved it. The final run validated 29 HTTP
+  responses against OpenAPI, with 28 successes and one expected 403 for
+  an omitted mutation header. Covered owner grant, setup and subsequent
+  TOTP login, logout, live and moderation views, new listings, analytics,
+  UI inspection and structured notice delivery.
+- Native TLS probes used HELLO 254 with 48 and 1087. The hub sent
+  RESULTS INDEX schema 1, applied public identity fixtures and resolved
+  home lookup. The game's UI DESCRIPTION had schema 1, positive revision
+  and the same public JSON as HTTPS. A second connection negotiated 1151
+  and got the structured trailer. The fixed mask got only text.
+  Both the disposable services and database were stopped.
+- Compared 146 packet, opcode, operation, channel and relay entries and
+  31 shared constants directly with the native sources. Checked the
+  OpenAPI document for duplicate keys, schema validity and distinct
+  operation ids. Repository conventions, Markdown links and whitespace
+  checks passed.
+
+### Limits and remaining coordination
+
+The signed HTTP views cover the hub index in PostgreSQL or in co-located
+memory. Separate memory processes cannot share a signed index. V63 records
+eligible hub deliveries from installation onward. There is no backfill,
+rejected payload archive or per-device game outbox view. The fixed client
+still needs a trusted-only creation control and optional structured notice
+UI. It already selects JOIN2 route 2 for a matching inbox code. Confirm
+launcher endpoint selection and reviewed locked destinations with the
+client lane. No new idle opcode or automatic penalty is required.
+
+The probes used loopback protocol clients. Physical disc matches, the
+two-region Linux deployment, independent replica failover, concurrent
+native PostgreSQL and panel screenshots remain for the lead.
+
+<details>
+<summary>Historical integration report at d291b2d, superseded by the round above</summary>
+
 Branch `feat/mp-server-integ` starts at `origin/feat/admin-api` (`0be958f`, #8).
 All six requested tips are ancestors through two-parent merges in the requested
 order. The branch is local. No commits were rewritten or pushed.
@@ -264,7 +478,7 @@ public identity fixtures and resolved #13 `ACCOUNT IDENTITY home:lookup`,
 and fetched #14 `UI DESCRIPTION` schema 1 with a positive revision from the
 game server. All services and test databases were stopped after verification.
 
-## Remaining coordination
+## Coordination listed at d291b2d
 
 - Align native packet numbers, extension masks and trusted-room UI. Route the
   signed social inbox location into `JOIN2` in the client. Allow reviewed locked
@@ -276,3 +490,5 @@ game server. All services and test databases were stopped after verification.
 - Safe live resume on the native client, host-controlled idle removal, host
   departure penalties and clan scoring remain separate client or policy work.
   No new automatic penalties were introduced.
+
+</details>
