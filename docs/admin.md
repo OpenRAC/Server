@@ -89,8 +89,8 @@ last owner.
 |---|---|
 | `viewer` | Read operational resources, settings and audit with masked addresses |
 | `moderator` | Kick, notice, chat or voice mute, player notes, bans and unbans up to seven days |
-| `admin` | Longer and permanent bans, close room, drain, personal data and managing moderators and viewers |
-| `owner` | Manage admins and other owners, reset another operator's factor and edit settings |
+| `admin` | Longer and permanent bans, close room, drain, personal data, clan moderation and managing moderators and viewers |
+| `owner` | Manage admins and other owners, reset another operator's factor, veto pending recoveries and edit settings |
 
 Player addresses are masked by default. A role with personal-data access receives them only when
 the request carries `reveal=true`, and each such response creates a `REVEAL` audit entry. A server

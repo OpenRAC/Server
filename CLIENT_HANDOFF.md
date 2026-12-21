@@ -44,7 +44,7 @@ Each key list has count u8 (0 to 64) and that many distinct lowercase
 
 | Opcode | Body in wire order |
 |---|---|
-| 17 CREATE2 | game header, capacity u8, title string (128 bytes maximum), flags u8, platforms u8, inputs u8, blocked keys, allowed keys, password string |
+| 17 CREATE2 | game header, capacity u8, title string (64 bytes maximum), flags u8, platforms u8, inputs u8, blocked keys, allowed keys, password string |
 | 18 JOIN2 | game header, route u8, code string, listing revision i32, password string |
 | 19 LIST2 request | game header |
 | 19 LIST2 reply | schema u8 1, count u8 (up to 32), then the following row per game |
@@ -59,6 +59,9 @@ RTT is -1. Phase is STAGING 0 or STARTED 1. Allowed nonzero platform and
 input masks use CARD bit positions with maxima 31 and 63. CREATE2 flags
 are VOICE 4, HIDDEN 8 and TRUSTED 16. LIST2 also has LOCKED 1 and FULL 2.
 On POLICY_CHANGED (20) refresh the row. FILTERED (21) denies the selection.
+The client already has a CHANNEL2 prompt. Confirm a reviewed locked
+destination can reach that prompt from launcher discovery without bypassing
+the existing TLS and policy checks.
 
 ## Signed invitations
 
@@ -87,13 +90,16 @@ field follows JOIN2. The region applies the same checks on both code routes.
 
 Use the current target's session id. PARTY KICK (11) carries just that
 i32. The negotiated alternative is PARTY ACTION (22), operation u8 0,
-target i32, duration i32 in seconds (use 1 for a kick), nonblank reason
+target i32, duration i32 in seconds (1 to 604800, current client sends 3600
+for a kick), nonblank reason
 string (1 to 128 bytes). PARTY RECEIPT (23) returns operation u8 and
 accepted u8. Only REPORT (operation 6) appends an evidence count u8
 (up to 20) and pairs of id i64 and 32 raw digest bytes. PARTY EVIDENCE
 (24) is sender i32, CHAT2 message i32, id i64 and the digest. PARTY ROLES
 (25) has count u8 then session i32, operation mask u16 and public key
 string per member. Bit zero permits KICK. Refresh after host changes.
+Operations 0 through 8 are KICK, MUTE_CHAT, MUTE_VOICE, BAN_KEY, BAN_DEVICE,
+BAN_PREFIX, REPORT, GRANT and REVOKE. BLOCK and ALLOW stay client-local.
 
 Keep the host's existing action available for a retained away member.
 PARTY RESUME (10) broadcasts session i32 and returned u8, zero for away.

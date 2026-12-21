@@ -970,7 +970,7 @@ the Medius advert nor the public suffix contains credentials or device ids.
 
 | PARTY | Direction | Payload |
 |---|---|---|
-| 17 CREATE2 | C→S | game, requested capacity u8, title string, flags u8, platforms u8, inputs u8, blocked keys, allowed keys, password |
+| 17 CREATE2 | C→S | game, requested capacity u8, title string (up to 64 bytes), flags u8, platforms u8, inputs u8, blocked keys, allowed keys, password |
 | 18 JOIN2 | C→S | game, route u8 (0 direct, 1 FIND, 2 invitation), code string (empty only for FIND), revision i32 (0 without a listing), password |
 | 19 LIST2 | C→S | game |
 | 19 LIST2 | S→C | schema, count u8, then one v1 LIST row including its length-prefixed advert and one public suffix per row |

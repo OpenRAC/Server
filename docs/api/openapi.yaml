@@ -2540,7 +2540,7 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
     Error409:
-      description: BAN_LIST_CONFLICT, REVIEWED, LAST_OWNER, HOST_PASSWORD_REQUIRED, ACTIONS_DISABLED, ACTION_TIMEOUT, ACTION_FAILED, UNAVAILABLE
+      description: BAN_LIST_CONFLICT, REVIEWED, STALE_REVISION, LAST_OWNER, HOST_PASSWORD_REQUIRED, ACTIONS_DISABLED, ACTION_TIMEOUT, ACTION_FAILED, UNAVAILABLE
       content:
         application/json:
           schema:
@@ -3229,7 +3229,7 @@ components:
         capabilities:
           type: integer
           format: int64
-          description: Mask 1 reports telemetry. Mask 2 accepts actions. Mask 4 submits in-game actions.
+          description: Mask 1 reports telemetry. Mask 2 accepts actions. Mask 4 submits in-game actions. Mask 8 receives trust scores. Mask 16 publishes public menus.
         official:
           type: boolean
         adminActions:
@@ -4458,6 +4458,7 @@ components:
             description: Scoreboard players use accountId and scores. Reported participants use account and name.
         integrity:
           type: string
+          description: FAILED requires a mismatch. Incomplete rounds without a mismatch are UNKNOWN.
           enum:
           - UNKNOWN
           - PASS
