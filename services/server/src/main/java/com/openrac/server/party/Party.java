@@ -112,6 +112,25 @@ public class Party {
         slots.put(host, 0);
     }
 
+    /**
+     * @param actor Member requesting removal.
+     * @param member Target console.
+     * @return A server-derived reason safe for the operational log.
+     */
+
+    public synchronized PartyController.KickReason kickReason(Session actor, Session member) {
+        // Only a host selection is classified as idle removal.
+        if (host != actor) return PartyController.KickReason.MODERATOR;
+
+        // A retained seat has no current input stream.
+        if (member.isAway()) return PartyController.KickReason.HOST_AWAY;
+
+        // Missing summaries leave the ordinary host decision intact.
+        if (flags.idle(member, seats(), System.nanoTime())) return PartyController.KickReason.HOST_IDLE;
+
+        return PartyController.KickReason.HOST;
+    }
+
     /** Serialize observations with departures, migration and validated seat assignments. */
     public synchronized void observe(Session sender, int op, InputBuffer body) {
         if (gameRelay != null && !joining.contains(sender))

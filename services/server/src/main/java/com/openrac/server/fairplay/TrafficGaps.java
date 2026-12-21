@@ -47,6 +47,20 @@ public final class TrafficGaps {
         return 0;
     }
 
+    /**
+     * @param session Target console.
+     * @param slot One local seat.
+     * @param now Monotonic observation time in nanoseconds.
+     * @return Whether neutral input and movement are both still current.
+     */
+
+    public boolean idle(int session, int slot, long now) {
+        Idle idle = seats.get(slot);
+        Stream stream = streams.get(session);
+        return idle != null && idle.session == session && idle.reported && now - idle.last <= 8 * SECOND
+                && stream != null && now - stream.last < 3 * SECOND;
+    }
+
     /** @return A single two-minute flag for uninterrupted neutral input, timed on receipt. */
     public long activity(int session, int slot, boolean active, long now) {
         Stream stream = streams.get(session);

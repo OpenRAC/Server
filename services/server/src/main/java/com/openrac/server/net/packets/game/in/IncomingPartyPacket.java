@@ -45,11 +45,11 @@ public class IncomingPartyPacket extends IncomingPacket {
 
         Session session = connection.getSession();
         if (opcode != Opcodes.Party.CHANNEL2 && !AdmissionPolicy.admitted(session)) {
-            session.send(new ErrorPacket(Opcodes.Error.PARTY_NOT_FOUND));
+            AdmissionPolicy.refuse(session, Opcodes.Error.PARTY_NOT_FOUND);
             return;
         }
         if (session.filters() && (opcode == Opcodes.Party.CREATE || opcode == Opcodes.Party.FIND || opcode == Opcodes.Party.JOIN)) {
-            session.send(new ErrorPacket(Opcodes.Error.POLICY_CHANGED));
+            AdmissionPolicy.refuse(session, Opcodes.Error.POLICY_CHANGED);
             return;
         }
         switch (opcode) {
@@ -186,7 +186,7 @@ public class IncomingPartyPacket extends IncomingPacket {
         Session held = PartyController.resume(session, payload.readString().toUpperCase(Locale.ROOT), payload.readInt(), payload.readLong());
 
         // A slot given up on, or a token not this player's.
-        if (held == null) session.send(new ErrorPacket(Opcodes.Error.RESUME_REFUSED));
+        if (held == null) AdmissionPolicy.refuse(session, Opcodes.Error.RESUME_REFUSED);
         else connection.setSession(held);
     }
 

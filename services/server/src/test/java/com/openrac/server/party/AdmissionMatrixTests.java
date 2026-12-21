@@ -17,7 +17,11 @@ import com.openrac.net.packets.out.PartyPacket;
 import com.openrac.server.Session;
 import com.openrac.server.chat.PlayerCard;
 import com.openrac.utils.Clock;
+import com.openrac.utils.logger.DebugLevel;
+import com.openrac.utils.logger.Log;
 
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -54,6 +58,36 @@ class AdmissionMatrixTests {
             PartyController.dropped(member, Clock.now());
             ((EmbeddedChannel)member.getChannel()).finishAndReleaseAll();
         }
+    }
+
+    @Test
+    @DisplayName("Only the host can remove another held seat and prevent its resume")
+    void testHostRemovesAwaySeat() {
+        Session host = user(), peer = user(), other = user();
+        PartyController.create(host, "", FAMILY, 1, 4);
+        Party party = host.getParty();
+        PartyController.join(peer, party.getCode(), FAMILY, 1);
+        PartyController.join(other, party.getCode(), FAMILY, 1);
+        PartyController.dropped(peer, Clock.now());
+        Assertions.assertEquals(PartyController.KickReason.HOST_AWAY, party.kickReason(host, peer));
+        PartyController.kick(other, peer.getId());
+        Assertions.assertSame(party, peer.getParty());
+        DebugLevel previous = Log.getLevel();
+        PrintStream console = System.out;
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (PrintStream capture = new PrintStream(bytes)) {
+            Log.setLevel(DebugLevel.VERBOSE);
+            System.setOut(capture);
+            PartyController.kick(host, peer.getId());
+        } finally {
+            System.setOut(console);
+            Log.setLevel(previous);
+        }
+        Assertions.assertTrue(bytes.toString().contains("INFO"));
+        Assertions.assertTrue(bytes.toString().contains("reason=HOST_AWAY"));
+        Assertions.assertNull(peer.getParty());
+        Assertions.assertTrue(party.wasKicked(peer));
+        Assertions.assertNull(PartyController.resume(user(), party.getCode(), peer.getId(), peer.getResumeToken()));
     }
 
     @Test

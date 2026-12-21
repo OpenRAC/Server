@@ -119,10 +119,24 @@ public final class AdmissionPolicy {
         return null;
     }
 
-    static void refuse(Session session, Opcodes.Error reason) {
-        Log.info("Admission drop session=" + session.getId() + " reason=" + reason);
-        Telemetry.event(Admin.Kind.REFUSAL, session, null, reason.name(), 0);
-        session.send(new ErrorPacket(reason));
+    /**
+     * @param session Client requesting admission.
+     * @param reason Public refusal code.
+     */
+
+    public static void refuse(Session session, Opcodes.Error reason) {
+        refuse(session, new ErrorPacket(reason));
+    }
+
+    /**
+     * @param session Client requesting admission.
+     * @param error Refusal to deliver with any private detail intact.
+     */
+
+    static void refuse(Session session, ErrorPacket error) {
+        Log.info("Admission drop session=" + session.getId() + " reason=" + error.getReason() + ".");
+        Telemetry.event(Admin.Kind.REFUSAL, session, null, error.getReason().name(), 0);
+        session.send(error);
     }
 
     private static void channel(Session session, Opcodes.Error reason) {

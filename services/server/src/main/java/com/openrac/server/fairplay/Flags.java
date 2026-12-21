@@ -59,6 +59,27 @@ public final class Flags {
         if (gap > 0) emit(party, session, Evidence.GAP, "TRAFFIC_GAP", new Evidence(generation, -1, map, mode, 0, 0, 0, gap, ""));
     }
 
+    /**
+     * @param member Console selected by the host.
+     * @param seats Current validated roster.
+     * @param now Monotonic observation time in nanoseconds.
+     * @return Whether every local player has recent sustained neutral input.
+     */
+
+    public boolean idle(Session member, List<Party.Seat> seats, long now) {
+        int count = 0;
+        for (Party.Seat seat : seats) {
+            // A kick removes both players on a split console.
+            if (seat.session() != member.getId()) continue;
+
+            // One active or unreported seat rules out an idle label.
+            if (!traffic.idle(member.getId(), seat.slot(), now)) return false;
+
+            count++;
+        }
+        return count > 0 && count == member.getPlayers();
+    }
+
     private static boolean seated(List<Party.Seat> seats, Session member, int slot) {
         return seats.stream().anyMatch(s -> s.session() == member.getId() && (slot == -1 || s.slot() == slot));
     }

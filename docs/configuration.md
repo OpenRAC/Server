@@ -108,8 +108,8 @@ packets. The game server and API use the same certificate verification rules for
 
 | Setting | Default | Read by | Meaning |
 |---|---|---|---|
-| `DEBUG_LEVEL` | `all` | both | What shows: `all`, `verbose`, `warning`, `error` or `none` |
-| `DEBUGGING` | `false` | both | `true` adds the debug lines (party chat, dropped datagrams), and with `DEBUG_LEVEL=verbose` also every game data packet and UDP state datagram |
+| `DEBUG_LEVEL` | `all` | both | `verbose` includes INFO lifecycle and moderation lines. Other levels include `all`, `warning`, `error` and `none` |
+| `DEBUGGING` | `false` | both | `true` adds the debug lines (chat metadata, dropped datagrams), and with `DEBUG_LEVEL=verbose` also every game data packet and UDP state datagram |
 
 Logging is coloured and levelled.
 

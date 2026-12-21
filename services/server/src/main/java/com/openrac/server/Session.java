@@ -24,6 +24,7 @@ import com.openrac.server.relay.Outbox;
 import com.openrac.server.relay.RelayFrame;
 import com.openrac.server.relay.RelayStats;
 import com.openrac.utils.Clock;
+import com.openrac.utils.logger.Log;
 
 import java.net.InetSocketAddress;
 import java.security.SecureRandom;
@@ -269,7 +270,11 @@ public class Session {
     /** @return Whether this session may remain after a policy change. */
 
     public boolean refreshLimits() {
+        Admin.Limits before = limits;
         limits = RegionAdmin.policy().limits(accountId, playerKey, installId, channel.remoteAddress());
+        // An unchanged policy refresh has no new sanctions to report.
+        if (!before.equals(limits))
+            Log.info("Sanctions session=" + id + " banned=" + limits.banned() + " chatMuted=" + chatMuted() + " voiceMuted=" + voiceMuted() + ".");
         return !limits.banned();
     }
 

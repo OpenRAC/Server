@@ -15,6 +15,7 @@ import com.openrac.server.hub.RegionAdmin;
 import com.openrac.server.party.AdmissionPolicy;
 import com.openrac.server.party.Party;
 import com.openrac.server.party.PartyController;
+import com.openrac.server.party.PartyController.KickReason;
 import com.openrac.utils.logger.Log;
 
 import java.net.InetSocketAddress;
@@ -119,12 +120,18 @@ public final class AdminService {
 
     private static boolean submit(Session actor, Session target, int id, Admin.Operation op, int seconds, String reason,
                                   List<Admin.Evidence> evidence, boolean ok) {
-        Log.info("Moderation session=" + actor.getId() + " target=" + id + " action=" + op + " allowed=" + ok);
+        // Never copy the client's reason into operational logs.
+        KickReason kick = ok && op == Admin.Operation.KICK ? actor.getParty().kickReason(actor, target) : null;
+        Log.info("Moderation session=" + actor.getId() + " target=" + id + " action=" + op + " allowed=" + ok
+                + (kick == null ? "" : " reason=" + kick) + ".");
+        // Record the observed state even when the native reason is generic.
+        if (kick == KickReason.HOST_IDLE || kick == KickReason.HOST_AWAY) reason = kick.name();
+
         /* Standalone servers have no panel or durable roles. Preserve their native host kick. */
         if (!HubController.moderates()) {
             // A disconnected managed region must not silently become a standalone moderator.
             if (HubController.requiresAudit()) return false;
-            if (op == Admin.Operation.KICK && ok) PartyController.eject(target);
+            if (kick != null) PartyController.eject(target, kick);
             if (op == Admin.Operation.KICK) receipt(actor, op, ok);
             return op == Admin.Operation.KICK;
         }
@@ -165,7 +172,14 @@ public final class AdminService {
             Session target = party == null || !party.getCode().equals(action.room()) ? null : party.getMembers().stream()
                     .filter(member -> member.getId() == action.member() && member.getAccountId() == action.target()).findFirst().orElse(null);
             accepted = target != null && permitted(actor, target, action.operation());
-            if (accepted) PartyController.eject(target);
+            // A delayed idle or away decision expires when activity returns.
+            if (accepted) {
+                KickReason current = party.kickReason(actor, target);
+                boolean conditional = action.reason().equals(KickReason.HOST_IDLE.name()) || action.reason().equals(KickReason.HOST_AWAY.name());
+                accepted = !conditional || action.reason().equals(current.name());
+                // Membership and observed state still authorize this removal.
+                if (accepted) PartyController.eject(target, current);
+            }
         }
         receipt(actor, action.operation(), accepted);
     }

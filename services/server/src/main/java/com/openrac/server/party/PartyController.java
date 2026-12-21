@@ -158,11 +158,8 @@ public class PartyController {
             return false;
         }
         ErrorPacket error = AdmissionPolicy.check(party, session, players, true, false);
-        if (error != null) {
-            Log.info("Admission drop session=" + session.getId() + " party=" + party.getCode()
-                    + " reason=" + Byte.toUnsignedInt(error.toByteArray()[1]));
-            session.send(error);
-        }
+        // Keep the original detail for the client alone.
+        if (error != null) AdmissionPolicy.refuse(session, error);
         return error == null;
     }
 
@@ -237,7 +234,7 @@ public class PartyController {
 
         // Waiting for its host, running, built differently or full.
         if (refusal != null) {
-            session.send(refusal);
+            AdmissionPolicy.refuse(session, refusal);
             return;
         }
 
@@ -374,7 +371,7 @@ public class PartyController {
     private static void host(Session session, String description, String family, int asked, PartyPolicy policy) {
         // CREATE and the hosting branch of FIND share this gate.
         if (!RegionAdmin.canHost() || !AdmissionPolicy.admitted(session)) {
-            session.send(new ErrorPacket(Opcodes.Error.TRY_LATER));
+            AdmissionPolicy.refuse(session, Opcodes.Error.TRY_LATER);
             return;
         }
 
@@ -474,11 +471,22 @@ public class PartyController {
         // Likely left a moment ago: nothing to do or tell the host.
     }
 
-    /** All removals use leave so a removed host follows the ordinary election path. */
-    public static synchronized void eject(Session member) {
+    /** Operational reasons never include player or operator free text. */
+
+    public enum KickReason {
+        HOST, HOST_IDLE, HOST_AWAY, MODERATOR, PANEL, INTEGRITY_MISMATCH
+    }
+
+    /**
+     * Removes a member through ordinary leave and host election.
+     * @param member Console to remove.
+     * @param reason Validated source of the decision.
+     */
+
+    public static synchronized void eject(Session member, KickReason reason) {
         Party party = member.getParty();
         if (party == null) return;
-        Log.info("Kick party=" + party.getCode() + " session=" + member.getId() + " slot=" + party.getSlot(member));
+        Log.info("Kick party=" + party.getCode() + " session=" + member.getId() + " slot=" + party.getSlot(member) + " reason=" + reason + ".");
         party.markKicked(member);
         member.send(new PartyPacket(Opcodes.Party.KICKED));
         leave(member, Opcodes.Participation.KICKED);
@@ -504,6 +512,8 @@ public class PartyController {
         session.setParty(null);
         LobbyRooms.enter(session);
 
+        Log.info(describe(session) + " left party " + party.getCode() + " reason=" + reason + ".");
+
         // The party goes on under the next host, or has ended.
         if (party.isHost(session) && !takeOver(party)) return true;
 
@@ -511,7 +521,6 @@ public class PartyController {
         sendSlots(party);
         party.publishRoster();
 
-        Log.info(describe(session) + " left party " + party.getCode() + ".");
         return true;
     }
 
@@ -738,7 +747,7 @@ public class PartyController {
                 if (!result.mismatched().contains(member)) continue;
 
                 member.send(error);
-                eject(member);
+                eject(member, KickReason.INTEGRITY_MISMATCH);
             }
             party.integrity.release();
         }
@@ -979,7 +988,7 @@ public class PartyController {
             if (member.getId() != command.session()) continue;
 
             // Administrative kicks can also remove the host.
-            eject(member);
+            eject(member, KickReason.PANEL);
             return "OK";
         }
         return "MEMBER_NOT_FOUND";

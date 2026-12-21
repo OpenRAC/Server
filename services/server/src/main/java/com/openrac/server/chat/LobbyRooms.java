@@ -53,7 +53,7 @@ public final class LobbyRooms {
 
         room.add(session);
         memberships.put(session, room);
-        Log.debug("Lobby join session=" + session.getId() + " size=" + room.size());
+        Log.info("Lobby join session=" + session.getId() + " size=" + room.size());
         ChatRouter.roster(null, room);
     }
 
@@ -67,7 +67,7 @@ public final class LobbyRooms {
         if (room == null) return;
 
         room.remove(session);
-        Log.debug("Lobby leave session=" + session.getId() + " size=" + room.size());
+        Log.info("Lobby leave session=" + session.getId() + " size=" + room.size());
         // An empty room is dropped, others hear the new roster.
         if (room.isEmpty()) rooms.remove(room);
         else ChatRouter.roster(null, room);

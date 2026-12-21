@@ -28,6 +28,12 @@ class TrafficGapsTests {
                 Assertions.assertEquals(0, gaps.activity(8, 3, false, now));
             }
         }
+        long last = Long.MAX_VALUE - 30 * SECOND + 125 * SECOND;
+        Assertions.assertTrue(gaps.idle(9, 1, last));
+        Assertions.assertFalse(gaps.idle(9, 2, last));
+        Assertions.assertFalse(gaps.idle(9, 1, last + 3 * SECOND));
+        gaps.activity(9, 1, true, last);
+        Assertions.assertFalse(gaps.idle(9, 1, last));
         TrafficGaps silent = new TrafficGaps();
         for (int second = 0; second <= 240; second++) {
             if (second > 40 && second < 160) continue;
