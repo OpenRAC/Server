@@ -350,7 +350,7 @@ class Rac3RelayTests {
             Assertions.assertFalse(guard.accept(host, 0, create));
             Assertions.assertTrue(guard.accept(pair, 0, create));
             Assertions.assertFalse(guard.accept(pair, 0, unit(52, 1, 0, 0x02000001, 0x109A)));
-            // Map 40 is no group map, so no Shock Droids and no groups.
+            // Map 40 is no group map: no Shock Droids, no groups.
             Assertions.assertFalse(guard.accept(pair, 0, unit(68, 1, 0, 0x12000002, 0x109D)));
             Assertions.assertFalse(guard.accept(pair, 0, unit(24, 1, 3, 0x12000002, 0)));
 
@@ -404,7 +404,7 @@ class Rac3RelayTests {
             byte[] talking = {1, 2, 19, 1, 0, 0, 0};
 
             Assertions.assertTrue(guard.accept(pair, host.getId(), talking));
-            // Sent to a host that left: nobody receives it, and it is well formed.
+            // Sent to a departed host: nobody receives it, and it is valid.
             Assertions.assertTrue(guard.accept(pair, 9999, talking));
             Assertions.assertFalse(guard.accept(pair, pair.getId(), talking));
         }

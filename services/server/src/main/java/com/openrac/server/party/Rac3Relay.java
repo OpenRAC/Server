@@ -413,7 +413,7 @@ final class Rac3Relay {
         int slot = m.word(100);
         int id = m.network(0);
 
-        // The sender must hold the slot and the id must carry its client index.
+        // The sender must hold the slot, and the id its client index.
         if (slots[slot] != sender || id == settings || id >>> 16 != index || m.word(72) >>> 24 != index << 4) return false;
         // A resend of the same player stays accepted.
         if (players[slot] == id) return true;

@@ -102,7 +102,7 @@ public class IncomingRelayPacket extends IncomingPacket {
 
         DropReason limit = session.limitRelay(frame);
 
-        // Over a limit the frame is dropped, and a flood counts as a strike.
+        // Over the limit a frame is dropped and counts as a strike.
         if (limit != null) {
             stats.drop(limit, frame, null);
 

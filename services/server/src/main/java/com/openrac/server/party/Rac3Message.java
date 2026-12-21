@@ -297,14 +297,14 @@ record Rac3Message(int kind, ByteBuffer body) {
      */
 
     private boolean unit(int n, int width) {
-        // The body size is repeated in word 2 and the sender is a client in the party.
+        // Word 2 repeats the body size, and the sender is a party client.
         if (n < 24 || n > 128 || word(2) != n || word(6) < 0 || word(6) >= width) return false;
 
         int op = word(10);
         int uid = word(14);
         int arg = word(22);
 
-        // A UID has the unit marker 2 and a creator inside the party.
+        // A UID carries unit marker 2 and a party creator.
         if ((uid >> 24 & 15) != 2 || uid >>> 28 >= width) return false;
 
         // Op 3 lists its members after the header.
@@ -336,7 +336,7 @@ record Rac3Message(int kind, ByteBuffer body) {
             case 1 -> n == 24 || switch (arg) {
                 // Kind 0 has three possible sizes.
                 case 0 -> n == 28 || n == 36 || n == 40;
-                // Kinds 1 and 2 share a size, kind 2 has a longer one.
+                // Kinds 1 and 2 share a size, kind 2 longer.
                 case 1, 2 -> n == 28 || arg == 2 && n == 76;
                 // Kind 3 has two sizes.
                 case 3 -> n == 28 || n == 32;
