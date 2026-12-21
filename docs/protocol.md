@@ -68,6 +68,7 @@ messages 1 to 128 encoded bytes.
 | 14 | `STATS` | both | opcode byte, then as [below](#stats-opcodes): totals and the game's own ladders, at the hub |
 | 15 | `INTEGRITY` | game client and server | opcode byte and [game data check](#game-data-check) |
 | 17–19 | `CHAT2`, `CARD`, `ROSTER` | game link | [text chat and player cards](#text-chat-and-player-cards) |
+| 20–21 | `SECURE_UDP`, `VOICE_ROSTER` | game link | [secure UDP and party voice](#secure-udp-and-party-voice) |
 
 `DATA`, `RELAY`, `TIME` and `CHAT` routing is in [game-server.md](game-server.md#routing).
 
@@ -139,7 +140,7 @@ Between a client and the hub. Behaviour: [hub.md](hub.md#the-server-list).
 ## ACCOUNT opcodes
 
 See [player keys](player-keys.md) for the exact signed strings and [accounts](accounts.md) for legacy tokens.
-A game sends HELLO flags 94 (slots, keep-alive, keys, game data checks and chat), then the relay protocol, build, disc
+A game sends HELLO flags 94 on the hub and 222 on the extended game link (slots, keep-alive, keys, game data checks and chat), then the relay protocol, build, disc
 and width on both links. The launcher can send just flag 8. Older clients can omit the flags
 and trailer. After the offer, each authenticated service runs its own BEGIN and CHALLENGE.
 Both PROOF and GUEST receive LOGGED_IN with an empty token and created byte 0. The game waits
@@ -244,6 +245,7 @@ The optional byte after the name in `HELLO`. What each promise changes is in
 | 3 | 8 | `CLIENT_KEYS` | understands signed challenge and guest logins |
 | 4 | 16 | `CLIENT_INTEGRITY` | accepts game data challenges |
 | 6 | 64 | `CLIENT_CHAT` | accepts chat, cards and roster snapshots |
+| 7 | 128 | `CLIENT_EXTENDED` | appends a u32 after the mod state |
 
 ## HELLO client details
 
@@ -435,3 +437,61 @@ including the paired wide extension, in ascending slot order within a console. A
 snapshot replaces the previous one on membership, host or seat changes. The receiver
 derives system events from these changes. No player packet can supply a system line,
 sender name or team assignment.
+
+## Secure UDP and party voice
+
+The game connection can set HELLO bit 7 (128) and append **one big-endian u32 after the
+mod-state string**. Bit 0 requests secure datagrams and bit 1 requests voice. Other bits
+are reserved. The hub needs neither extension. Old game servers can stop at the mod
+declaration. The UDP offer, policy and chat byte stay unchanged. Absence of the following
+TLS packet means no secure UDP. An ordinary UDP token never authorizes voice.
+
+| ID | Server to game over authenticated TLS | Body, big-endian |
+|---|---|---|
+| 20 | SECURE_UDP after LOGGED_IN | version u8 = 1, negotiated bits u32, session u32, UDP port u32, generation u32, 32 client-to-server key bytes, 32 server-to-client key bytes |
+| 21 | VOICE_ROSTER following ROSTER or a phase change | revision u32, mode u8 (0 staging, 1 individual, 2 team), count u8, then count pairs of session u32 and eligibility u8 (0 or 1) |
+
+Voice also requires chat, a card and party membership. Only parties receive voice rosters.
+Missing sessions have no voice. Compare both rosters by session. Discard old revisions at
+both ends, including queued speech. Staging is party-wide. Individual matches require all
+local seats. In team matches all locals must be assigned to the same known team. The first
+local represents the shared microphone. No enemy proximity audio is sent.
+
+Keys are fresh independent random values on each authenticated connection including a
+resume. The 22-byte header below is the associated data for ChaCha20-Poly1305. All fields
+are big-endian. Ciphertext follows it and ends with the 16-byte tag.
+
+| Offset | Field |
+|---|---|
+| 0 | magic u32 0xd5524143 |
+| 4 | version u8 = 1, kind u8 |
+| 6 | receiving session on downlink or sending session on uplink, u32 |
+| 10 | generation u32 |
+| 14 | sequence u64, 1 through 2^63 − 1 |
+
+The nonce is kind as u32 followed by the sequence as u64. Each direction and kind has
+its own counter and 64-packet replay window. Commit a sequence only after authentication.
+Keep counters across device changes, party changes, rebinds and voice off/on. Stop at
+exhaustion. Only a fresh key starts a new counter. The relay authenticates, checks the
+audience and encrypts separately for each listener. The server can hear the stream in
+principle. It neither decodes nor records it.
+
+| Kind | Uplink plaintext | Downlink plaintext |
+|---|---|---|
+| 0 BIND | listen u8 (0 off, 1 on) | acknowledged uplink sequence u64 |
+| 1 VOICE | revision u32, source frame u32, 1–350 Opus bytes | server-stamped source session u32, then the uplink body |
+| 2 STATE | reserved for future negotiation | reserved |
+| 3 STATUS | unused | code u8, 1 waiting or 2 server-muted |
+
+Only a strictly newer authenticated bind moves the endpoint. Bind to the TLS peer address
+at the offered port and renew every two seconds. Listening expires after six seconds.
+Audio requires a recent acknowledgement and never uses TCP. The datagram ceiling is
+1200 bytes, with a voice limit of 400 including the stamped source and tag. Allow at most
+30 voice frames per sliding second per sender. Four speakers share a party. A slot expires
+after 400 ms of quiet. A fifth speaker waits unless the longest uninterrupted turn reached
+ten seconds, then takes that slot (lowest index breaks ties, at most one takeover per second).
+
+Operators can set `VOICE_MUTED_KEYS` and `VOICE_MUTED_DEVICES` to comma-separated account
+public keys and scoped installation identifiers. They apply at login. A session mute
+disables sending independently of listening or chat. Debug logs count drops by session
+and reason. Verbose logs identify deliveries without audio or key material.

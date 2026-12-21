@@ -13,6 +13,7 @@ import com.openrac.server.Constants;
 import com.openrac.server.Session;
 import com.openrac.server.SessionRegistry;
 import com.openrac.server.chat.LobbyRooms;
+import com.openrac.server.net.SecureDatagram;
 import com.openrac.server.relay.RelayStats;
 import com.openrac.utils.Clock;
 import com.openrac.utils.logger.Log;
@@ -583,6 +584,9 @@ public class PartyController {
         if (fresh.canChat() && held.canChat()) offer.writeUnsignedByte(NetworkConstants.OFFER_CHAT);
         else held.setCard(null);
         held.send(offer);
+        held.setExtensions(fresh.extensions());
+        if (fresh.canChat() && held.canChat() && fresh.getPlayerKey().equals(held.getPlayerKey())
+                && fresh.getInstallId().equals(held.getInstallId())) SecureDatagram.offer(held);
         held.send(new PartyPacket(Opcodes.Party.INFO, party.serialize()));
         sendSlots(party);
         party.publishRoster();

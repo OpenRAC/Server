@@ -56,6 +56,7 @@ public class IncomingHelloPacket extends IncomingPacket {
         HelloDetails details = HelloDetails.read(payload);
         if (!AdmissionPolicy.admit(connection.getChannel(), payload)) return;
         int features = details.features();
+        int extensions = (features & NetworkConstants.CLIENT_EXTENDED) != 0 ? payload.readInt() : 0;
         int protocol = details.protocol();
         String build = details.build();
         DiscRegion region = details.region();
@@ -87,6 +88,7 @@ public class IncomingHelloPacket extends IncomingPacket {
 
         session.setClient(protocol, build, region, width);
         if ((features & NetworkConstants.CLIENT_INTEGRITY) != 0) session.enableDataChecks();
+        if (keyFeature != 0) session.setExtensions(extensions);
         connection.setSession(session);
 
         Log.info("Session " + session.getId() + " (" + name + ", version " + version + ", protocol " + protocol + ", " + region + ", width " + width

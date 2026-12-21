@@ -10,6 +10,7 @@ import com.openrac.net.packets.model.OutgoingPacket;
 import com.openrac.net.packets.model.OutputBuffer;
 import com.openrac.net.packets.out.DataPacket;
 import com.openrac.server.chat.PlayerCard;
+import com.openrac.server.net.SecureDatagram;
 import com.openrac.server.party.Party;
 import com.openrac.server.relay.DropReason;
 import com.openrac.server.relay.Outbox;
@@ -35,6 +36,9 @@ public class Session {
 
     private final int id;
     private volatile String name;
+    private int extensions;
+    private volatile SecureDatagram datagrams;
+    private volatile boolean voiceMuted;
     private boolean checksData;
     private boolean chat;
     private boolean loginRequired;
@@ -93,6 +97,36 @@ public class Session {
         this.readsSlots = readsSlots;
         this.keepsAlive = keepsAlive;
         this.outbox = new Outbox(channel, this);
+    }
+
+    /** @param bits Client capabilities offered on a TLS login. */
+    public void setExtensions(int bits) {
+        extensions = bits;
+    }
+
+    /** @return Capabilities requested on this connection. */
+    public int extensions() {
+        return extensions;
+    }
+
+    /** @return The current traffic keys and UDP loop state, independent of legacy STATE. */
+    public SecureDatagram datagrams() {
+        return datagrams;
+    }
+
+    /** @param link Fresh traffic keys, or null when this TLS connection ends. */
+    public void setDatagrams(SecureDatagram link) {
+        datagrams = link;
+    }
+
+    /** @param muted Whether the operator disabled this sender, independent of text chat. */
+    public void setVoiceMuted(boolean muted) {
+        voiceMuted = muted;
+    }
+
+    /** @return Whether the server should discard this member's microphone packets. */
+    public boolean voiceMuted() {
+        return voiceMuted;
     }
 
     /** @param loginRequired Whether the negotiated challenge must finish before chat. */
@@ -217,6 +251,7 @@ public class Session {
     public Channel rebind(Channel channel) {
         Channel old = this.channel;
 
+        datagrams = null;
         this.channel = channel;
         outbox = new Outbox(channel, this);
         udpAddress = null;

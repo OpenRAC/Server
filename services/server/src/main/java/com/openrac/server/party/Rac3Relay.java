@@ -27,6 +27,11 @@ final class Rac3Relay {
     private int map;
     private int mode;
     private boolean started;
+    private boolean individual;
+
+    boolean individual() {
+        return individual;
+    }
     private int generation;
     private int scores = -1;
     private int wideTarget;
@@ -270,7 +275,9 @@ final class Rac3Relay {
             roster[slot] = member;
         }
 
-        boolean changed = false;
+        boolean solo = game == 2 && m.u(16 + 0x19D) == 0;
+        boolean changed = individual != solo;
+        individual = solo;
         for (int i = 0; i < slots.length; i++) {
             if (slots[i] == roster[i] && teams[i] == sides[i]) continue;
             if (slots[i] != roster[i]) players[i] = 0;

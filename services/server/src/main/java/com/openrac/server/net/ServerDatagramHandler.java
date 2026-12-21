@@ -47,6 +47,11 @@ public class ServerDatagramHandler extends SimpleChannelInboundHandler<DatagramP
 
         content.readBytes(bytes);
 
+        if (SecureDatagram.matches(bytes)) {
+            SecureDatagram.receive(ctx.channel(), sender, bytes, System.nanoTime());
+            return;
+        }
+
         try {
             route(ctx, sender, new InputBuffer(bytes));
         } catch (BufferUnderflowException e) {

@@ -25,7 +25,9 @@ public enum Packets {
     STATUS, // Reserved for server discovery.
     CHAT2,
     CARD,
-    ROSTER;
+    ROSTER,
+    SECURE_UDP,
+    VOICE_ROSTER;
 
     /**
      * Resolves a packet from its id.

@@ -56,6 +56,7 @@ public class SessionRegistry {
      */
 
     public static void remove(Session session) {
+        session.setDatagrams(null);
         sessions.remove(session.getId());
     }
 

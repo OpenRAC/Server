@@ -9,6 +9,7 @@ import com.openrac.net.packets.out.ErrorPacket;
 import com.openrac.server.Constants;
 import com.openrac.server.Session;
 import com.openrac.server.chat.ChatRouter;
+import com.openrac.server.net.VoiceRouter;
 import com.openrac.server.relay.RelayFrame;
 
 import java.util.HashSet;
@@ -27,6 +28,7 @@ import java.util.function.Consumer;
  */
 
 public class Party {
+    private final VoiceRouter voice = new VoiceRouter();
     private final String code;
     private volatile Session host; // Read from other members' threads, written under the party lock.
     private final String description;
@@ -96,7 +98,19 @@ public class Party {
     /** Send membership and settings together, after INFO and SLOTS. */
 
     public synchronized void publishRoster() {
-        if (joining.isEmpty()) ChatRouter.roster(this, members);
+        if (joining.isEmpty()) {
+            ChatRouter.roster(this, members);
+            publishVoice();
+        }
+    }
+
+    /** @return The UDP loop's copy of this party's audience. */
+    public VoiceRouter voice() {
+        return voice;
+    }
+
+    private void publishVoice() {
+        if (gameRelay != null) voice.publish(this, gameRelay.individual());
     }
 
     /**
@@ -245,7 +259,9 @@ public class Party {
     synchronized void setState(MatchState state, boolean admitsJoins) {
         if (gameRelay != null && this.state != state && state == MatchState.STAGING) gameRelay.staging();
 
+        boolean changed = this.state != state;
         this.state = state;
+        if (changed) publishVoice();
         this.admitsJoins = admitsJoins;
 
         // Back in staging, the slots of those who left are free again.
