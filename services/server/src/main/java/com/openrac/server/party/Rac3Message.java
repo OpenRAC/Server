@@ -297,7 +297,7 @@ record Rac3Message(int kind, ByteBuffer body) {
      */
 
     private boolean unit(int n, int width) {
-        // Word 2 repeats the body size, and the sender is a party client.
+        // Word 2 repeats the size, from a party client.
         if (n < 24 || n > 128 || word(2) != n || word(6) < 0 || word(6) >= width) return false;
 
         int op = word(10);
