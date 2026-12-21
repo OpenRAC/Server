@@ -268,6 +268,27 @@ class HomeTests {
     }
 
     @Test
+    void onlyTheChallengedLeaderMayAcceptAndDisbandRemovesBothCopies() {
+        request(signed(device, "clan", 1, "Bolts"));
+        request(signed(peer, "clan", 1, "Rockets"));
+        String opponent = String.valueOf(view(peer).clan().id());
+        request(signed(device, "challenge", 2, opponent));
+        var sent = view(device).clan().matches().getFirst();
+        assertEquals("Rockets", sent.opponent().name());
+        assertFalse(sent.request().accepted());
+        String ticket = String.valueOf(sent.request().id());
+        assertThrows(IllegalArgumentException.class, () -> request(signed(device, "agree", 3, ticket)));
+        request(signed(peer, "agree", 3, ticket));
+        assertTrue(view(device).clan().matches().getFirst().request().accepted());
+        request(signed(device, "cancelMatch", 4, ticket));
+        assertTrue(view(peer).clan().matches().isEmpty());
+        now += 5;
+        request(signed(device, "challenge", 5, opponent));
+        request(signed(peer, "disband", 6, ""));
+        assertTrue(view(device).clan().matches().isEmpty());
+    }
+
+    @Test
     void fullInboxReusesExpiredSlotsOnly() {
         Inbox inbox = new Inbox();
         for (int i = 0; i < Inbox.LIMIT; i++) {

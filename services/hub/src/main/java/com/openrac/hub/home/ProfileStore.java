@@ -55,6 +55,7 @@ public final class ProfileStore {
         long lastSent;
         Clan clan;
         Map<String, Long> invited = new LinkedHashMap<>();
+        Map<String, Clans.Challenge> challenges = new LinkedHashMap<>();
     }
 
     record Command(String root, String author, String action, long version, String value, String signed) {
@@ -339,6 +340,8 @@ public final class ProfileStore {
                     require(!own.blocks.contains(target.root()), "linked");
                     own.invited.remove(target.root());
                     other.invited.remove(c.root);
+                    own.challenges.remove(target.root());
+                    other.challenges.remove(c.root);
                     own.inbox.remove(target.root());
                     other.inbox.remove(c.root);
                 }
@@ -349,7 +352,7 @@ public final class ProfileStore {
                     own.blocks.add(target.root());
                 }
             }
-            default -> Clans.apply(c, account, own, tx, players);
+            default -> Clans.apply(c, account, own, tx, players, now);
         }
     }
 
@@ -416,8 +419,9 @@ public final class ProfileStore {
 
     record Person(String root, String name, long id, long since, boolean online) {}
     record Note(Person from, String id, String kind, String text, long expires) {}
+    record Match(Clans.Challenge request, PublicClan opponent) {}
     record Roster(long id, String name, String leader, List<Person> members, List<Person> invited,
-                  int messageId, String message) {}
+                  int messageId, String message, List<Match> matches) {}
     record View(long revision, long blob, String hash, boolean visible, List<Person> friends, List<Person> blocks,
                 List<Note> inbox, List<String> trusted, Roster clan, int unsynced) {}
 
@@ -433,10 +437,18 @@ public final class ProfileStore {
         List<Note> inbox = state.inbox.items.values().stream().filter(m -> m.expires() > now)
                 .map(m -> new Note(person(m.from(), 0, now), m.id(), m.kind(), m.text(), m.expires())).toList();
         Clan clan = state.clan;
+        List<Match> matches = new ArrayList<>();
+        state.challenges.forEach((leader, challenge) -> {
+            if (challenge.expires() <= now) return;
+            Clan other = players.get(leader).clan;
+            if (other == null || !other.leader.equals(leader)) return;
+            Profile opponent = log.lookup(leader);
+            matches.add(new Match(challenge, new PublicClan(other.id, other.name, opponent.id(), opponent.display())));
+        });
         Roster roster = clan == null ? null : new Roster(clan.id, clan.name, clan.leader,
                 clan.members.stream().map(id -> person(id, 0, now)).toList(),
                 state.invited.entrySet().stream().filter(entry -> entry.getValue() > now)
-                        .map(entry -> person(entry.getKey(), 0, now)).toList(), clan.messageId, clan.message);
+                        .map(entry -> person(entry.getKey(), 0, now)).toList(), clan.messageId, clan.message, matches);
         return json.toJson(new View(state.revision, state.blob.version(), PlayerKeys.hash(state.blob.signed()),
                 state.visible, friends, blocks,
                 inbox, state.recovery.trustees, roster, state.pending.size()));

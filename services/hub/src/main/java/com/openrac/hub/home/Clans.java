@@ -5,6 +5,7 @@ import com.openrac.hub.home.ProfileStore.Clan;
 import com.openrac.hub.home.ProfileStore.Command;
 import com.openrac.hub.home.ProfileStore.State;
 import com.openrac.hub.home.ProfileStore.Transaction;
+import com.openrac.identity.PlayerKeys;
 
 import java.nio.charset.StandardCharsets;
 import java.util.HexFormat;
@@ -16,7 +17,9 @@ import static com.openrac.hub.home.ProfileStore.require;
 
 /** One roster per player, published to every member in the same transaction. */
 final class Clans {
-    static void apply(Command c, Profile account, State state, Transaction tx, Map<String, State> players) {
+    record Challenge(int id, long from, long to, boolean accepted, long expires) {}
+
+    static void apply(Command c, Profile account, State state, Transaction tx, Map<String, State> players, long now) {
         Clan clan = state.clan;
         if (c.action().equals("clan")) {
             require(clan == null && account.id() > 0 && c.value().matches("[A-Za-z0-9 _-]{1,16}") && !c.value().isBlank(), "invalid");
@@ -28,6 +31,7 @@ final class Clans {
         }
         require(clan != null && (clan.leader().equals(c.root()) || c.action().equals("kick") && c.value().equals(c.root())), "owner");
         switch (c.action()) {
+            case "challenge", "agree", "decline", "cancelMatch" -> challenge(c, state, tx, players, now);
             case "disband" -> {
                 cancelInvites(tx, clan.leader());
                 clan.members().forEach(member -> tx.edit(member).clan = null);
@@ -57,6 +61,50 @@ final class Clans {
         }
     }
 
+    // One invitation per pair of leaders. The game retains only a signed
+    // 32-bit id. Refuse any ambiguous id on either side of the transaction.
+    private static void challenge(Command c, State own, Transaction tx, Map<String, State> players, long now) {
+        require(c.value().matches("[1-9][0-9]{0,9}"), "invalid");
+        long id = Long.parseLong(c.value());
+        own.challenges.values().removeIf(item -> item.expires <= now);
+        if (c.action().equals("challenge")) {
+            Clan opponent = players.values().stream().map(row -> row.clan)
+                    .filter(clan -> clan != null && clan.id() == id).findFirst()
+                    .orElseThrow(() -> new IllegalArgumentException("missing"));
+            String peer = opponent.leader();
+            require(!peer.equals(c.root()) && !own.blocks.contains(peer), "owner");
+            State other = tx.edit(peer);
+            require(!other.blocks.contains(c.root()), "owner");
+            other.challenges.values().removeIf(item -> item.expires <= now);
+            require(!own.challenges.containsKey(peer) && own.challenges.size() < 16 && other.challenges.size() < 16
+                    && (own.lastSent == 0 || now >= own.lastSent + 5), "quota");
+            int ticket = 1 + Integer.parseInt(PlayerKeys.hash(c.signed()).substring(0, 7), 16);
+            require(own.challenges.values().stream().noneMatch(m -> m.id == ticket)
+                    && other.challenges.values().stream().noneMatch(m -> m.id == ticket), "linked");
+            Challenge match = new Challenge(ticket, own.clan.id(), id, false, now + 7 * 86400);
+            own.challenges.put(peer, match);
+            other.challenges.put(c.root(), match);
+            own.lastSent = now;
+            return;
+        }
+
+        String peer = own.challenges.entrySet().stream().filter(e -> e.getValue().id == id)
+                .findFirst().orElseThrow(() -> new IllegalArgumentException("missing")).getKey();
+        Challenge match = own.challenges.remove(peer);
+        State other = tx.edit(peer);
+        require(match.equals(other.challenges.remove(c.root())), "stale");
+        if (c.action().equals("cancelMatch")) {
+            require(match.from == own.clan.id(), "owner");
+        } else {
+            require(match.to == own.clan.id() && !match.accepted, "owner");
+            if (c.action().equals("agree")) {
+                Challenge agreed = new Challenge(match.id, match.from, match.to, true, match.expires);
+                own.challenges.put(peer, agreed);
+                other.challenges.put(c.root(), agreed);
+            }
+        }
+    }
+
     static void join(Transaction tx, String root, State own, State other, String name) {
         Clan clan = other.clan;
         require(own.clan == null && clan != null && clan.name().equals(name) && clan.members().size() < 16, "owner");
@@ -80,6 +128,8 @@ final class Clans {
         State sender = tx.edit(leader);
         for (String peer : sender.invited.keySet()) tx.edit(peer).inbox.items.remove("clanInvite" + leader);
         sender.invited.clear();
+        for (String peer : sender.challenges.keySet()) tx.edit(peer).challenges.remove(leader);
+        sender.challenges.clear();
     }
 
     private static void declineOthers(Transaction tx, String root, State own) {
