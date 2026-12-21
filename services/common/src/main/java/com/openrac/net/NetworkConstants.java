@@ -37,7 +37,7 @@ public class NetworkConstants {
     public static final int EXT_VOICE = 2;
     public static final int EXT_RELAY_STATE = 4;
     public static final int EXT_PING = 8;
-    public static final int EXT_FILTERS = 16;
+    public static final int EXT_FILTERS = 32;
     public static final int OFFER_FILTERS = 2;
     public static final int OFFER_LOCKED = 4;
     public static final int POLICY_VERSION = 1;
@@ -48,6 +48,9 @@ public class NetworkConstants {
     public static final int LIST_TRUSTED = 16;
     public static final int PLATFORM_MASK = 31;
     public static final int INPUT_MASK = 63;
+    public static final int LIST_ADVERT_BYTES = 512;
+    public static final int LIST_TEXT_BYTES = 128;
+    public static final int RELAY_BYTES = 2048;
     public static final int MAX_POLICY_KEYS = 64;
     public static final int PASSWORD_BYTES = 32;
     public static final int ACTION_REASON_BYTES = 128;

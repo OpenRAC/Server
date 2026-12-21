@@ -9,7 +9,7 @@ public final class Opcodes {
 
     private Opcodes() {}
 
-    public static final int EXT_RESULTS = 32;
+    public static final int EXT_RESULTS = 16;
     public static final int RESULT_SCHEMA = 1;
     public static final int RESULT_LIMIT = 2048;
 

@@ -46,8 +46,8 @@ public class Constants {
     public static final int MAX_FAMILY_LENGTH = 32;
     public static final int MAX_UI_KEY_LENGTH = 32; // A UI action key, an identifier of the description.
     public static final int TRUSTED_MIN_SCORE = Environment.getInt("TRUSTED_MIN_SCORE", 0);
-    public static final int MAX_DESCRIPTION_LENGTH = Environment.getInt("MAX_DESCRIPTION_LENGTH", 48);
-    public static final int MAX_ADVERT_LENGTH = Environment.getInt("MAX_ADVERT_LENGTH", 512); // Bytes a host may list its party with.
+    public static final int MAX_DESCRIPTION_LENGTH = Math.clamp(Environment.getInt("MAX_DESCRIPTION_LENGTH", 48), 0, NetworkConstants.LIST_TEXT_BYTES);
+    public static final int MAX_ADVERT_LENGTH = Math.clamp(Environment.getInt("MAX_ADVERT_LENGTH", NetworkConstants.LIST_ADVERT_BYTES), 0, NetworkConstants.LIST_ADVERT_BYTES); // Bytes a host may list its party with.
 
     public static final int MAX_PARTY_SIZE = Environment.getInt("MAX_PARTY_SIZE", 4); // Host included.
     public static final int MAX_SLOTS = 24; // The largest room a family may set.
@@ -81,7 +81,7 @@ public class Constants {
     public static final int RELAY_BYTES_PER_SECOND = Environment.getInt("RELAY_BYTES_PER_SECOND", 524_288);
 
     // Payload bytes of a relayed frame that is not a room packet.
-    public static final int MAX_RELAY_LENGTH = Environment.getInt("MAX_RELAY_LENGTH", 2048);
+    public static final int MAX_RELAY_LENGTH = Math.clamp(Environment.getInt("MAX_RELAY_LENGTH", NetworkConstants.RELAY_BYTES), 0, NetworkConstants.RELAY_BYTES);
 
     /* Kinds only a party's host sends: log, enforce (drop from others) or off. Logging first shows
        whether any client sends them legitimately. */

@@ -2,7 +2,7 @@
 
 PAL and NTSC-U use `rac3-60-1`. The hub indexes signed matches from trusted
 game servers. A direct or catalog login reads that server's local standings.
-[Packet 26](protocol.md#signed-rac3-results) defines the exact bytes, version
+[Packet 25](protocol.md#signed-rac3-results) defines the exact bytes, version
 negotiation, receipts and Medius layout. A signature identifies the issuing
 server and protects the report against alteration. Gameplay still runs on a
 player's console. A dishonest host can send false scores on both paths.

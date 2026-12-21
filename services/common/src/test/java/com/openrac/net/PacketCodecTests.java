@@ -14,6 +14,7 @@ import com.openrac.net.datagrams.OutgoingDatagram;
 import com.openrac.net.netty.PacketChannelInitializer;
 import com.openrac.net.packets.Opcodes;
 import com.openrac.net.packets.Packets;
+import com.openrac.net.packets.model.Admin;
 import com.openrac.net.packets.model.GameResult;
 import com.openrac.net.packets.model.InputBuffer;
 import com.openrac.net.packets.model.OutgoingPacket;
@@ -98,16 +99,32 @@ public class PacketCodecTests {
         @Test
         @DisplayName("The integrated packet ids and HELLO extensions match the client contract")
         public void testIntegratedWireValues() {
-            Assertions.assertEquals(Packets.ADMIN, Packets.getFromByte(25));
-            Assertions.assertEquals(Packets.RESULTS, Packets.getFromByte(26));
-            Assertions.assertEquals(16, NetworkConstants.EXT_FILTERS);
-            Assertions.assertEquals(32, Opcodes.EXT_RESULTS);
+            Assertions.assertEquals(Packets.RESULTS, Packets.getFromByte(25));
+            Assertions.assertEquals(Packets.ADMIN, Packets.getFromByte(26));
+            Assertions.assertEquals(32, NetworkConstants.EXT_FILTERS);
+            Assertions.assertEquals(16, Opcodes.EXT_RESULTS);
             Assertions.assertEquals(1024, NetworkConstants.EXT_FAIRPLAY);
+
+            Assertions.assertEquals(16, NetworkConstants.LIST_TRUSTED);
+            Assertions.assertEquals(512, NetworkConstants.LIST_ADVERT_BYTES);
+            Assertions.assertEquals(2048, Opcodes.RESULT_LIMIT);
+            Assertions.assertEquals(32768, NetworkConstants.MAX_UI_LENGTH);
 
             int discovery = NetworkConstants.EXT_FILTERS | Opcodes.EXT_RESULTS;
             int movement = NetworkConstants.EXT_SECURE_UDP | NetworkConstants.EXT_RELAY_STATE;
             Assertions.assertEquals(48, discovery);
             Assertions.assertEquals(1087, discovery | movement | NetworkConstants.EXT_VOICE | NetworkConstants.EXT_PING | NetworkConstants.EXT_FAIRPLAY);
+        }
+
+        @Test
+        @DisplayName("Native PARTY, RESULTS, UI and moderation tables keep their wire order")
+        public void testNativeTables() {
+            Assertions.assertEquals("[CREATE, JOIN, LEAVE, INFO, JOINED, LEFT, END, FIND, LIST, HOST_CHANGED, RESUME, KICK, KICKED, ADVERT, SLOTS, STATE, "
+                    + "LOADING, CREATE2, JOIN2, LIST2, CHANNEL2, RESERVED, ACTION, RECEIPT, EVIDENCE, ROLES]", java.util.Arrays.toString(Opcodes.Party.values()));
+            Assertions.assertEquals("[START, CHECKPOINT, FINAL, SIGNED_RESULT, ACK, INDEX]", java.util.Arrays.toString(Opcodes.Results.values()));
+            Assertions.assertEquals("[GET, DESCRIPTION, ACTION, NOTICE]", java.util.Arrays.toString(Opcodes.Ui.values()));
+            Assertions.assertEquals("[KICK, MUTE_CHAT, MUTE_VOICE, BAN_KEY, BAN_DEVICE, BAN_PREFIX, REPORT, GRANT, REVOKE]",
+                    java.util.Arrays.toString(Admin.Operation.values()));
         }
 
         @Test

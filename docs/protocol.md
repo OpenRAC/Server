@@ -77,8 +77,8 @@ messages 1 to 128 encoded bytes.
 | 22 | `RELAY_STATE` | both | [RAC3 movement over TCP](#rac3-movement-over-secure-udp) |
 | 23 | `STATE_GENERATION` | server → client | [RAC3 party generation](#rac3-movement-over-secure-udp) |
 | 24 | `PING` | both | [team markers](#rac3-team-pings) |
-| 25 | `ADMIN` | service links only | [operator link and telemetry](#operator-link-and-telemetry) |
-| 26 | `RESULTS` | both | [signed results and verified index](#signed-rac3-results) |
+| 25 | `RESULTS` | both | [signed results and verified index](#signed-rac3-results) |
+| 26 | `ADMIN` | service links only | [operator link and telemetry](#operator-link-and-telemetry) |
 
 `DATA`, `RELAY`, `TIME` and `CHAT` routing is in [game-server.md](game-server.md#routing).
 
@@ -322,8 +322,8 @@ hexadecimal. Packet IDs, relay kinds and datagram kinds are ordinal values.
 | TCP | 22 | RELAY_STATE | Sequenced movement fallback, same body as secure kind 2 |
 | TCP | 23 | STATE_GENERATION | Movement generation, zero when inactive |
 | TCP | 24 | PING | Team marker generation, add or cancel |
-| TCP | 25 | ADMIN | Authenticated service links only |
-| TCP | 26 | RESULTS | Signed results and verified index |
+| TCP | 25 | RESULTS | Signed results and verified index |
+| TCP | 26 | ADMIN | Authenticated service links only |
 | HELLO u8 | 1 | CLIENT_RESUMES | Request session retention. Clear on both discs. |
 | HELLO u8 | 2 | CLIENT_SLOTS | Stable client indices |
 | HELLO u8 | 4 | CLIENT_KEEPS_ALIVE | Periodic TIME |
@@ -336,8 +336,8 @@ hexadecimal. Packet IDs, relay kinds and datagram kinds are ordinal values.
 | HELLO u32 | 2 | EXT_VOICE | Requires secure UDP and chat. Party audio also requires a card. |
 | HELLO u32 | 4 | EXT_RELAY_STATE | Requires secure UDP. Works without chat or voice. |
 | HELLO u32 | 8 | EXT_PING | Requires chat and a card. Uses TCP only. |
-| HELLO u32 | 16 | EXT_FILTERS | Requires chat. Negotiates [room policy and moderation](#room-policy-and-moderation). |
-| HELLO u32 | 32 | EXT_RESULTS | [Signed results and verified index](#signed-rac3-results) |
+| HELLO u32 | 16 | EXT_RESULTS | [Signed results and verified index](#signed-rac3-results) |
+| HELLO u32 | 32 | EXT_FILTERS | Requires chat. Negotiates [room policy and moderation](#room-policy-and-moderation). |
 | HELLO u32 | 1024 | EXT_FAIRPLAY | [Optional observations](#fair-play-observations) on TCP 15 |
 | TCP 6 features u8 | 1 | FEATURE_KICK | Host kick |
 | TCP 6 features u8 | 2 | FEATURE_RESUME | Server supports session return |
@@ -768,7 +768,7 @@ the second. Recipients expire markers locally and may mute pings independently.
 
 ## Operator link and telemetry
 
-Packet 25 is TLS-only. `Admin` and `AdminPacket` in `:common` define the fields. No game
+Packet 26 is TLS-only. `Admin` and `AdminPacket` in `:common` define the fields. No game
 client can send this packet on a player link. A region appends an extension mask u32,
 version string and optional private official-region credential string to REGISTER after
 the server name. HUB REGISTERED optionally appends the accepted mask u32 after the id.
@@ -840,15 +840,15 @@ link. Malformed packets, wrong roles and interleaved fragments close the channel
 
 ## Signed RAC3 results
 
-Packet 26 (`RESULTS`) runs on the authenticated TCP links. The HELLO extension
-word uses bit 5 (`EXT_RESULTS = 32`). Older clients can omit the word or this bit.
+Packet 25 (`RESULTS`) runs on the authenticated TCP links. The HELLO extension
+word uses bit 4 (`EXT_RESULTS = 16`). Older clients can omit the word or this bit.
 Older servers can ignore it. Reports require a server-issued START. A hub appends
 the optional schema byte 1 to `HUB REGISTERED` after the listing id and any negotiated admin mask to invite
 uploads. A game server waits for this byte before draining its hub queue.
 Both forms of REGISTERED remain valid. The original room relay and the layouts
 of `STATS` and `HUB RESULT` are unchanged.
 
-All multi-byte fields below are big-endian. Each packet starts with id 26 and an
+All multi-byte fields below are big-endian. Each packet starts with id 25 and an
 opcode byte. UUIDs occupy 16 bytes in network order. The fields in this table
 follow the opcode, without padding.
 
@@ -923,7 +923,7 @@ and total at +0x1c and +0x20. The port gives up at 4500 ms before the game's
 
 ## Room policy and moderation
 
-The game requests bit 4 (16) of the **extension word** and the existing chat
+The game requests bit 5 (32) of the **extension word** and the existing chat
 capability. The game server confirms with bit 1 (2) in the final offer byte.
 Bit 2 (4) means channel authentication is pending. A missing extension or reply
 bit selects the v1 packets. Offers to old clients retain their previous layout.

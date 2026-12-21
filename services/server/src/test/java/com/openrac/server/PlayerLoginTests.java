@@ -138,6 +138,8 @@ class PlayerLoginTests {
         @ParameterizedTest
         @CsvSource({
                 // flags, game extensions, policy, chat, authenticated datagram grant
+                "254, 1087, true, true,  7",
+                "254, 48, true,  true,  0",
                 "254, 31, true,  true,  7",
                 "254, 15, true,  true,  7",
                 "222,  3, false, true,  3",
