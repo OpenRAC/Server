@@ -69,7 +69,9 @@ messages 1 to 128 encoded bytes.
 | 14 | `STATS` | both | opcode byte, then as [below](#stats-opcodes): totals and the game's own ladders, at the hub |
 | 15 | `INTEGRITY` | game client and server | opcode byte and [game data check](#game-data-check) |
 | 16 | `STATUS` | launcher and game server | [TLS discovery](#launcher-discovery-version-1) |
-| 17–19 | `CHAT2`, `CARD`, `ROSTER` | game link | [text chat and player cards](#text-chat-and-player-cards) |
+| 17 | `CHAT2` | both | [lobby, party and team messages](#text-chat-and-player-cards) |
+| 18 | `CARD` | both | [player card and visibility](#text-chat-and-player-cards) |
+| 19 | `ROSTER` | game server → client | [audience and validated seats](#text-chat-and-player-cards) |
 
 `DATA`, `RELAY`, `TIME` and `CHAT` routing is in [game-server.md](game-server.md#routing).
 
@@ -165,9 +167,9 @@ Between a client and the hub. Behaviour: [hub.md](hub.md#the-server-list).
 ## ACCOUNT opcodes
 
 See [player keys](player-keys.md) for the exact signed strings and [accounts](accounts.md) for legacy tokens.
-A game sends HELLO flags 126 (slots, keep-alive, keys, game data checks, policy and chat), then the relay protocol, build, disc
-and width on both links. The launcher can send just flag 8. Older clients can omit the flags
-and trailer. After the offer, each authenticated service runs its own BEGIN and CHALLENGE.
+The game sends [HELLO flags 126](#discovery-and-chat-negotiation), relay protocol, build,
+disc, width and mod state on both links. The launcher's hub login sends flag 8 and a full
+trailer with mod state `none`. Older clients can omit the flags and trailer. After the offer, each authenticated service runs its own BEGIN and CHALLENGE.
 Both PROOF and GUEST receive LOGGED_IN with an empty token and created byte 0. The game waits
 for admission before sending party requests. A guest has account id 0 and no stats grant.
 
@@ -271,6 +273,30 @@ The optional byte after the name in `HELLO`. What each promise changes is in
 | 4 | 16 | `CLIENT_INTEGRITY` | accepts game data challenges |
 | 5 | 32 | `CLIENT_POLICY` | requests the policy hash in the game offer |
 | 6 | 64 | `CLIENT_CHAT` | accepts chat, cards and roster snapshots |
+
+### Discovery and chat negotiation
+
+The game sends the same HELLO to both services. The hub ends its TCP `UDP` offer at the
+resume token. The game service appends fields for the requested extensions in the order
+below. The base flags are 30 (slots, keep-alive, keys and integrity).
+
+| Client | HELLO flags | Extra HELLO bits | Game offer after the 8-byte resume token | Related packet IDs |
+|---|---|---|---|---|
+| Both | 126 | `CLIENT_POLICY` 32 and `CLIENT_CHAT` 64 | Policy string, then chat byte (67 bytes) | 16 STATUS, 17 CHAT2, 18 CARD, 19 ROSTER |
+| Discovery only | 62 | `CLIENT_POLICY` 32 | Policy string (66 bytes) | 16 STATUS |
+| Chat only | 94 | `CLIENT_CHAT` 64 | Chat byte (1 byte) | 17 CHAT2, 18 CARD, 19 ROSTER |
+| Neither | 30 or omitted on legacy clients | None | No extra bytes | 2 CHAT for party text |
+
+[STATUS](#launcher-discovery-version-1) runs on a separate TLS connection without HELLO.
+Bit 32 requests the commitment to that policy during game login. The string contains
+`00 40` followed by 64 lowercase hex digits. The client consumes the optional final
+chat byte **before** validating the policy against the approved TLS key. A catalog
+login requires a matching policy even when chat is available. A missing or changed
+policy stops that login before ACCOUNT or CARD.
+
+On legacy routes an older server may omit either extension. A missing chat byte or a
+clear bit 0 selects party CHAT only. With bit 0 set (`OFFER_CHAT = 1`), the first
+[CARD](#text-chat-and-player-cards) after login subscribes the session to chat and rosters.
 
 ## HELLO client details
 
