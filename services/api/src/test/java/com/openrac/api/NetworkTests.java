@@ -23,6 +23,7 @@ import com.openrac.net.packets.model.InputBuffer;
 import com.openrac.net.packets.model.OutgoingPacket;
 import com.openrac.net.packets.out.AccountPacket;
 import com.openrac.net.packets.out.AdminPacket;
+import com.openrac.net.packets.out.ChatPacket;
 import com.openrac.net.packets.out.HelloPacket;
 import com.openrac.net.packets.out.PartyPacket;
 import com.openrac.server.Server;
@@ -107,6 +108,18 @@ class NetworkTests {
                     event(stream, "JOIN");
                     Assertions.assertEquals(2, room.getAsJsonArray("members").get(0).getAsJsonObject().get("account").getAsLong());
                     Assertions.assertEquals(2, https("sessions/live", null).getAsJsonArray("items").get(0).getAsJsonObject().get("account").getAsLong());
+                    String region = room.get("server").getAsString();
+                    https("players/2/mute", Map.of("duration", 60));
+                    // The notice acknowledgement follows policy delivery on the same link.
+                    https("servers/" + region + "/notice", Map.of("message", "Lobby notice"));
+                    InputBuffer notice = receive(player, Packets.UI);
+                    Assertions.assertEquals(Opcodes.Ui.NOTICE.ordinal(), notice.readUnsignedByte());
+                    Assertions.assertEquals("Lobby notice", notice.readString());
+                    send(player, new ChatPacket("Muted chat"));
+                    event(stream, "REFUSAL");
+                    Assertions.assertEquals("CHAT_MUTED", https("fairplay/events", null).getAsJsonArray("items").get(0)
+                            .getAsJsonObject().get("reason").getAsString());
+
                     // This entire match fits between two region reports.
                     for (MatchState state : java.util.List.of(MatchState.STARTED, MatchState.STAGING)) {
                         PartyPacket change = new PartyPacket(Opcodes.Party.STATE);
@@ -120,7 +133,14 @@ class NetworkTests {
                     event(stream, "ADMIN_ACTION");
                     Assertions.assertEquals(Opcodes.Party.KICKED.ordinal(), receive(player, Packets.PARTY).readUnsignedByte());
                     send(player, new PartyPacket(Opcodes.Party.CREATE));
-                    receive(player, Packets.PARTY);
+                    InputBuffer secondRoom = receive(player, Packets.PARTY);
+                    Assertions.assertEquals(Opcodes.Party.INFO.ordinal(), secondRoom.readUnsignedByte());
+                    String address = region + "-" + secondRoom.readString();
+                    https("servers/" + region + "/drain", Map.of());
+                    https("rooms/" + address + "/close", Map.of("reason", "Maintenance"));
+                    Assertions.assertEquals(Opcodes.Party.END.ordinal(), receive(player, Packets.PARTY).readUnsignedByte());
+                    send(player, new PartyPacket(Opcodes.Party.CREATE));
+                    Assertions.assertEquals(Opcodes.Error.TRY_LATER.ordinal(), receive(player, Packets.ERROR).readUnsignedByte());
                     https("bans", Map.of("target", "account", "value", "2", "duration", 60, "reason", "Test enforcement"));
                     Assertions.assertEquals(-1, player.getInputStream().read());
                 }
