@@ -327,7 +327,10 @@ final class History {
     private void enrich(Map<String, Object> match, List<Map<String, Object>> events) {
         List<Map<String, Object>> integrity = events.stream().filter(event -> event.get("type").equals("INTEGRITY")).toList();
         match.put("integrityRounds", integrity);
-        match.put("integrity", integrity.isEmpty() ? "UNKNOWN" : integrity.stream().allMatch(e -> e.get("reason").equals("PASS")) ? "PASS" : "FAILED");
+        // An incomplete ballot proves neither success nor disagreement.
+        boolean passed = !integrity.isEmpty() && integrity.stream().allMatch(e -> e.get("reason").equals("PASS"));
+        boolean failed = integrity.stream().anyMatch(e -> e.get("reason").equals("MISMATCH"));
+        match.put("integrity", failed ? "FAILED" : passed ? "PASS" : "UNKNOWN");
         match.put("disconnects", events.stream().filter(e -> e.get("type").equals("DISCONNECT")).toList());
         match.put("hostMigrations", events.stream().filter(e -> e.get("type").equals("HOST_MIGRATION")).toList());
     }

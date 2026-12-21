@@ -330,18 +330,22 @@ final class Analytics {
         // Only fixed identifiers enter the query. All user values are bound.
         String source = width == MINUTE ? "telemetry_minute" : "telemetry_hour";
         String bucket = width == DAY ? "bucket - MOD(bucket, 86400000)" : "bucket";
+        // Historical ALL buckets also included missing replies and ties.
+        boolean failures = metric.equals("integrity_failures");
+        boolean summary = failures && group.equals("all");
         String query = "SELECT " + bucket + ", label, SUM(total), SUM(samples), MAX(peak) FROM " + source
-                + " WHERE metric = ? AND dimension = ? AND bucket >= ? AND bucket < ? GROUP BY 1, 2 ORDER BY 1, 2 LIMIT ? OFFSET ?";
+                + " WHERE metric = ? AND dimension = ? AND bucket >= ? AND bucket < ?"
+                + (failures ? " AND label = 'MISMATCH'" : "") + " GROUP BY 1, 2 ORDER BY 1, 2 LIMIT ? OFFSET ?";
         return input.slice(sql.queryAll(query, row -> {
             double total = row.getDouble(3);
             long samples = row.getLong(4);
             double value = metric.equals("peak_players") ? row.getDouble(5) : averages.contains(metric) ? total / Math.max(1, samples) : total;
-            Map<String, Object> point = new java.util.LinkedHashMap<>(Map.of("time", Dashboard.iso(row.getLong(1)), "group", row.getString(2), "value", value,
+            Map<String, Object> point = new java.util.LinkedHashMap<>(Map.of("time", Dashboard.iso(row.getLong(1)), "group", summary ? "ALL" : row.getString(2), "value", value,
                     "samples", samples));
             String name = Names.group(group, row.getString(2));
             if (name != null) point.put("groupName", name);
             return point;
-        }, metric, group, from / width * width, to, input.limit() + 1, input.offset()));
+        }, metric, summary ? "reason" : group, from / width * width, to, input.limit() + 1, input.offset()));
     }
 
     /** One series is identified independently of its time bucket. */

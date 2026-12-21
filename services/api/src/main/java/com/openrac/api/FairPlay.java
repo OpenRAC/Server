@@ -20,6 +20,8 @@ import java.util.UUID;
 /** Review projections over the same retained event ids as fairplay/events. */
 final class FairPlay {
     private static final String INTEGRITY = "SERVER_INTEGRITY";
+    // Earlier hubs also marked missing and tied replies as flags.
+    private static final String FLAG = "fair_source <> '' AND (event_type <> 'INTEGRITY' OR reason = 'MISMATCH')";
 
     private FairPlay() {}
 
@@ -52,12 +54,12 @@ final class FairPlay {
                 SELECT p.id, a.created_at,
                     (SELECT COUNT(*) FROM fair_matches WHERE registration = ? AND account_id = p.id),
                     (SELECT COUNT(*) FROM telemetry_events WHERE registration = ? AND account_id = p.id AND event_type = 'ROOM' AND reason = 'KICK'),
-                    (SELECT COUNT(*) FROM telemetry_events WHERE registration = ? AND account_id = p.id AND fair_source <> '' AND (event_type <> 'INTEGRITY' OR reason = 'MISMATCH')),
+                    (SELECT COUNT(*) FROM telemetry_events WHERE registration = ? AND account_id = p.id AND %s),
                     (SELECT COUNT(*) FROM telemetry_events WHERE registration = ? AND account_id = p.id AND verdict = 'CONFIRMED'),
                     (SELECT COUNT(*) FROM telemetry_events WHERE registration = ? AND reporter = p.id AND verdict = 'CONFIRMED'),
                     (SELECT COUNT(*) FROM telemetry_events WHERE registration = ? AND reporter = p.id AND verdict = 'FALSE')
                 FROM (VALUES %s) AS p(id) LEFT JOIN accounts a ON a.id = p.id
-                """.formatted(rows), row -> {
+                """.formatted(FLAG, rows), row -> {
             Timestamp created = row.getTimestamp(2);
             // Unknown reporters start with the neutral age adjustment.
             long age = created == null ? 0 : Math.max(0, now - created.getTime()) / Analytics.DAY;
@@ -100,10 +102,10 @@ final class FairPlay {
         if (!Set.of("", Evidence.GAP, Evidence.CLAIM, Evidence.IDLE, INTEGRITY).contains(source)) throw Problem.invalid();
         long server = input.get("server").isEmpty() ? 0 : Input.id(input.get("server"));
         return input.slice(sql.queryAll("""
-                SELECT * FROM telemetry_events WHERE fair_source <> '' AND happened >= ?
+                SELECT * FROM telemetry_events WHERE %s AND happened >= ?
                 AND (? = '' OR fair_source = ?) AND (? = 0 OR server_id = ?)
                 ORDER BY id DESC LIMIT ? OFFSET ?
-                """, row -> describe(row, live), input.time("from", 0), source, source, server, server, input.limit() + 1, input.offset()));
+                """.formatted(FLAG), row -> describe(row, live), input.time("from", 0), source, source, server, server, input.limit() + 1, input.offset()));
     }
 
     private static Map<String, Object> describe(ResultSet row, Dashboard live) throws SQLException {
@@ -117,7 +119,7 @@ final class FairPlay {
 
     /** A claim is explicitly attributed. Gap durations and integrity rounds are region evidence. */
     static Object evidence(Input input, Sql sql, Dashboard live, boolean memory) {
-        Map<String, Object> result = sql.queryOne("SELECT * FROM telemetry_events WHERE id = ? AND fair_source <> ''", row -> {
+        Map<String, Object> result = sql.queryOne("SELECT * FROM telemetry_events WHERE id = ? AND " + FLAG, row -> {
             Map<String, Object> dto = describe(row, live);
             String json = row.getString("fair_evidence");
             Evidence e = Router.json.fromJson(json, Evidence.class);

@@ -693,6 +693,30 @@ class ApiTests {
         }
 
         @Test
+        @DisplayName("Historical silence stays on the timeline without becoming a failure")
+        void testMissingIntegrity() {
+            hub.active = false;
+            router.live.poll();
+            long flag = sql.queryOne("SELECT id FROM telemetry_events WHERE event_type = 'INTEGRITY'", row -> row.getLong(1));
+            String metric = "analytics/integrity_failures?bucket=minute";
+            JsonObject summary = get(metric).getAsJsonArray("items").get(0).getAsJsonObject();
+            Assertions.assertEquals("ALL", summary.get("group").getAsString());
+            Assertions.assertEquals(1, summary.get("value").getAsInt());
+            // Simulate pre-upgrade flags and rollups without changing the total bucket.
+            sql.update("UPDATE telemetry_events SET reason = 'MISSING' WHERE id = ?", flag);
+            sql.update("UPDATE telemetry_minute SET label = 'MISSING' WHERE metric = 'integrity_failures' AND dimension = 'reason'");
+            JsonObject match = get("matches").getAsJsonArray("items").get(0).getAsJsonObject();
+            Assertions.assertEquals("UNKNOWN", match.get("integrity").getAsString());
+            Assertions.assertEquals("MISSING", match.getAsJsonArray("integrityRounds").get(0).getAsJsonObject().get("reason").getAsString());
+            Assertions.assertTrue(get("fairplay/flags?source=SERVER_INTEGRITY").getAsJsonArray("items").isEmpty());
+            request(404, "GET", "fairplay/flags/" + flag + "/evidence", null);
+            Assertions.assertTrue(get(metric).getAsJsonArray("items").isEmpty());
+            Assertions.assertTrue(get(metric + "&group=reason").getAsJsonArray("items").isEmpty());
+            sql.update("UPDATE telemetry_events SET reason = 'PASS' WHERE id = ?", flag);
+            Assertions.assertEquals("PASS", get("matches").getAsJsonArray("items").get(0).getAsJsonObject().get("integrity").getAsString());
+        }
+
+        @Test
         @DisplayName("A reporting-only server refuses actions, matches and rollups survive a room ending")
         void testHistory() {
             hub.active = false;
