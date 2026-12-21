@@ -10,6 +10,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
+import com.openrac.fairplay.Evidence;
 import com.openrac.hub.accounts.Account;
 import com.openrac.hub.accounts.AccountController;
 import com.openrac.hub.accounts.MemoryAccountStore;
@@ -317,6 +318,71 @@ class ApiTests {
             request(404, "POST", "appeals", body);
             Assertions.assertTrue(get("appeals").toString().contains("ACCEPT"));
             Assertions.assertNotNull(sql.queryOne("SELECT revoked FROM bans WHERE id = ?", row -> row.getObject(1), id));
+        }
+
+        /** A single correlated incident, exactly as delivered by the hub's event cursor. */
+        private long claim(int server, int seq) {
+            return claim(server, seq, 3);
+        }
+
+        private long claim(int server, int seq, long reporter) {
+            long now = System.currentTimeMillis();
+            byte[] bytes = new byte[20];
+            bytes[13] = 3;
+            Evidence evidence = new Evidence(42, 1, 44, 2, reporter, 8, 3, 0, java.util.Base64.getEncoder().encodeToString(bytes));
+            Admin.Event event = new Admin.Event(Admin.Kind.SUSPICIOUS, "ABCDEF", 2, 9, "SPEED", Evidence.CLAIM, 1, 0, now, null, evidence);
+            new Analytics(storage).sample(new Admin.Snapshot("boot", List.of(), List.of(), List.of(new Admin.Entry(seq, server, event))), now);
+            return get("fairplay/flags?source=PLAYER_CLAIM&server=" + server).getAsJsonArray("items").get(0).getAsJsonObject().get("id").getAsLong();
+        }
+
+        @Test
+        @DisplayName("Review is authorized, single use and audited. Reputation stays on the reporting server")
+        void review() {
+            long id = claim(1, 3);
+            String base = "fairplay/flags/" + id;
+            JsonObject detail = get(base + "/evidence");
+            Assertions.assertEquals(0.5, detail.get("weight").getAsDouble());
+            Assertions.assertEquals(2, detail.getAsJsonArray("checks").size());
+            Assertions.assertEquals(1, detail.getAsJsonArray("samples").size());
+            Assertions.assertEquals(id, get("fairplay/events?type=SUSPICIOUS").getAsJsonArray("items").get(0).getAsJsonObject().get("id").getAsLong());
+            Map<String, String> reject = Map.of("verdict", "FALSE", "reason", "Verified scripted placement");
+            role(Role.VIEWER);
+            request(403, "POST", base + "/review", reject);
+            role(Role.ADMIN);
+            request(422, "POST", base + "/review", Map.of("verdict", "BAN", "reason", "invalid"));
+            post(base + "/review", reject);
+            request(409, "POST", base + "/review", reject);
+            Assertions.assertEquals("FALSE", get(base + "/evidence").get("verdict").getAsString());
+            Assertions.assertEquals(1, sql.queryOne("SELECT COUNT(*) FROM admin_audit WHERE action = 'FAIRPLAY_REVIEW' AND result = 'OK'",
+                    row -> row.getInt(1)).intValue());
+            long next = claim(1, 4);
+            Assertions.assertEquals(0.4, get("fairplay/flags/" + next + "/evidence").get("weight").getAsDouble());
+            post("fairplay/flags/" + next + "/review", Map.of("verdict", "CONFIRMED", "reason", "Checked the replay"));
+            long other = claim(2, 5);
+            JsonObject separate = get("fairplay/flags/" + other + "/evidence");
+            Assertions.assertEquals(0.5, separate.get("weight").getAsDouble());
+            Assertions.assertEquals(0, separate.getAsJsonObject("trust").get("confirmed").getAsInt());
+            Assertions.assertEquals(1, get(base + "/evidence").getAsJsonObject("trust").get("confirmed").getAsInt());
+            long own = claim(1, 6, 1);
+            request(403, "POST", "fairplay/flags/" + own + "/review", reject);
+            Assertions.assertTrue(get("bans").getAsJsonArray("items").isEmpty());
+            Analytics.rollup(sql, System.currentTimeMillis() + 91 * Analytics.DAY, 90 * Analytics.DAY);
+            request(404, "GET", base + "/evidence", null);
+        }
+
+        @Test
+        @DisplayName("A region mismatch has a round, no claimant and no player verdict")
+        void integrityEvidence() {
+            JsonObject flag = get("fairplay/flags?source=SERVER_INTEGRITY").getAsJsonArray("items").get(0).getAsJsonObject();
+            String base = "fairplay/flags/" + flag.get("id").getAsLong();
+            JsonObject detail = get(base + "/evidence");
+            Assertions.assertEquals(1, detail.get("round").getAsInt());
+            Assertions.assertFalse(detail.has("reporter"));
+            Assertions.assertEquals("OBSERVED", detail.get("verdict").getAsString());
+            request(404, "POST", base + "/review", Map.of("verdict", "FALSE", "reason", "Not a claim"));
+            request(422, "GET", "fairplay/flags?source=unknown", null);
+            request(422, "GET", "fairplay/flags?limit=101", null);
+            request(404, "GET", "fairplay/flags/9999/evidence", null);
         }
 
         @Test

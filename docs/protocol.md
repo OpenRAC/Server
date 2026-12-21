@@ -288,7 +288,7 @@ The optional byte after the name in `HELLO`. What each promise changes is in
 Both discs send HELLO **254** on both links. The big-endian u32 after the mod
 string `none` is **48** on the first connection because the configured address
 may be a locked standalone game server. A hub reads only EXT_RESULTS. The game link
-requests **63** (`00 00 00 3f`). TCP 20 still grants up to **7**.
+requests **1087** (`00 00 04 3f`). TCP 20 still grants up to **7**.
 Older clients may omit the word or request only a subset.
 TCP 24 announces pings independently, even when UDP is unavailable.
 
@@ -312,7 +312,7 @@ hexadecimal. Packet IDs, relay kinds and datagram kinds are ordinal values.
 | TCP | 12 | SERVERS | Live city list |
 | TCP | 13 | ACCOUNT | Hub and game login |
 | TCP | 14 | STATS | Hub statistics and verified ladders |
-| TCP | 15 | INTEGRITY | Map data checks |
+| TCP | 15 | INTEGRITY | Map data checks and optional fair play observations |
 | TCP | 16 | STATUS | Separate launcher TLS query before login |
 | TCP | 17 | CHAT2 | City, party or team chat |
 | TCP | 18 | CARD | Player details and privacy. First submission subscribes to chat. |
@@ -337,6 +337,7 @@ hexadecimal. Packet IDs, relay kinds and datagram kinds are ordinal values.
 | HELLO u32 | 8 | EXT_PING | Requires chat and a card. Uses TCP only. |
 | HELLO u32 | 16 | EXT_FILTERS | Requires chat. Negotiates [room policy and moderation](#room-policy-and-moderation). |
 | HELLO u32 | 32 | EXT_RESULTS | [Signed results and verified index](#signed-rac3-results) |
+| HELLO u32 | 1024 | EXT_FAIRPLAY | [Optional observations](#fair-play-observations) on TCP 15 |
 | TCP 6 features u8 | 1 | FEATURE_KICK | Host kick |
 | TCP 6 features u8 | 2 | FEATURE_RESUME | Server supports session return |
 | TCP 6 features u8 | 4 | FEATURE_ADVERT | Party adverts |
@@ -403,7 +404,7 @@ launch shows their names locally and sends no HELLO.
 
 ### Game data check
 
-Only members advertising client bit 4 (16) in family `rac3-60-1` receive packet 15.
+Only members advertising client bit 4 (16) in family `rac3-60-1` receive packet 15 challenges.
 The server starts a match generation on the transition to STARTED, clears it on
 STAGING and sends an initial challenge while the map loads. The game replies on
 the game link when the map and heroes are ready. The first check holds the map
@@ -442,6 +443,47 @@ are removed. Affected participants receive error 18 before END or KICKED.
 Legacy members receive only the existing party packets and have no vote.
 The checks compare client reports. They cannot establish that a client ran
 unmodified code.
+
+### Fair play observations
+
+Game HELLO extension bit 10 (1024, `EXT_FAIRPLAY`) requests observations over the
+game TCP connection. It requires no UDP keys, chat or voice. A supporting server
+sends packet 15 opcode 4 only to members requesting it. Until that arrives with
+a nonzero generation the client sends no observations. Old servers ignore the
+bit, old clients receive no new opcodes and both sides keep the original challenge
+format. The challenges and their outcomes are independent of the new reports.
+
+| Packet 15 opcode | Direction | Body after opcode, big endian |
+|---|---|---|
+| 4 OBSERVE | server to game | party movement generation u32, zero in staging, optional request for activity summaries u8 (1) |
+| 5 CLAIM | game to server | generation u32, subject session u32, settings slot u8, overlay u8, mode u8, checks u8, row count u8, rows |
+| 6 ACTIVITY | game to server | generation u32, own settings slot u8, any activity u8 (0 or 1) |
+
+An absent or zero activity request disables opcode 6. Only a server with
+`FAIRPLAY_AFK=true` requests activity for a started match. Each new generation
+replaces the previous request.
+
+A claim contains 1 to 61 rows of 20 bytes each. Ages strictly decrease from at
+most 60000 ms to 0. The final row is the trigger and its checks must equal
+the nonzero header mask. The largest claim after the packet id is 1234 bytes.
+
+| Byte | Value |
+|---|---|
+| 0 | age before trigger u16 ms |
+| 2, 4, 6 | X, Y, Z in world units multiplied by 64, rounded and saturated to u16 |
+| 8 | health times 100 as i16, −32768 for nonfinite |
+| 10, 11 | weapon id u8 (0 unknown), vehicle u8 (0 on foot, 1 to 3 game kind plus one, 255 unknown) |
+| 12 | context u8, spawn 1, dead 2, reliable placement 4, knockback 8, delay 16, loss 32, riding 64, stale 128 |
+| 13 | checks u8, speed 1, displacement 2, fire interval 4, ammo 8, health 16, damage 32 |
+| 14, 16 | nonempty weapon mask u16, observed interval u16 ms (0 absent, saturated) |
+| 18, 19 | damage u8 (saturated), credited weapon id u8 |
+
+The server supplies the reporting identity and checks the admitted seats, map
+(including its split-screen overlay), mode, generation and host relationship.
+One endpoint must be the host. Claims against the same subject session within
+a minute count once across masks, seats and reporters. A generation change
+retires old measurements. The minute limit survives a membership change in
+the same match. Neither the server nor the game applies a penalty for a flag.
 
 ## Relay payloads
 
@@ -584,8 +626,8 @@ sender name or team assignment.
 The game connection can set HELLO bit 7 (128) and append **one big-endian u32 after the
 mod-state string**. Bit 0 requests secure datagrams, bit 1 requests voice, bit 2
 requests [RAC3 movement](#rac3-movement-over-secure-udp) and bit 3 requests
-[reliable team pings](#rac3-team-pings). The hub needs none of
-these extensions. Old game servers can stop at the mod declaration.
+[reliable team pings](#rac3-team-pings). Bit 10 requests [fair play observations](#fair-play-observations).
+The hub needs none of these extensions. Old game servers can stop at the mod declaration.
 The UDP offer, policy and chat byte stay unchanged. Absence of the following
 TLS packet means no secure UDP. An ordinary UDP token never authorizes voice.
 
@@ -641,7 +683,7 @@ and reason. Verbose logs identify deliveries without audio or key material.
 
 ## RAC3 movement over secure UDP
 
-The game requests extension mask 31. The low three bits retain their mask 7 meanings. Packet 20 must grant both secure datagrams and
+The game requests mask 1087 (63 plus the separate observation bit 1024). The low three bits retain their mask 7 meanings. Packet 20 must grant both secure datagrams and
 movement (mask 5) on the authenticated game connection. Movement works with voice
 off and without a chat subscription. Without this negotiation use the ordinary TCP
 RELAY (7), accepting both the original kind 1 and typed kind 10. The old token-based

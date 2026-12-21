@@ -367,7 +367,7 @@ final class History {
      * @return A stored event with its origin and durable id.
      */
 
-    private static Map<String, Object> rowEvent(ResultSet row) throws SQLException {
+    static Map<String, Object> rowEvent(ResultSet row) throws SQLException {
         Map<String, Object> value = event(new Admin.Event(Admin.Kind.valueOf(row.getString("event_type")), row.getString("room"), row.getLong("account_id"),
                 row.getInt("session_id"), row.getString("reason"), row.getString("channel"), row.getLong("amount"), row.getInt("round_no"), row.getLong("happened")));
         value.put("server", row.getInt("server_id"));

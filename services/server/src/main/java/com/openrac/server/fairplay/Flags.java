@@ -1,0 +1,128 @@
+package com.openrac.server.fairplay;
+
+import com.openrac.fairplay.Evidence;
+import com.openrac.net.NetworkConstants;
+import com.openrac.net.packets.MatchState;
+import com.openrac.net.packets.Opcodes;
+import com.openrac.net.packets.Packets;
+import com.openrac.net.packets.model.InputBuffer;
+import com.openrac.net.packets.model.OutgoingPacket;
+import com.openrac.server.Session;
+import com.openrac.server.hub.Telemetry;
+import com.openrac.server.party.Party;
+import com.openrac.utils.logger.Log;
+
+import java.util.Base64;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/** One party's review-only observation state. All methods run under its lock. */
+public final class Flags {
+    private final boolean detectIdle;
+    private final Map<Integer, Long> claims = new HashMap<>();
+    private TrafficGaps traffic = new TrafficGaps();
+    private int generation;
+
+    public Flags(boolean detectIdle) {
+        this.detectIdle = detectIdle;
+    }
+
+    private static boolean capable(Session session) {
+        return (session.extensions() & NetworkConstants.EXT_FAIRPLAY) != 0;
+    }
+
+    /** The acknowledgement also retires old submissions, including on host migration. */
+    public void reset(int next, List<Session> present) {
+        generation = next;
+        traffic = new TrafficGaps();
+        if (next == 0) claims.clear();
+        for (Session member : present) {
+            if (!capable(member)) continue;
+            OutgoingPacket packet = new OutgoingPacket(Packets.INTEGRITY.ordinal(), Opcodes.Integrity.OBSERVE.ordinal());
+            packet.writeInt(next);
+            // A default server has no use for input summaries. Do not request them.
+            if (detectIdle && next != 0) packet.writeUnsignedByte(1);
+            member.send(packet);
+        }
+    }
+
+    /** Measured independently for legacy TCP, typed TCP and admitted state over either transport. */
+    public void movement(Party party, Session session, int map, int mode, long now) {
+        if (generation == 0 || map < 40 || map > 55 || session.isAway()) return;
+        long gap = traffic.movement(session.getId(), now);
+        if (gap > 0) emit(party, session, Evidence.GAP, "TRAFFIC_GAP", new Evidence(generation, -1, map, mode, 0, 0, 0, gap, ""));
+    }
+
+    private static boolean seated(List<Party.Seat> seats, Session member, int slot) {
+        return seats.stream().anyMatch(s -> s.session() == member.getId() && (slot == -1 || s.slot() == slot));
+    }
+
+    /** Accept identities only from the live connection and the validated settings roster. */
+    public void receive(Party party, Session sender, int map, int mode, int op, InputBuffer body, long now) {
+        if (!capable(sender) || sender.isAway() || sender.getParty() != party || generation == 0 || party.getState() != MatchState.STARTED
+                || body.size() < 4 || body.readInt() != generation || map < 40 || map > 55 || mode < 0 || mode > 2) {
+            drop(sender, -1, "generation");
+            return;
+        }
+        List<Party.Seat> seats = party.seats();
+        if (op == Opcodes.Integrity.ACTIVITY.ordinal() && body.size() == 2) {
+            int slot = body.readUnsignedByte();
+            int active = body.readUnsignedByte();
+            if (active > 1 || !seated(seats, sender, slot)) {
+                drop(sender, slot, "activity");
+            } else if (detectIdle) {
+                long duration = traffic.activity(sender.getId(), slot, active == 1, now);
+                if (duration > 0) emit(party, sender, Evidence.IDLE, "AFK", new Evidence(generation, slot, map, mode, 0, 0, 0, duration, ""));
+            }
+            return;
+        }
+        if (op != Opcodes.Integrity.CLAIM.ordinal() || body.size() < 9) {
+            drop(sender, -1, "shape");
+            return;
+        }
+        int target = body.readInt();
+        int slot = body.readUnsignedByte();
+        int overlay = body.readUnsignedByte();
+        int game = body.readUnsignedByte();
+        int mask = body.readUnsignedByte();
+        int rows = body.readUnsignedByte();
+        Session subject = party.getMembers().stream().filter(s -> s.getId() == target).findFirst().orElse(null);
+        if (subject == null || subject == sender || subject.isAway() || subject.getParty() != party
+                || party.isHost(subject) == party.isHost(sender) || !seated(seats, subject, slot) || !seated(seats, sender, -1)
+                || sender.getAccountId() > 0 && sender.getAccountId() == subject.getAccountId()
+                || overlay < 40 || overlay > 55 || overlay % 10 != map % 10 || game != mode) {
+            drop(sender, slot, "audience");
+            return;
+        }
+        if (rows > Evidence.MAX_ROWS || rows * Evidence.ROW != body.size()) {
+            drop(sender, slot, "size");
+            return;
+        }
+        byte[] samples = body.readRemainingBytes();
+        if (!Evidence.valid(mask, samples)) {
+            drop(sender, slot, "evidence");
+            return;
+        }
+        // One incident per subject in a sliding minute, regardless of masks, seats or number of peers.
+        Long last = claims.get(target);
+        if (last != null && now - last < 60_000_000_000L) {
+            drop(sender, slot, "correlated");
+            return;
+        }
+        claims.put(target, now);
+        long reporter = sender.getPlayerKey().isEmpty() ? 0 : sender.getAccountId();
+        emit(party, subject, Evidence.CLAIM, Evidence.checks(mask).getFirst(), new Evidence(generation, slot, overlay, mode,
+                reporter, sender.getId(), mask, 0, Base64.getEncoder().encodeToString(samples)));
+    }
+
+    private static void drop(Session sender, int slot, String reason) {
+        Log.debug("Fair drop session=" + sender.getId() + " slot=" + slot + " reason=" + reason + ".");
+    }
+
+    private static void emit(Party party, Session target, String source, String reason, Evidence evidence) {
+        Telemetry.flag(target, party, source, reason, evidence);
+        Log.info("Fair flag party=" + party.getCode() + " session=" + target.getId() + " client=" + party.getSlot(target)
+                + " slot=" + evidence.slot() + " source=" + source + " reason=" + reason + " reporter=" + evidence.reporterSession() + ".");
+    }
+}

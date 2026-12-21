@@ -261,3 +261,52 @@ rules. Hub bans still apply at hub login and token verification.
   without maps or modes (Ratchet & Clank, Going Commando) reports null names, and an Up Your Arsenal room that
   has not chosen a map reads `Not chosen yet`. Up Your Arsenal's maps are its levels 40 to 55 and its modes are
   0 Siege, 1 Capture the Flag and 2 Deathmatch. Add a new game's names in `Names.java` and in the catalog docs.
+
+## Fair play and evidence
+
+Apply Flyway V50 before starting the updated API. The region, hub and API can
+then use the optional `flags` collection on telemetry V1. Old senders omit it
+and old hubs ignore it. Each report holds at most 64 flags separately from
+ordinary events. If the region's queue fills it drops the oldest flag and logs
+`Fair drop` at debug level. The hub validates the source, identities, shape
+and bounded samples before assigning its existing event sequence. Third-party
+regions remain responsible for the truth of their own telemetry.
+
+The Fair play page in `openrac-site` uses the [OpenAPI contract](api/openapi.yaml).
+The original events view stays available.
+
+- `GET /v1/fairplay/events` keeps its existing fields and filters. The same
+  retained row has the same `id` in `GET /v1/fairplay/flags`. Filter flags by
+  `server`, `source` and UTC `from`. Forward `nextCursor` as `cursor`.
+- `GET /v1/fairplay/flags/{id}/evidence` adds the relevant round, duration or
+  [sample history](protocol.md#fair-play-observations). Both reads require
+  `READ`. The normal telemetry sweep deletes evidence, reporter linkage and
+  retained match counts. No raw input values, voice or chat are collected.
+- `POST /v1/fairplay/flags/{id}/review` requires `FAIRPLAY_REVIEW` (admin or
+  owner), the usual admin header, a reason and a verdict. A reviewer cannot
+  adjudicate their own account's claims or flags against their account.
+  Only a pending player claim can be reviewed. A second decision returns 409.
+  Decisions write to the existing audit log in the same transaction.
+  No verdict sends an enforcement command or edits bans.
+
+| Source | Meaning |
+|---|---|
+| `PLAYER_CLAIM` | One attributed host-to-peer or peer-to-host observation. Verify the triggering sample against its context before deciding. |
+| `SERVER_GAP` | The region measured at least 3 s between admitted player-state frames on the same connection, including verified movement over UDP. Reported on resumption at most once per minute. |
+| `SERVER_INTEGRITY` | A nonpassing challenge round. A tie or silence is distinct from a mismatch. The existing vote rules are unchanged. |
+| `SELF_IDLE` | With `FAIRPLAY_AFK=true`, 120 s of neutral self-reports at five-second intervals with continued movement traffic. A missing summary for over 8 s, a three-second traffic gap, active input or a generation change resets the timer. An uninterrupted interval produces one flag per seat. |
+
+Traffic intervals use monotonic time. Dates, account age and retention use UTC.
+Trust is an advisory view of an authenticated account on a single registration.
+The scope combines hub boot and server id, so re-registration starts fresh and
+a reused numeric id cannot inherit reputation. The score starts at 50, adds up
+to ten days of age and twenty distinct match participations, subtracts up to
+five kicks and ten points per confirmed incident, adds the rounded reporter
+adjustment `20 × (accuracy − 0.5)` and stays within 0–100. Match counts come
+from the region's recorded completions. They are not verified scores.
+
+Only the first accepted claim in the minute receives a reporter weight.
+The weight at receipt is `(confirmed + 2) / (confirmed + false + 4)` using
+previously reviewed reports by that account on this registration. Unkeyed
+reporters get 0.25. Inconclusive decisions and unreviewed claims leave accuracy
+unchanged. A flag count alone never lowers a score. No score controls admission.

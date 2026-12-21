@@ -114,8 +114,9 @@ public class IncomingHelloPacket extends IncomingPacket {
         // Clients that opt in get their data checked.
         if ((features & NetworkConstants.CLIENT_INTEGRITY) != 0) session.enableDataChecks();
 
-        // Servers without key login also support public rooms and latency probes.
-        session.setExtensions(keyFeature != 0 ? extensions : extensions & (NetworkConstants.EXT_PING | NetworkConstants.EXT_FILTERS));
+        // Servers without key login also support public rooms, observations and probes.
+        session.setExtensions(keyFeature != 0 ? extensions : extensions & (NetworkConstants.EXT_PING
+                | NetworkConstants.EXT_FILTERS | NetworkConstants.EXT_FAIRPLAY));
         connection.setSession(session);
 
         Log.info("Session " + session.getId() + " (" + name + ", version " + version + ", protocol " + protocol + ", " + region + ", width " + width

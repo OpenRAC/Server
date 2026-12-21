@@ -122,7 +122,7 @@ public final class AdminController {
 
     public static void accept(GameServer server, Admin.Report sample) {
         // Bound untrusted input independently of compressed size.
-        if (sample.rooms().size() > 2048 || sample.sessions().size() > 4096 || sample.events().size() > 512
+        if (sample.rooms().size() > 2048 || sample.sessions().size() > 4096 || sample.events().size() > 512 || sample.flags().size() > 64
                 || sample.uptime() < 0 || !Double.isFinite(sample.load())) throw new BufferUnderflowException();
 
         for (Admin.Room room : sample.rooms()) {
@@ -142,9 +142,13 @@ public final class AdminController {
         List<Admin.Event> events = new ArrayList<>();
         for (Admin.Event event : sample.events()) {
             // A region cannot manufacture an administrator's audit trail.
-            if (event.type() == null || event.type() == Admin.Kind.ADMIN_ACTION || event.type() == Admin.Kind.SUSPICIOUS
+            if (event.type() == null || event.evidence() != null || event.type() == Admin.Kind.ADMIN_ACTION || event.type() == Admin.Kind.SUSPICIOUS
                     || !event.reason().matches("[A-Z0-9_]{1,48}") || !event.channel().matches("[A-Z0-9_]{0,48}")
                     || event.count() <= 0 || event.count() > Integer.MAX_VALUE || event.room().length() > 6) throw new BufferUnderflowException();
+
+            // Only a challenge round may be displayed as a server integrity observation.
+            if (event.type() == Admin.Kind.INTEGRITY && (event.round() <= 0 || event.count() != 1 || !event.channel().isEmpty()
+                    || !List.of("PASS", "MISSING", "MISMATCH", "TIE").contains(event.reason()))) throw new BufferUnderflowException();
 
             Admin.Completed match = event.match();
             if (match != null) {
@@ -156,6 +160,15 @@ public final class AdminController {
                     if (player.account() < 0 || player.name().length() > 64) throw new BufferUnderflowException();
             }
             events.add(event);
+        }
+        // A separate optional field keeps old hubs from processing claims as server observations.
+        for (Admin.Event flag : sample.flags()) {
+            if (flag == null || flag.room() == null || flag.type() != Admin.Kind.SUSPICIOUS || flag.match() != null || flag.evidence() == null
+                    || flag.count() != 1 || flag.round() != 0 || flag.account() < 0 || !flag.room().matches("[A-Z0-9]{6}")
+                    || flag.account() > 0 && flag.account() == flag.evidence().reporter()
+                    || flag.reason() == null || !flag.evidence().matches(flag.channel(), flag.reason(), flag.session()))
+                throw new BufferUnderflowException();
+            events.add(flag);
         }
         server.report(new Admin.Report(sample.uptime(), sample.load(), sample.draining(), sample.sessions(), sample.rooms(), List.of()));
         for (Admin.Event event : events) publish(server.getId(), event);

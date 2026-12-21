@@ -156,6 +156,7 @@ What these limits do is in [limits.md](limits.md).
 | `RELAY_FLOOD_BURST`, `RELAY_FLOOD_PER_SECOND` | `4000`, `2000` | game server | Every `RELAY` frame per connection; past it frames are dropped and struck |
 | `RELAY_BYTES_BURST`, `RELAY_BYTES_PER_SECOND` | `1048576`, `524288` | game server | `RELAY` payload bytes per connection, likewise |
 | `MAX_RELAY_LENGTH` | `2048` | game server | Payload bytes of a relayed frame that is not a room packet (room packets: 0x600 after the kind) |
+| `FAIRPLAY_AFK` | `false` | game server | Record an idle flag after two minutes of uninterrupted neutral summaries and accepted movement. No automatic removal. |
 | `RELAY_AUTHORITY` | `log` | game server | Generic host-kind policy, `log`, `enforce` or `off`. Up Your Arsenal always validates authority |
 | `WRITE_LOW_WATER`, `WRITE_HIGH_WATER` | `65536`, `262144` | game server | A connection's outbound buffer: past high, it only gets the newest movement until under low |
 | `RELAY_BACKLOG_BYTES` | `8388608` | game server | Relay bytes queued for a connection that does not read, past which it is closed |

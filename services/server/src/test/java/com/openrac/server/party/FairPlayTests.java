@@ -1,0 +1,146 @@
+package com.openrac.server.party;
+
+import com.openrac.fairplay.Evidence;
+import com.openrac.net.NetworkConstants;
+import com.openrac.net.packets.MatchState;
+import com.openrac.net.packets.Opcodes;
+import com.openrac.net.packets.Packets;
+import com.openrac.net.packets.model.Admin;
+import com.openrac.net.packets.model.InputBuffer;
+import com.openrac.net.packets.model.OutgoingPacket;
+import com.openrac.server.Session;
+import com.openrac.server.fairplay.Flags;
+import com.openrac.server.hub.Telemetry;
+import com.openrac.server.relay.RelayFrame;
+import io.netty.channel.embedded.EmbeddedChannel;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
+
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.util.List;
+
+/** Real roster, game generation and telemetry. No client gets to choose the reporter. */
+class FairPlayTests {
+    private static final class Peer extends Session {
+        int generation;
+        boolean activity;
+
+        Peer() {
+            super(new EmbeddedChannel(), "Peer", false, true, true);
+            setExtensions(NetworkConstants.EXT_FAIRPLAY);
+        }
+
+        @Override
+        public void send(OutgoingPacket packet) {
+            InputBuffer input = new InputBuffer(packet.toByteArray());
+            if (input.readUnsignedByte() == Packets.INTEGRITY.ordinal()) {
+                Assertions.assertEquals(4, input.readUnsignedByte());
+                generation = input.readInt();
+                activity = input.size() != 0 && input.readUnsignedByte() == 1;
+                Assertions.assertEquals(0, input.size());
+            }
+        }
+    }
+
+    private final Peer host = new Peer();
+    private final Peer a = new Peer();
+    private final Peer b = new Peer();
+    private final Party party = new Party("ABCD12", host, "", "rac3-60-1", 8);
+
+    private void start() {
+        Telemetry.report();
+        host.setParty(party);
+        for (Peer member : List.of(a, b)) {
+            member.setParty(party);
+            party.add(member);
+            party.admit(member);
+        }
+        ByteBuffer settings = ByteBuffer.allocate(441);
+        settings.put((byte) 2).putInt(1).putInt(1).putInt(-1).putInt(0);
+        settings.order(ByteOrder.LITTLE_ENDIAN).putShort(397, (short) 41);
+        for (int i = 0; i < 8; i++) settings.putShort(241 + i * 2, (short) (i < 3 ? i : -1));
+        byte[] data = settings.array();
+        Assertions.assertTrue(party.relay(host, 0, new RelayFrame(host, data), data));
+        party.setState(MatchState.STARTED, false);
+    }
+
+    @AfterEach
+    void clear() {
+        Telemetry.report();
+    }
+
+    /** One version-one sample as written by mp_fairplay.c, without the outer opcode. */
+    private InputBuffer claim(int generation, Session subject, int slot, int mask) {
+        ByteBuffer data = ByteBuffer.allocate(33);
+        data.putInt(generation).putInt(subject.getId()).put((byte) slot).put((byte) 51).put((byte) 0).put((byte) mask).put((byte) 1);
+        data.putShort(15, (short) 96).putShort(21, (short) 1500).put(26, (byte) mask);
+        return new InputBuffer(data.array());
+    }
+
+    @Test
+    void collusionReplaysAndAuthority() {
+        start();
+        int gen = host.generation;
+        Assertions.assertNotEquals(0, gen);
+        Assertions.assertEquals(gen, a.generation);
+        party.observe(a, 5, claim(gen, host, 0, 3));
+        party.observe(a, 5, claim(gen, host, 0, 3));
+        party.observe(b, 5, claim(gen, host, 0, 16));
+        party.observe(a, 5, claim(gen, b, 2, 1));
+        party.observe(host, 5, claim(gen, a, 2, 1));
+        party.observe(host, 5, claim(gen, b, 2, 64));
+        party.observe(host, 5, claim(gen, b, 2, 4));
+        party.observe(host, 5, claim(gen, host, 0, 2));
+        List<Admin.Event> flags = Telemetry.report().flags();
+        Assertions.assertEquals(2, flags.size());
+        Admin.Event first = flags.getFirst();
+        Assertions.assertEquals(a.getId(), first.evidence().reporterSession());
+        Assertions.assertEquals(host.getId(), first.session());
+        Assertions.assertEquals("PLAYER_CLAIM", first.channel());
+        Assertions.assertEquals(List.of("SPEED", "DISPLACEMENT"), first.evidence().decode().getFirst().checks());
+        Assertions.assertEquals(1.5, first.evidence().decode().getFirst().x());
+        Assertions.assertEquals(b.getId(), flags.getLast().session());
+        Assertions.assertEquals(3, party.getMembers().size());
+        Assertions.assertEquals(MatchState.STARTED, party.getState());
+        party.setState(MatchState.STAGING, false);
+        Assertions.assertEquals(0, host.generation);
+        party.observe(host, 5, claim(gen, a, 1, 4));
+        Assertions.assertTrue(Telemetry.report().flags().isEmpty());
+    }
+
+    @Test
+    void legacyClientAndForgedSource() {
+        b.setExtensions(0);
+        start();
+        Assertions.assertEquals(0, b.generation);
+        party.observe(b, 5, claim(host.generation, host, 0, 1));
+        party.observe(a, 5, claim(host.generation - 1, host, 0, 1));
+        party.observe(a, 5, new InputBuffer(new byte[12]));
+        party.observe(a, 6, claim(host.generation, host, 0, 4));
+        Assertions.assertTrue(Telemetry.report().flags().isEmpty());
+    }
+
+    @Test
+    void independentGapAndOptInIdle() {
+        start();
+        for (boolean enabled : List.of(false, true)) {
+            Flags flags = new Flags(enabled);
+            flags.reset(42, party.getMembers());
+            Assertions.assertEquals(enabled, host.activity);
+            for (int second = 0; second <= 130; second++) {
+                long now = second * 1_000_000_000L;
+                flags.movement(party, host, 41, 0, now);
+                if (second % 5 == 0) flags.receive(party, host, 41, 0, Opcodes.Integrity.ACTIVITY.ordinal(),
+                        new InputBuffer(new byte[]{0, 0, 0, 42, 0, 0}), now);
+            }
+            flags.movement(party, host, 41, 0, 134_000_000_000L);
+            List<Admin.Event> events = Telemetry.report().flags();
+            Assertions.assertEquals(enabled ? 2 : 1, events.size());
+            if (enabled) Assertions.assertEquals(Evidence.IDLE, events.getFirst().channel());
+            Assertions.assertEquals(Evidence.GAP, events.getLast().channel());
+            Assertions.assertEquals(4000, events.getLast().evidence().durationMs());
+        }
+    }
+}
