@@ -1,6 +1,7 @@
 package com.openrac.hub.admin;
 
 import com.openrac.hub.database.Sql;
+import com.openrac.hub.moderation.banlist.ListPolicy;
 import com.openrac.identity.PlayerKeys;
 import com.openrac.net.packets.model.Admin;
 
@@ -30,6 +31,7 @@ public final class Policies {
                 SELECT a.player_key, m.expires, m.chat, m.voice FROM mutes m JOIN accounts a ON a.id = m.account_id
                 WHERE a.player_key IS NOT NULL AND m.expires > ?
                 """, row -> new Admin.Rule(PlayerKeys.hash("PLAYER_KEY:" + row.getString(1)), row.getLong(2), false, row.getBoolean(3), row.getBoolean(4)), now));
+        ListPolicy.append(sql, now, rules);
         Admin.Settings settings = sql.queryOne("SELECT motd, signups_open, maintenance, maintenance_message, max_players, max_rooms FROM admin_settings WHERE id = 1",
                 row -> new Admin.Settings(row.getString(1), row.getBoolean(2), row.getBoolean(3), row.getString(4), row.getInt(5), row.getInt(6)));
         return new Admin.Policy(settings, rules);

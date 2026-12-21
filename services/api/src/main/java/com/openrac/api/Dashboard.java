@@ -95,6 +95,12 @@ final class Dashboard {
         }
     }
 
+    /** Coalesce concurrent list downloads into the next dashboard poll. */
+
+    synchronized void policyChanged() {
+        dirty = true;
+    }
+
     synchronized void refreshPolicy() {
         dirty = true;
         try {
