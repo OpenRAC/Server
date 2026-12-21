@@ -1,0 +1,2887 @@
+openapi: 3.0.3
+info:
+  title: OpenRAC multiplayer administration
+  version: 1.0.0
+  description: Private TLS 1.3 API for the server-rendered panel. UTC times use ISO-8601. Durations are in seconds.
+    Use the X-OpenRAC-Admin header on every mutation. Addresses are MASKED for viewers and moderators. Every privileged
+    address projection writes a REVEAL record.
+servers:
+- url: https://127.0.0.1:7180
+security:
+- Bearer: []
+paths:
+  /v1/health:
+    get:
+      operationId: health
+      tags:
+      - Status
+      summary: Check API, database and hub status
+      security: []
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/version:
+    get:
+      operationId: version
+      tags:
+      - Status
+      summary: Read release and protocol version
+      security: []
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Version'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/auth/login:
+    post:
+      operationId: login
+      tags:
+      - Authentication
+      summary: Verify the hub account password
+      security: []
+      parameters:
+      - $ref: '#/components/parameters/Header'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Login'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Challenge'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/auth/totp/setup:
+    post:
+      operationId: enroll
+      tags:
+      - Authentication
+      summary: Confirm first enrollment and issue ten recovery codes
+      security: []
+      parameters:
+      - $ref: '#/components/parameters/Header'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Factor'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginSession'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/auth/totp:
+    post:
+      operationId: verify
+      tags:
+      - Authentication
+      summary: Complete a login using TOTP or a single recovery code
+      security: []
+      parameters:
+      - $ref: '#/components/parameters/Header'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Factor'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginSession'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/auth/logout:
+    post:
+      operationId: logout
+      tags:
+      - Authentication
+      summary: Revoke this session
+      x-permission: READ
+      parameters:
+      - $ref: '#/components/parameters/Header'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/auth/me:
+    get:
+      operationId: me
+      tags:
+      - Authentication
+      summary: Read current identity, role and permission grants
+      x-permission: READ
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Me'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/overview:
+    get:
+      operationId: overview
+      tags:
+      - Live
+      summary: Read live totals, recent errors and alerts
+      x-permission: READ
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Overview'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/servers:
+    get:
+      operationId: servers
+      tags:
+      - Live
+      summary: List registered regions
+      x-permission: READ
+      parameters:
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServerPage'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/servers/{id}:
+    get:
+      operationId: server
+      tags:
+      - Live
+      summary: Inspect a registration and transport statistics
+      x-permission: READ
+      parameters:
+      - name: id
+        in: path
+        schema:
+          type: integer
+          format: int64
+        description: id
+        required: true
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Server'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/servers/{id}/drain:
+    post:
+      operationId: drain
+      tags:
+      - Live
+      summary: Stop new room creation until restart
+      x-permission: DRAIN
+      parameters:
+      - $ref: '#/components/parameters/Header'
+      - name: id
+        in: path
+        schema:
+          type: integer
+          format: int64
+        description: id
+        required: true
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Drain'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/servers/{id}/notice:
+    post:
+      operationId: notice
+      tags:
+      - Live
+      summary: Broadcast a UI notice
+      x-permission: NOTICE
+      parameters:
+      - $ref: '#/components/parameters/Header'
+      - name: id
+        in: path
+        schema:
+          type: integer
+          format: int64
+        description: id
+        required: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Notice'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/rooms:
+    get:
+      operationId: rooms
+      tags:
+      - Live
+      summary: List rooms and members
+      x-permission: READ
+      parameters:
+      - name: server
+        in: query
+        schema:
+          type: integer
+          format: int64
+        description: server
+        required: false
+      - name: state
+        in: query
+        schema:
+          type: string
+          enum:
+          - STAGING
+          - STARTED
+        description: state
+        required: false
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoomPage'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/rooms/{id}:
+    get:
+      operationId: room
+      tags:
+      - Live
+      summary: Read a room and its recent timeline
+      x-permission: READ
+      parameters:
+      - name: id
+        in: path
+        schema:
+          type: string
+          pattern: ^[1-9][0-9]*-[A-Z0-9]{6}$
+        description: id
+        required: true
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Room'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/rooms/{id}/close:
+    post:
+      operationId: closeRoom
+      tags:
+      - Live
+      summary: End a party and return members to their lobbies
+      x-permission: CLOSE_ROOM
+      parameters:
+      - $ref: '#/components/parameters/Header'
+      - name: id
+        in: path
+        schema:
+          type: string
+          pattern: ^[1-9][0-9]*-[A-Z0-9]{6}$
+        description: id
+        required: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Reason'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/rooms/{id}/members/{account}/kick:
+    post:
+      operationId: kick
+      tags:
+      - Live
+      summary: Remove a member including a host
+      x-permission: KICK
+      parameters:
+      - $ref: '#/components/parameters/Header'
+      - name: id
+        in: path
+        schema:
+          type: string
+          pattern: ^[1-9][0-9]*-[A-Z0-9]{6}$
+        description: id
+        required: true
+      - name: account
+        in: path
+        schema:
+          type: string
+          pattern: ^([1-9][0-9]*|guest-[1-9][0-9]*)$
+        description: account
+        required: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Reason'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/sessions/live:
+    get:
+      operationId: sessions
+      tags:
+      - Live
+      summary: List connected players and locations
+      x-permission: READ
+      parameters:
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MemberPage'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/events/stream:
+    get:
+      operationId: events
+      tags:
+      - Live
+      summary: Subscribe to server-sent events
+      x-permission: READ
+      responses:
+        '200':
+          description: READY, HEARTBEAT, ADMIN_ACTION and live event names. A live data frame contains server and
+            event. An admin frame contains action and target.
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/players:
+    get:
+      operationId: players
+      tags:
+      - Players
+      summary: Search by name, account id or player key fingerprint
+      x-permission: READ
+      parameters:
+      - name: q
+        in: query
+        schema:
+          type: string
+          minLength: 0
+          maxLength: 128
+        description: Case-insensitive substring or prefix of the public key or its SHA-256 fingerprint.
+        required: false
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlayerPage'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/players/{id}:
+    get:
+      operationId: player
+      tags:
+      - Players
+      summary: Read identity, activity, stats and moderation history
+      x-permission: READ
+      parameters:
+      - name: id
+        in: path
+        schema:
+          type: integer
+          format: int64
+        description: id
+        required: true
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Profile'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/players/{id}/notes:
+    post:
+      operationId: note
+      tags:
+      - Players
+      summary: Append an operator note
+      x-permission: NOTES
+      parameters:
+      - $ref: '#/components/parameters/Header'
+      - name: id
+        in: path
+        schema:
+          type: integer
+          format: int64
+        description: id
+        required: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateNote'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/players/{id}/mute:
+    post:
+      operationId: mute
+      tags:
+      - Players
+      summary: Temporarily silence chat or voice
+      x-permission: MUTE
+      parameters:
+      - $ref: '#/components/parameters/Header'
+      - name: id
+        in: path
+        schema:
+          type: integer
+          format: int64
+        description: id
+        required: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateMute'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MuteResult'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/bans:
+    get:
+      operationId: bans
+      tags:
+      - Moderation
+      summary: List current and past bans
+      x-permission: READ
+      parameters:
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BanPage'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+    post:
+      operationId: ban
+      tags:
+      - Moderation
+      summary: Ban an account, public player key or IP
+      x-permission: BAN
+      description: Bans exceeding 604800 seconds and permanent bans require BAN_PERMANENT.
+      parameters:
+      - $ref: '#/components/parameters/Header'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateBan'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ban'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/bans/{id}:
+    delete:
+      operationId: unban
+      tags:
+      - Moderation
+      summary: Revoke a ban with a reason
+      x-permission: BAN
+      description: The corresponding grant duration limit also applies to revocation.
+      parameters:
+      - $ref: '#/components/parameters/Header'
+      - name: id
+        in: path
+        schema:
+          type: string
+          format: uuid
+        description: id
+        required: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Reason'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/matches:
+    get:
+      operationId: matches
+      tags:
+      - History
+      summary: List scoreboards and observed matches
+      x-permission: READ
+      parameters:
+      - name: game
+        in: query
+        schema:
+          type: string
+        description: game
+        required: false
+      - name: map
+        in: query
+        schema:
+          type: integer
+          format: int64
+        description: map
+        required: false
+      - name: mode
+        in: query
+        schema:
+          type: integer
+          format: int64
+        description: mode
+        required: false
+      - $ref: '#/components/parameters/From'
+      - $ref: '#/components/parameters/To'
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MatchPage'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/matches/{id}:
+    get:
+      operationId: match
+      tags:
+      - History
+      summary: Read participants and available evidence
+      x-permission: READ
+      parameters:
+      - name: id
+        in: path
+        schema:
+          type: string
+          pattern: ^(live-)?[1-9][0-9]*$
+        description: id
+        required: true
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Match'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/analytics/{metric}:
+    get:
+      operationId: series
+      tags:
+      - History
+      summary: Read UTC metric buckets
+      x-permission: READ
+      description: Matches and length support game, map and mode. Concurrency and peak support game, region and disc.
+        RTT and fallback support region. Refusals support reason and channel. Mix uses its named dimension. Communication
+        uses game. Event counts support reason. Rates are fractions.
+      parameters:
+      - name: metric
+        in: path
+        schema:
+          type: string
+          enum:
+          - concurrency
+          - peak_players
+          - matches
+          - match_length
+          - new_players
+          - returning_players
+          - retention
+          - rtt
+          - udp_fallback_rate
+          - refusals
+          - integrity_failures
+          - host_migrations
+          - offline_conversions
+          - crashes
+          - disconnects
+          - disc_mix
+          - region_mix
+          - mod_set_mix
+          - chat
+          - voice
+          - pings
+        description: metric
+        required: true
+      - $ref: '#/components/parameters/From'
+      - $ref: '#/components/parameters/To'
+      - name: bucket
+        in: query
+        schema:
+          type: string
+          enum:
+          - minute
+          - hour
+          - day
+          - 1m
+          - 1h
+          - 1d
+        description: Defaults to hour and the past day.
+        required: false
+      - name: group
+        in: query
+        schema:
+          type: string
+          enum:
+          - all
+          - game
+          - map
+          - mode
+          - region
+          - disc
+          - mod_set
+          - reason
+          - channel
+        description: Defaults to all. Unsupported dimensions have no rows.
+        required: false
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PointPage'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/fairplay/events:
+    get:
+      operationId: fairplay
+      tags:
+      - History
+      summary: Inspect integrity failures, refusals and repeated activity
+      x-permission: READ
+      parameters:
+      - name: type
+        in: query
+        schema:
+          type: string
+          enum:
+          - INTEGRITY
+          - REFUSAL
+          - MOD_REFUSAL
+          - SUSPICIOUS
+        description: type
+        required: false
+      - $ref: '#/components/parameters/From'
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventPage'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/audit:
+    get:
+      operationId: audit
+      tags:
+      - Administration
+      summary: Read append-only audit records
+      x-permission: READ
+      parameters:
+      - name: actor
+        in: query
+        schema:
+          type: string
+        description: actor
+        required: false
+      - name: action
+        in: query
+        schema:
+          type: string
+        description: action
+        required: false
+      - name: target
+        in: query
+        schema:
+          type: string
+        description: target
+        required: false
+      - $ref: '#/components/parameters/From'
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditPage'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/admins:
+    get:
+      operationId: admins
+      tags:
+      - Administration
+      summary: List role assignments
+      x-permission: MANAGE_MODERATORS
+      parameters:
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperatorPage'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+    post:
+      operationId: grant
+      tags:
+      - Administration
+      summary: Grant or replace a role
+      x-permission: MANAGE_MODERATORS
+      description: Only owners may manage other admins or owners. First owner provisioning requires the local CLI.
+      parameters:
+      - $ref: '#/components/parameters/Header'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Grant'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+    delete:
+      operationId: revoke
+      tags:
+      - Administration
+      summary: Revoke a role and sessions
+      x-permission: MANAGE_MODERATORS
+      description: The same hierarchy as grant applies. Self-edits are forbidden.
+      parameters:
+      - $ref: '#/components/parameters/Header'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Revoke'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/admins/{id}/totp/reset:
+    post:
+      operationId: resetTotp
+      tags:
+      - Administration
+      summary: Revoke another operator’s second factor and sessions
+      x-permission: KEYS
+      parameters:
+      - $ref: '#/components/parameters/Header'
+      - name: id
+        in: path
+        schema:
+          type: integer
+          format: int64
+        description: id
+        required: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Reason'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/settings:
+    get:
+      operationId: settings
+      tags:
+      - Administration
+      summary: Read lobby and admission settings
+      x-permission: READ
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Settings'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+    patch:
+      operationId: patchSettings
+      tags:
+      - Administration
+      summary: Update selected settings
+      x-permission: SETTINGS
+      parameters:
+      - $ref: '#/components/parameters/Header'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Patch'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Settings'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+components:
+  securitySchemes:
+    Bearer:
+      type: http
+      scheme: bearer
+      bearerFormat: Opaque session
+  parameters:
+    Header:
+      name: X-OpenRAC-Admin
+      in: header
+      schema:
+        type: string
+        enum:
+        - '1'
+      description: Required in addition to panel CSRF validation.
+      required: true
+    Cursor:
+      name: cursor
+      in: query
+      schema:
+        type: string
+        pattern: ^[0-9]{1,9}$
+      description: Use nextCursor from the preceding page under the same filters.
+      required: false
+    Limit:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 50
+      description: Maximum items.
+      required: false
+    From:
+      name: from
+      in: query
+      schema:
+        type: string
+        format: date-time
+      description: Inclusive UTC start.
+      required: false
+    To:
+      name: to
+      in: query
+      schema:
+        type: string
+        format: date-time
+      description: Exclusive UTC end.
+      required: false
+  responses:
+    Error400:
+      description: BAD_REQUEST, BODY_TOO_LARGE
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Error401:
+      description: UNAUTHORIZED
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Error403:
+      description: FORBIDDEN, ADMIN_HEADER_REQUIRED
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Error404:
+      description: NOT_FOUND, SERVER_NOT_FOUND, ROOM_NOT_FOUND, MEMBER_NOT_FOUND
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Error409:
+      description: LAST_OWNER, HOST_PASSWORD_REQUIRED, ACTIONS_DISABLED, ACTION_TIMEOUT, ACTION_FAILED, UNAVAILABLE
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Error422:
+      description: INVALID_INPUT
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Error429:
+      description: RATE_LIMITED
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+  schemas:
+    Error:
+      type: object
+      additionalProperties: false
+      properties:
+        error:
+          type: object
+          additionalProperties: false
+          properties:
+            code:
+              type: string
+              pattern: ^[A-Z][A-Z0-9_]*$
+            message:
+              type: string
+            details: {}
+          required:
+          - code
+          - message
+      required:
+      - error
+    Ok:
+      type: object
+      additionalProperties: false
+      properties:
+        ok:
+          type: boolean
+          enum:
+          - true
+      required:
+      - ok
+    Health:
+      type: object
+      additionalProperties: false
+      properties:
+        api:
+          type: string
+          enum:
+          - UP
+        db:
+          type: string
+          enum:
+          - UP
+          - DOWN
+          - MEMORY
+        hub:
+          type: string
+          enum:
+          - UP
+          - DOWN
+      required:
+      - api
+      - db
+      - hub
+    Version:
+      type: object
+      additionalProperties: false
+      properties:
+        api:
+          type: string
+          enum:
+          - v1
+        version:
+          type: string
+      required:
+      - api
+      - version
+    Reason:
+      type: object
+      additionalProperties: false
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 512
+      required:
+      - reason
+    Drain:
+      type: object
+      additionalProperties: false
+      properties:
+        reason:
+          type: string
+          minLength: 0
+          maxLength: 512
+    Notice:
+      type: object
+      additionalProperties: false
+      properties:
+        message:
+          type: string
+          minLength: 1
+          maxLength: 256
+      required:
+      - message
+    Login:
+      type: object
+      additionalProperties: false
+      properties:
+        username:
+          type: string
+          minLength: 1
+          maxLength: 16
+        password:
+          type: string
+          minLength: 1
+          maxLength: 72
+          format: password
+          writeOnly: true
+          description: At most 72 UTF-8 bytes.
+      required:
+      - username
+      - password
+    Challenge:
+      type: object
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum:
+          - totp_setup_required
+          - totp_required
+        challenge:
+          type: string
+        provisioningUri:
+          type: string
+          format: uri
+      required:
+      - status
+      - challenge
+      description: One attempt within five minutes. Only setup includes the provisioning URI.
+    Factor:
+      type: object
+      additionalProperties: false
+      properties:
+        challenge:
+          type: string
+          minLength: 1
+          maxLength: 64
+        code:
+          type: string
+          pattern: ^([0-9]{6}|[A-Z2-7]{26})$
+          description: Setup requires TOTP. A later login also accepts a recovery code.
+      required:
+      - challenge
+      - code
+    LoginSession:
+      type: object
+      additionalProperties: false
+      properties:
+        token:
+          type: string
+        expiresAt:
+          type: string
+          format: date-time
+        recoveryCodes:
+          type: array
+          items:
+            type: string
+      required:
+      - token
+      - expiresAt
+      - recoveryCodes
+      description: Absolute lifetime 12 hours. Idle limit 30 minutes. Codes are returned once on setup, otherwise
+        the array is empty.
+    Me:
+      type: object
+      additionalProperties: false
+      properties:
+        account:
+          type: object
+          additionalProperties: false
+          properties:
+            id:
+              type: integer
+              format: int64
+            username:
+              type: string
+          required:
+          - id
+          - username
+        role:
+          type: string
+          enum:
+          - viewer
+          - moderator
+          - admin
+          - owner
+        permissions:
+          type: array
+          items:
+            type: string
+            enum:
+            - READ
+            - KICK
+            - MUTE
+            - NOTICE
+            - BAN
+            - NOTES
+            - BAN_PERMANENT
+            - CLOSE_ROOM
+            - DRAIN
+            - PERSONAL_DATA
+            - MANAGE_MODERATORS
+            - MANAGE_ADMINS
+            - SETTINGS
+            - KEYS
+      required:
+      - account
+      - role
+      - permissions
+    Operator:
+      type: object
+      additionalProperties: false
+      properties:
+        account:
+          type: integer
+          format: int64
+        username:
+          type: string
+        role:
+          type: string
+          enum:
+          - viewer
+          - moderator
+          - admin
+          - owner
+      required:
+      - account
+      - username
+      - role
+    Grant:
+      type: object
+      additionalProperties: false
+      properties:
+        account:
+          type: integer
+          format: int64
+        role:
+          type: string
+          enum:
+          - viewer
+          - moderator
+          - admin
+          - owner
+      required:
+      - account
+      - role
+    Revoke:
+      type: object
+      additionalProperties: false
+      properties:
+        account:
+          type: integer
+          format: int64
+      required:
+      - account
+    Overview:
+      type: object
+      additionalProperties: false
+      properties:
+        playersOnline:
+          type: integer
+          format: int64
+        playersByGame:
+          type: object
+          additionalProperties:
+            type: integer
+            format: int64
+        playersByDisc:
+          type: object
+          additionalProperties:
+            type: integer
+            format: int64
+        roomsByState:
+          type: object
+          additionalProperties:
+            type: integer
+            format: int64
+        matchesInProgress:
+          type: integer
+          format: int64
+        serversUp:
+          type: integer
+          format: int64
+        serversDown:
+          type: integer
+          format: int64
+        hub:
+          type: string
+          enum:
+          - UP
+          - DOWN
+        errorsPerMinute:
+          type: number
+          format: double
+          description: Five-minute trailing average.
+        alerts:
+          type: array
+          items:
+            type: string
+      required:
+      - playersOnline
+      - playersByGame
+      - playersByDisc
+      - roomsByState
+      - matchesInProgress
+      - serversUp
+      - serversDown
+      - hub
+      - errorsPerMinute
+      - alerts
+    Server:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: integer
+          format: int64
+        name:
+          type: string
+        region:
+          type: string
+        host:
+          type: string
+        port:
+          type: integer
+          format: int64
+        version:
+          type: string
+        capabilities:
+          type: integer
+          format: int64
+          description: Mask 1 reports telemetry. Mask 2 accepts actions.
+        official:
+          type: boolean
+        adminActions:
+          type: boolean
+        players:
+          type: integer
+          format: int64
+        rooms:
+          type: integer
+          format: int64
+        lastReport:
+          type: string
+          format: date-time
+        uptime:
+          type: integer
+          format: int64
+        load:
+          type: number
+          format: double
+        draining:
+          type: boolean
+        rtt:
+          type: object
+          additionalProperties: false
+          properties:
+            samples:
+              type: integer
+              format: int64
+            p50:
+              type: integer
+              format: int64
+            p95:
+              type: integer
+              format: int64
+            p99:
+              type: integer
+              format: int64
+          required:
+          - samples
+          - p50
+          - p95
+          - p99
+        udpSends:
+          type: integer
+          format: int64
+        tcpFallback:
+          type: integer
+          format: int64
+        fallbackRate:
+          type: number
+          format: double
+        refusals:
+          type: object
+          additionalProperties:
+            type: integer
+            format: int64
+      required:
+      - id
+      - name
+      - region
+      - host
+      - port
+      - version
+      - capabilities
+      - official
+      - adminActions
+      - players
+      - rooms
+      - rtt
+      - udpSends
+      - tcpFallback
+      - fallbackRate
+      - refusals
+    Member:
+      type: object
+      additionalProperties: false
+      properties:
+        server:
+          type: integer
+          format: int64
+        session:
+          type: integer
+          format: int64
+        account:
+          type: integer
+          format: int64
+        handle:
+          type: string
+          pattern: ^([1-9][0-9]*|guest-[1-9][0-9]*)$
+        name:
+          type: string
+        ip:
+          type: string
+        playerKey:
+          type: string
+        disc:
+          type: string
+          enum:
+          - PAL
+          - NTSC_U
+          - NTSC_J
+          - UNKNOWN
+        version:
+          type: string
+        build:
+          type: string
+        modSet:
+          type: string
+        since:
+          type: string
+          format: date-time
+        room:
+          type: string
+        roomSince:
+          type: string
+          format: date-time
+        rtt:
+          type: integer
+          format: int64
+        jitter:
+          type: integer
+          format: int64
+        udp:
+          type: boolean
+        udpSends:
+          type: integer
+          format: int64
+        tcpFallback:
+          type: integer
+          format: int64
+        sends:
+          type: integer
+          format: int64
+        received:
+          type: integer
+          format: int64
+        drops:
+          type: object
+          additionalProperties:
+            type: integer
+            format: int64
+        integrity:
+          type: string
+        voice:
+          type: integer
+          format: int64
+        chat:
+          type: integer
+          format: int64
+        pings:
+          type: integer
+          format: int64
+        away:
+          type: boolean
+      required:
+      - server
+      - session
+      - account
+      - handle
+      - name
+      - ip
+      - playerKey
+      - disc
+      - version
+      - build
+      - modSet
+      - since
+      - rtt
+      - jitter
+      - udp
+      - udpSends
+      - tcpFallback
+      - sends
+      - received
+      - drops
+      - integrity
+      - voice
+      - chat
+      - pings
+      - away
+      description: Account zero denotes a guest. Use handle for a kick. Server zero denotes a hub-only login. Latency
+        estimates are milliseconds or -1 when unavailable.
+    Event:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: integer
+          format: int64
+        server:
+          type: integer
+          format: int64
+        type:
+          type: string
+          enum:
+          - ROOM
+          - JOIN
+          - LEAVE
+          - REFUSAL
+          - MOD_REFUSAL
+          - INTEGRITY
+          - HOST_MIGRATION
+          - OFFLINE_CONVERSION
+          - DISCONNECT
+          - CRASH
+          - ADMIN_ACTION
+          - SUSPICIOUS
+        room:
+          type: string
+        account:
+          type: integer
+          format: int64
+        session:
+          type: integer
+          format: int64
+        reason:
+          type: string
+        channel:
+          type: string
+        count:
+          type: integer
+          format: int64
+        round:
+          type: integer
+          format: int64
+        time:
+          type: string
+          format: date-time
+      required:
+      - type
+      - room
+      - account
+      - session
+      - reason
+      - channel
+      - count
+      - round
+      - time
+    Room:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+        server:
+          type: integer
+          format: int64
+        code:
+          type: string
+        state:
+          type: string
+          enum:
+          - STAGING
+          - STARTED
+        game:
+          type: string
+        map:
+          type: integer
+          format: int64
+        mode:
+          type: integer
+          format: int64
+        host:
+          type: integer
+          format: int64
+          description: Host session id.
+        generation:
+          type: integer
+          format: int64
+        since:
+          type: string
+          format: date-time
+        settings:
+          type: object
+          additionalProperties: false
+          properties:
+            capacity:
+              type: integer
+              format: int64
+            description:
+              type: string
+            advert:
+              type: string
+              format: byte
+          required:
+          - capacity
+          - description
+          - advert
+        members:
+          type: array
+          items:
+            $ref: '#/components/schemas/Member'
+        timeline:
+          type: array
+          items:
+            $ref: '#/components/schemas/Event'
+      required:
+      - id
+      - server
+      - code
+      - state
+      - game
+      - map
+      - mode
+      - host
+      - generation
+      - since
+      - settings
+      - members
+      description: Room detail includes the latest 200 timeline entries. The list omits timeline. Unavailable map
+        and mode use zero.
+    CreateNote:
+      type: object
+      additionalProperties: false
+      properties:
+        note:
+          type: string
+          minLength: 1
+          maxLength: 2048
+      required:
+      - note
+    Note:
+      type: object
+      additionalProperties: false
+      properties:
+        actor:
+          type: integer
+          format: int64
+        time:
+          type: string
+          format: date-time
+        note:
+          type: string
+      required:
+      - actor
+      - time
+      - note
+    CreateMute:
+      type: object
+      additionalProperties: false
+      properties:
+        duration:
+          type: integer
+          minimum: 1
+          maximum: 31536000
+        chat:
+          type: boolean
+          default: true
+        voice:
+          type: boolean
+          default: true
+        reason:
+          type: string
+          minLength: 0
+          maxLength: 512
+      required:
+      - duration
+      description: Enable at least one channel.
+    MuteResult:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        expiresAt:
+          type: string
+          format: date-time
+      required:
+      - id
+      - expiresAt
+    Mute:
+      type: object
+      additionalProperties: false
+      properties:
+        actor:
+          type: integer
+          format: int64
+        expiresAt:
+          type: string
+          format: date-time
+        chat:
+          type: boolean
+        voice:
+          type: boolean
+        reason:
+          type: string
+      required:
+      - actor
+      - expiresAt
+      - chat
+      - voice
+      - reason
+    Ban:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        target:
+          type: string
+          enum:
+          - account
+          - player_key
+          - ip
+        value:
+          type: string
+        actor:
+          type: integer
+          format: int64
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 512
+        issuedAt:
+          type: string
+          format: date-time
+        permanent:
+          type: boolean
+        expiresAt:
+          type: string
+          format: date-time
+        revokedAt:
+          type: string
+          format: date-time
+      required:
+      - id
+      - target
+      - value
+      - actor
+      - reason
+      - issuedAt
+      - permanent
+    Audit:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: integer
+          format: int64
+        actor:
+          type: string
+        action:
+          type: string
+        target:
+          type: string
+        reason:
+          type: string
+        result:
+          type: string
+        clientIp:
+          type: string
+        time:
+          type: string
+          format: date-time
+      required:
+      - id
+      - actor
+      - action
+      - target
+      - reason
+      - result
+      - clientIp
+      - time
+    Point:
+      type: object
+      additionalProperties: false
+      properties:
+        time:
+          type: string
+          format: date-time
+        group:
+          type: string
+        value:
+          type: number
+          format: double
+        samples:
+          type: integer
+          format: int64
+      required:
+      - time
+      - group
+      - value
+      - samples
+    Limits:
+      type: object
+      additionalProperties: false
+      properties:
+        maxPlayers:
+          type: integer
+          minimum: 0
+          maximum: 4096
+        maxRooms:
+          type: integer
+          minimum: 0
+          maximum: 2048
+      required:
+      - maxPlayers
+      - maxRooms
+      description: Zero disables the respective cap.
+    CreateBan:
+      oneOf:
+      - type: object
+        additionalProperties: false
+        properties:
+          target:
+            type: string
+            enum:
+            - account
+            - player_key
+            - ip
+          value:
+            type: string
+            maxLength: 64
+            description: Decimal account id, raw lower-case public key or numeric IP.
+          reason:
+            type: string
+            minLength: 1
+            maxLength: 512
+          duration:
+            type: integer
+            minimum: 1
+            maximum: 2147483647
+          permanent:
+            type: boolean
+            enum:
+            - false
+        required:
+        - target
+        - value
+        - reason
+        - duration
+      - type: object
+        additionalProperties: false
+        properties:
+          target:
+            type: string
+            enum:
+            - account
+            - player_key
+            - ip
+          value:
+            type: string
+            maxLength: 64
+            description: Decimal account id, raw lower-case public key or numeric IP.
+          reason:
+            type: string
+            minLength: 1
+            maxLength: 512
+          permanent:
+            type: boolean
+            enum:
+            - true
+        required:
+        - target
+        - value
+        - reason
+        - permanent
+    Settings:
+      type: object
+      additionalProperties: false
+      properties:
+        motd:
+          type: string
+          minLength: 0
+          maxLength: 256
+        maintenance:
+          type: boolean
+        maintenanceMessage:
+          type: string
+          minLength: 0
+          maxLength: 256
+        signupsOpen:
+          type: boolean
+        limits:
+          $ref: '#/components/schemas/Limits'
+      required:
+      - motd
+      - maintenance
+      - maintenanceMessage
+      - signupsOpen
+      - limits
+    Patch:
+      type: object
+      additionalProperties: false
+      properties:
+        motd:
+          type: string
+          minLength: 0
+          maxLength: 256
+        maintenance:
+          type: boolean
+        maintenanceMessage:
+          type: string
+          minLength: 0
+          maxLength: 256
+        signupsOpen:
+          type: boolean
+        limits:
+          type: object
+          additionalProperties: false
+          properties:
+            maxPlayers:
+              type: integer
+              minimum: 0
+              maximum: 4096
+            maxRooms:
+              type: integer
+              minimum: 0
+              maximum: 2048
+          minProperties: 1
+      minProperties: 1
+      description: Maintenance requires a nonblank effective message.
+    Player:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: integer
+          format: int64
+        username:
+          type: string
+        created:
+          type: string
+          format: date-time
+        lastSeen:
+          type: string
+          format: date-time
+        playerKey:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        fingerprint:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+      required:
+      - id
+      - username
+      - created
+    Profile:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: integer
+          format: int64
+        username:
+          type: string
+        created:
+          type: string
+          format: date-time
+        lastSeen:
+          type: string
+          format: date-time
+        playerKey:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        fingerprint:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        names:
+          type: array
+          items:
+            type: string
+        playerKeys:
+          type: array
+          items:
+            type: string
+            pattern: ^[0-9a-f]{64}$
+        identityLog:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            properties:
+              sequence:
+                type: integer
+                format: int64
+              time:
+                type: string
+                format: date-time
+              action:
+                type: string
+              author:
+                type: string
+                pattern: ^[0-9a-f]{64}$
+            required:
+            - sequence
+            - time
+            - action
+            - author
+        activity:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            properties:
+              disc:
+                type: string
+                enum:
+                - PAL
+                - NTSC_U
+                - NTSC_J
+                - UNKNOWN
+              version:
+                type: string
+              modSet:
+                type: string
+              firstSeen:
+                type: string
+                format: date-time
+              lastSeen:
+                type: string
+                format: date-time
+            required:
+            - disc
+            - version
+            - modSet
+            - firstSeen
+            - lastSeen
+        sessions:
+          type: array
+          items:
+            $ref: '#/components/schemas/Member'
+        loginHistory:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            properties:
+              created:
+                type: string
+                format: date-time
+              expiresAt:
+                type: string
+                format: date-time
+            required:
+            - created
+            - expiresAt
+        stats:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            properties:
+              game:
+                type: string
+              games:
+                type: integer
+                format: int64
+              wins:
+                type: integer
+                format: int64
+              kills:
+                type: integer
+                format: int64
+              deaths:
+                type: integer
+                format: int64
+              score:
+                type: integer
+                format: int64
+            required:
+            - game
+            - games
+            - wins
+            - kills
+            - deaths
+            - score
+        ladder:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            properties:
+              game:
+                type: string
+              type:
+                type: integer
+                format: int64
+              stats:
+                type: array
+                items:
+                  type: integer
+                  format: int64
+            required:
+            - game
+            - type
+            - stats
+        matches:
+          type: array
+          items:
+            $ref: '#/components/schemas/Match'
+        fairplay:
+          type: array
+          items:
+            $ref: '#/components/schemas/Event'
+        notes:
+          type: array
+          items:
+            $ref: '#/components/schemas/Note'
+        bans:
+          type: array
+          items:
+            $ref: '#/components/schemas/Ban'
+        mutes:
+          type: array
+          items:
+            $ref: '#/components/schemas/Mute'
+        kicks:
+          type: array
+          items:
+            $ref: '#/components/schemas/Audit'
+      required:
+      - id
+      - username
+      - created
+      - names
+      - playerKeys
+      - identityLog
+      - activity
+      - sessions
+      - stats
+      - ladder
+      - matches
+      - fairplay
+      - notes
+      - bans
+      - mutes
+      - kicks
+    Match:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+        endedAt:
+          type: string
+          format: date-time
+        game:
+          type: string
+        map:
+          type: integer
+          format: int64
+        mode:
+          type: integer
+          format: int64
+        region:
+          type: string
+        server:
+          type: string
+        name:
+          type: string
+        winningTeam:
+          type: integer
+          format: int64
+        duration:
+          type: integer
+          format: int64
+        players:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            properties:
+              accountId:
+                type: integer
+                format: int64
+              account:
+                type: integer
+                format: int64
+              name:
+                type: string
+              team:
+                type: integer
+                format: int64
+              kills:
+                type: integer
+                format: int64
+              deaths:
+                type: integer
+                format: int64
+              score:
+                type: integer
+                format: int64
+              won:
+                type: boolean
+            required:
+            - name
+            description: Scoreboard players use accountId and scores. Sampled participants use account and name.
+        integrity:
+          type: string
+          enum:
+          - UNKNOWN
+          - PASS
+          - FAILED
+        integrityRounds:
+          type: array
+          items:
+            $ref: '#/components/schemas/Event'
+        disconnects:
+          type: array
+          items:
+            $ref: '#/components/schemas/Event'
+        hostMigrations:
+          type: array
+          items:
+            $ref: '#/components/schemas/Event'
+      required:
+      - id
+      - endedAt
+      - game
+      - map
+      - mode
+      - region
+      - server
+      - duration
+      - players
+      - integrity
+      - integrityRounds
+      - disconnects
+      - hostMigrations
+      description: Decimal ids are hub results. A live- prefix identifies sampled match history without a confirmed
+        scoreboard.
+    ServerPage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Server'
+        nextCursor:
+          type: string
+          description: Forward unchanged. Absent at the end.
+      required:
+      - items
+    RoomPage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Room'
+        nextCursor:
+          type: string
+          description: Forward unchanged. Absent at the end.
+      required:
+      - items
+    MemberPage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Member'
+        nextCursor:
+          type: string
+          description: Forward unchanged. Absent at the end.
+      required:
+      - items
+    PlayerPage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Player'
+        nextCursor:
+          type: string
+          description: Forward unchanged. Absent at the end.
+      required:
+      - items
+    BanPage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Ban'
+        nextCursor:
+          type: string
+          description: Forward unchanged. Absent at the end.
+      required:
+      - items
+    MatchPage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Match'
+        nextCursor:
+          type: string
+          description: Forward unchanged. Absent at the end.
+      required:
+      - items
+    PointPage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Point'
+        nextCursor:
+          type: string
+          description: Forward unchanged. Absent at the end.
+      required:
+      - items
+    EventPage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Event'
+        nextCursor:
+          type: string
+          description: Forward unchanged. Absent at the end.
+      required:
+      - items
+    AuditPage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Audit'
+        nextCursor:
+          type: string
+          description: Forward unchanged. Absent at the end.
+      required:
+      - items
+    OperatorPage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Operator'
+        nextCursor:
+          type: string
+          description: Forward unchanged. Absent at the end.
+      required:
+      - items

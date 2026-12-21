@@ -37,7 +37,7 @@ Every packet is a frame: a 4-byte big-endian length, then the packet id byte, th
 for packets that have one, then the payload. Frames are at most 65,536 bytes, length included.
 Integers are big-endian; a string is a 2-byte length then UTF-8 bytes (-1 for empty).
 
-The first packet is `HELLO`, a game server’s `REGISTER` to the hub or a launcher’s TLS `STATUS`
+The first packet is `HELLO`, a service’s `REGISTER` or `ADMIN BEGIN` to the hub, or a launcher’s TLS `STATUS`
 request to a game server. Anything malformed,
 unknown or oversized closes the connection. Names and versions are 1 to 32 characters, chat
 messages 1 to 128 encoded bytes.
@@ -77,6 +77,7 @@ messages 1 to 128 encoded bytes.
 | 22 | `RELAY_STATE` | both | [RAC3 movement over TCP](#rac3-movement-over-secure-udp) |
 | 23 | `STATE_GENERATION` | server → client | [RAC3 party generation](#rac3-movement-over-secure-udp) |
 | 24 | `PING` | both | [team markers](#rac3-team-pings) |
+| 25 | `ADMIN` | service links only | [operator link and telemetry](#operator-link-and-telemetry) |
 
 `DATA`, `RELAY`, `TIME` and `CHAT` routing is in [game-server.md](game-server.md#routing).
 
@@ -715,3 +716,49 @@ of a live point also cancels it even before its echo. The server sends the
 original id, kind and position on cancel. Each local player may create one
 marker per second and keep three for six seconds. Cancellation does not refund
 the second. Recipients expire markers locally and may mute pings independently.
+
+## Operator link and telemetry
+
+Packet 25 is TLS-only. `Admin` and `AdminPacket` in `:common` define the fields. No game
+client can send this packet on a player link. A region appends an extension mask u32,
+version string and optional private official-region credential string to REGISTER after
+the server name. HUB REGISTERED optionally appends the accepted mask u32 after the id.
+An absent mask disables extensions in both directions. Bit 0 (`TELEMETRY_V1`, 1) enables
+reports. Bit 1 (`ACTIONS`, 2) opts into actions independently of the official flag.
+
+| Opcode | Name | Direction and payload |
+|---|---|---|
+| 0 | BEGIN | API to hub, empty on a fresh TLS channel |
+| 1 | CHALLENGE | Hub to API, string of 32 random bytes encoded in lower-case hex |
+| 2 | PROOF | API to hub, raw Ed25519 public key and signature strings, 64 and 128 hex digits. Sign UTF-8 `openrac-admin-v1:` followed by the challenge string |
+| 3 | READY | Hub to API, empty after verifying the one-use proof against ADMIN_KEYS on the original channel before the hello deadline |
+| 4 | SNAPSHOT | API to hub, last observed event sequence i64 |
+| 5 | COMMAND | API to hub, compressed Command |
+| 6 | RESPONSE | Hub to API, compressed Snapshot, Directory or Reply in request order |
+| 7 | REPORT | Region to hub, compressed Report after negotiation, normally alongside STATUS |
+| 8 | APPLY | Hub to opted-in game server, compressed Command |
+| 9 | ACK | Game server to hub, compressed Reply matching the pending request on that link |
+| 10 | DIRECTORY | API to memory hub, empty. Returns only public profile fields and signed identity log |
+
+Each compressed message is UTF-8 JSON in one zlib stream. Every frame repeats the packet id
+and opcode followed by a u32 count of compressed bytes remaining including this fragment,
+then exactly min(60000, remaining) bytes. Fragments are contiguous. Both compressed and
+inflated messages are bounded at 1 MiB for reports and commands, 40 MiB for the API reader.
+The hub allows 24 frames/s with burst 48 and one report/s with burst two, independently per
+link. Malformed packets, wrong roles and interleaved fragments close the channel.
+
+- Report includes uptime seconds, system load, drain state, sessions, rooms and up to
+  512 interval events. Member covers account, key, session, IP, version, build, disc,
+  mod set, room, start times, RTT, jitter, transport, relay, drops, integrity, voice,
+  chat, pings and resume state. Room includes validated map and mode where available,
+  host session, generation, state, capacity, description and base64 advert. Wire times are
+  Unix milliseconds. A Snapshot includes a hub boot id, registrations, logins and events.
+- Command fields are request, action, server, room, session, message and policy. KICK
+  and CLOSE address a current party, NOTICE uses UI NOTICE and DRAIN refuses new hosts.
+  POLICY replaces settings and enforcement rules. Subject digests use SHA-256 over UTF-8
+  `ACCOUNT:` plus decimal id, `PLAYER_KEY:` plus root or `IP:` plus canonical numeric address.
+  These digests are sensitive. No ban reasons or account password data travel to regions.
+- Reply includes request and result. Policy broadcasts use request zero and need no
+  per-region reply. Other requests time out after three seconds. Only the owning active
+  TLS registration can acknowledge them. Clients continue to use KICKED, END, UI NOTICE
+  and existing admission errors without negotiating ADMIN.

@@ -1,6 +1,6 @@
 # Configuration
 
-Settings live in `.env.defaults` at the repository root. The hub and the game server read the same
+Settings live in `.env.defaults` at the repository root. The hub, API and game server read the same
 file, each the settings it knows. Put local changes in a `.env` beside it (ignored by git); it
 overrides the defaults, and command-line pairs override both: `--port 9000` sets `PORT`,
 `--max-party-size 2` sets `MAX_PARTY_SIZE`. In the Docker image, `.env.defaults` is built in; mount
@@ -35,7 +35,7 @@ The hub and game server each log their certificate and Ed25519 public key finger
 
 | Setting | Default | Read by | Meaning |
 |---|---|---|---|
-| `MODE` | `region` | game server | `region`: register with the hub at `HUB_ADDRESS`. `all`: also run that hub in the same process. Use `standalone` to run without a hub or `private` to also hide from automatic lists. See [architecture.md](architecture.md#modes) |
+| `MODE` | `region` | game server | `region`: register with the hub at `HUB_ADDRESS`. `all` runs that hub and the API in the same process. `api` runs only the API. Use `standalone` to run without a hub or `private` to also hide from automatic lists. See [architecture.md](architecture.md#modes) |
 | `SERVER_RULES` | as in .env.defaults | game server | short rules shown before joining, 1 to 1024 printable UTF-8 bytes |
 | `SERVER_PRIVACY` | as in .env.defaults | game server | privacy and retention notice under the same limit |
 | `SERVER_RECOMMENDS` | empty | game server | up to eight comma-separated host:port or [IPv6]:port recommendations. Private servers return none |
@@ -69,14 +69,30 @@ are kept once, in `services/common` (`Regions`):
 Codes read in any case (`us` is `US`). A code, once listed, is never removed. Adding one means a
 new server release, and clients show a code they do not know as the code itself.
 
+## Administration
+
+The [admin service](admin.md) uses the common TLS settings and `HUB_ADDRESS`. Its private
+identity lives under `TLS_DIRECTORY/api`. `ALLOW_PLAIN` never applies to the API or ADMIN
+packets. The game server and API use the same certificate verification rules for `HUB_TLS_CERT`.
+
+| Setting | Default | Read by | Meaning |
+|---|---|---|---|
+| `API_PORT` | `7180` | API | HTTPS port. Compose publishes this port on loopback and uses 7180 inside the network |
+| `API_BIND` | `127.0.0.1` | API | Listen address. Compose uses all interfaces inside the container |
+| `API_TRUSTED_PROXIES` | empty | API | Comma-separated exact numeric peer addresses allowed to supply a single numeric `X-Forwarded-For`. Empty uses the socket peer |
+| `ADMIN_KEYS` | empty | hub | Comma-separated raw Ed25519 public keys in lower-case hex. Empty denies remote APIs. All mode also pins its own API |
+| `ADMIN_ACTIONS` | `false` | region | Opt in to hub commands and policy. All mode enables them. Compose opts its bundled region in by default |
+| `OFFICIAL_SERVER_KEY` | empty | hub, region | Private credential up to 256 UTF-8 bytes for the official flag. Unset marks external registrations third-party. Independent of `REGION_KEY` and action consent |
+| `TELEMETRY_RETENTION_DAYS` | `90` | API | Days of aggregates, activity and events to keep, 1 through 3650 |
+
 ## Accounts and stats
 
 | Setting | Default | Read by | Meaning |
 |---|---|---|---|
-| `DATABASE_URL` | empty | hub | PostgreSQL JDBC URL, such as `jdbc:postgresql://localhost:5432/openrac`. Empty: accounts and stats live in memory. See [database.md](database.md) |
-| `DATABASE_USER` | `openrac` | hub | The database user |
-| `DATABASE_PASSWORD` | empty | hub | The database password |
-| `DATABASE_POOL_SIZE` | `8` | hub | Pooled database connections |
+| `DATABASE_URL` | empty | hub, API | PostgreSQL JDBC URL, such as `jdbc:postgresql://localhost:5432/openrac`. Empty: accounts and stats live in memory. See [database.md](database.md) |
+| `DATABASE_USER` | `openrac` | hub, API | The database user |
+| `DATABASE_PASSWORD` | empty | hub, API | The database password |
+| `DATABASE_POOL_SIZE` | `8` | hub, API | Pooled database connections |
 | `MIN_PASSWORD_LENGTH` | `4` | hub | The shortest password a first login registers |
 | `PASSWORD_COST` | `10` | hub | bcrypt cost (rounds as a power of two) |
 | `SESSION_DAYS` | `30` | hub | How long a login's session token lasts |

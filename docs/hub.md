@@ -2,8 +2,8 @@
 
 The hub (`services/hub`) is what a game reaches first: what a game's `OPENRAC_SERVER` names,
 `hub.openrac.dev:7177` by default. It lists the game servers that registered with it, keeps the
-[accounts](accounts.md) and [stats](stats.md), and is the only part that talks to the
-[database](database.md). Lobbies, parties and game data live on the game servers; the hub closes a
+[accounts](accounts.md) and [stats](stats.md), and owns the
+[database](database.md) schema shared with the [admin API](admin.md). Lobbies, parties and game data live on the game servers; the hub closes a
 connection that sends them. The packets are in [protocol.md](protocol.md#hub-opcodes).
 
 ## Registration

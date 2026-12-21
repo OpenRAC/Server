@@ -1,6 +1,6 @@
 # Database
 
-Only the hub talks to the database. Game servers learn who a player is through `HUB VERIFY` and
+The hub and [admin API](admin.md) share PostgreSQL. Only the hub runs Flyway at startup. Game servers learn who a player is through `HUB VERIFY` and
 report finished games through `HUB RESULT`, so they need no database credentials.
 
 ## PostgreSQL
@@ -35,10 +35,35 @@ the family they share ([stats.md](stats.md#up-your-arsenals-shared-family)).
 
 What fills each table is in [accounts.md](accounts.md) and [stats.md](stats.md).
 
+## Administration and telemetry
+
+V4 adds the public player key, nullable password hash and signed `identity_log`. V5 adds the
+following tables. Administrative times are UTC Unix milliseconds. API responses convert them
+to ISO-8601. The hub loads active policy before accepting connections.
+
+| Tables | Content |
+|---|---|
+| `admin_roles` | Account, role, grant time and optional admin-only bcrypt hash for key accounts |
+| `admin_totp`, `admin_recovery_codes` | AES-GCM sealed seed, last accepted step and one SHA-256 digest per high-entropy recovery code |
+| `admin_sessions` | Token digest, account, issue and last-use times. Revoking a role cascades to sessions |
+| `admin_audit` | Permanent actor, action, target, reason, result, peer and timestamp. V6 rejects update, delete and truncate even for empty selections |
+| `bans`, `mutes`, `player_notes` | Subject, actor, issue, expiry or revocation, affected channels and operator text |
+| `admin_settings` | Single configuration row. Row locks serialize role and policy changes |
+| `telemetry_minute`, `telemetry_hour` | UTC bucket, metric, dimension, label, total, sample weight and peak |
+| `telemetry_events`, `player_activity` | Room and account event timelines, daily disc, version and mod observations |
+| `match_history` | Completed observed matches, listing server, room, family, map, mode, start, end and participants |
+
+Give the API an independent database user in production. Grant reads on account and game
+tables, reads and writes on V5 tables, sequence usage and only SELECT and INSERT on the audit.
+Keep DDL privileges on the hub. Back up PostgreSQL and the API identity together. Restrict
+backups as carefully as the live data. See [retention](admin.md#telemetry-and-retention).
+
 ## In memory
 
 Without `DATABASE_URL` the accounts and stats live in memory, which suits a LAN party, and are gone
-when the hub stops (memory keeps the totals but not the game history).
+when the hub stops (memory keeps totals and up to 1,000 scoreboards). The API creates an H2 database in process
+with the V5 schema. All mode reads the co-located stores. Separate memory processes mirror
+public directory records over ADMIN. The API never runs PostgreSQL migrations in either mode.
 
 ## Testing against PostgreSQL
 
