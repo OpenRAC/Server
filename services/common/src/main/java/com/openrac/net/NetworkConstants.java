@@ -52,6 +52,7 @@ public class NetworkConstants {
     public static final int LIST_TRUSTED = 16;
     public static final int PLATFORM_MASK = 31;
     public static final int INPUT_MASK = 63;
+    public static final int LIST_ROWS = 32;
     public static final int LIST_ADVERT_BYTES = 512;
     public static final int LIST_TEXT_BYTES = 128;
     public static final int RELAY_BYTES = 2048;

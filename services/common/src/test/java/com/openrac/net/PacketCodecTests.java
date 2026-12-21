@@ -106,6 +106,7 @@ public class PacketCodecTests {
             Assertions.assertEquals(1024, NetworkConstants.EXT_FAIRPLAY);
 
             Assertions.assertEquals(16, NetworkConstants.LIST_TRUSTED);
+            Assertions.assertEquals(32, NetworkConstants.LIST_ROWS);
             Assertions.assertEquals(512, NetworkConstants.LIST_ADVERT_BYTES);
             Assertions.assertEquals(2048, Opcodes.RESULT_LIMIT);
             Assertions.assertEquals(32768, NetworkConstants.MAX_UI_LENGTH);

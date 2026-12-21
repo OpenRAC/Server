@@ -40,7 +40,7 @@ public final class ListingV2 {
                 if (party == viewer.getParty() || !party.getFamily().equals(family) || party.isWaiting() || party.policy.hidden()
                         || !AdmissionPolicy.visible(party, viewer)) continue;
                 OutputBuffer row = row(party, viewer, locals, now);
-                if (count >= Math.min(255, Constants.MAX_LISTED_PARTIES) || rows.size() + row.size() + 8 > NetworkConstants.MAX_FRAME_LENGTH) break;
+                if (count >= Constants.MAX_LISTED_PARTIES || rows.size() + row.size() + 8 > NetworkConstants.MAX_FRAME_LENGTH) break;
                 rows.append(row);
                 count++;
             }

@@ -53,7 +53,8 @@ public class Constants {
     public static final int MAX_SLOTS = 24; // The largest room a family may set.
     public static final int MAX_LOCAL_PLAYERS = 4; // Game slots one console may fill.
 
-    public static final int MAX_LISTED_PARTIES = Environment.getInt("MAX_LISTED_PARTIES", 32); // Fits the count byte.
+    // Both native game lists retain only thirty-two rows.
+    public static final int MAX_LISTED_PARTIES = Math.clamp(Environment.getInt("MAX_LISTED_PARTIES", 32), 0, NetworkConstants.LIST_ROWS);
 
     /* The game family of a request that names none: every client from before families is a
        Ratchet & Clank 1 game, whose PAL and NTSC discs share one world (openrac_api.world_family). */
