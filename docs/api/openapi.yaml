@@ -2151,7 +2151,7 @@ paths:
         in: path
         required: true
         schema:
-          $ref: '#/components/schemas/MatchId'
+          $ref: '#/components/schemas/PositiveId'
       responses:
         '200':
           description: Successful request
