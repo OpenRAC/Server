@@ -3,7 +3,6 @@ package com.openrac.server.ui;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
-import com.google.gson.JsonParser;
 
 import com.openrac.net.NetworkConstants;
 import com.openrac.net.packets.Opcodes;
@@ -46,7 +45,13 @@ public class UiController {
         if (!Files.isDirectory(directory)) return;
 
         try (DirectoryStream<Path> files = Files.newDirectoryStream(directory, "*.json")) {
-            for (Path file : files) load(file, Files.readString(file, StandardCharsets.UTF_8));
+            for (Path file : files) {
+                try {
+                    load(file, Files.readString(file, StandardCharsets.UTF_8));
+                } catch (IOException exception) {
+                    Log.error("UI drop=unreadable file=" + file + " " + exception.getMessage());
+                }
+            }
         } catch (IOException exception) {
             Log.error("Cannot read UI descriptions in " + directory + ": " + exception.getMessage() + ".");
         }
@@ -100,16 +105,17 @@ public class UiController {
         // A session that never asked for screens has no description.
         Description description = session.getUiFamily() == null ? null : find(session.getUiFamily());
 
-        Log.info("Session " + session.getId() + " (" + session.getName() + ") chose UI action " + key + " = " + value + ".");
-
-        // Actions are only answered under a description that names them.
-        if (description == null || !description.notices().containsKey(key)) return;
-
+        // Even an action named like an administration command only looks up a notice.
+        if (description == null || !UiSchema.identifier(key) || !description.notices().containsKey(key)) {
+            Log.info("UI drop=unknown-action session=" + session.getId());
+            return;
+        }
+        Log.info("UI notice session=" + session.getId() + " key=" + key + " value=" + value);
         session.send(new UiPacket(Opcodes.Ui.NOTICE, description.notices().get(key)));
     }
 
     /**
-     * Parses and checks a description: its client part a schema 1 object within the wire limit,
+     * Parses and checks a description: its client part a validated schema 1 or 2 object within the wire limit,
      * its server part a map of notices.
      * @param text The file's JSON.
      * @param source The file's name, for the log.
@@ -118,29 +124,17 @@ public class UiController {
 
     static Description parse(String text, String source) {
         try {
-            JsonElement root = JsonParser.parseString(text);
-
-            // A description is one JSON object.
-            if (!root.isJsonObject()) throw new JsonParseException("not an object");
-
-            JsonObject client = root.getAsJsonObject().deepCopy();
+            JsonObject client = UiSchema.parse(text);
             JsonElement server = client.remove("server");
-            JsonElement schema = client.get("schema");
-
-            // Clients read schema 1 alone and refuse the rest.
-            if (schema == null || !schema.isJsonPrimitive() || schema.getAsInt() != NetworkConstants.UI_SCHEMA) throw new JsonParseException("schema is not " + NetworkConstants.UI_SCHEMA);
-
+            int revision = UiSchema.validate(client);
             byte[] json = client.toString().getBytes(StandardCharsets.UTF_8);
 
             // Clients refuse larger descriptions whole.
             if (json.length > NetworkConstants.MAX_UI_LENGTH) throw new JsonParseException(json.length + " bytes, over " + NetworkConstants.MAX_UI_LENGTH);
 
-            // A file without a revision counts as the first.
-            int revision = client.has("revision") ? client.get("revision").getAsInt() : 0;
-
             return new Description(revision, json, readNotices(server));
-        } catch (JsonParseException | IllegalStateException | UnsupportedOperationException | NumberFormatException exception) {
-            Log.error("UI description " + source + " is invalid, skipping: " + exception.getMessage() + ".");
+        } catch (IOException | JsonParseException | IllegalStateException | ArithmeticException | NumberFormatException exception) {
+            Log.error("UI drop=invalid-description file=" + source + " " + exception.getMessage());
             return null;
         }
     }
@@ -157,19 +151,14 @@ public class UiController {
         // A description without a server block answers no action.
         if (server == null) return notices;
 
-        JsonObject block = server.getAsJsonObject();
-        // A server block may hold no notices yet.
-        JsonObject read = block.has("notices") ? block.getAsJsonObject("notices") : new JsonObject();
+        JsonObject block = UiSchema.object(server, "notices");
+        if (!block.has("notices")) return notices;
+        if (!block.get("notices").isJsonObject()) throw new JsonParseException("invalid notices");
 
-        for (Map.Entry<String, JsonElement> entry : read.entrySet()) {
-            String notice = entry.getValue().getAsString();
-
-            // Games draw a notice on one line.
-            if (notice.length() > Constants.MAX_CHAT_LENGTH) throw new JsonParseException("notice " + entry.getKey() + " is too long");
-
-            notices.put(entry.getKey(), notice);
+        for (var entry : block.getAsJsonObject("notices").entrySet()) {
+            if (!UiSchema.identifier(entry.getKey())) throw new JsonParseException("invalid notice key");
+            notices.put(entry.getKey(), UiSchema.text(entry.getValue(), Constants.MAX_CHAT_LENGTH));
         }
-
         return notices;
     }
 
