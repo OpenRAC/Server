@@ -171,6 +171,7 @@ public class RelayFlowTests {
 
             Assertions.assertEquals(count, got.size());
 
+            // Each relay kind keeps its sequence byte at its own offset.
             for (int i = 0; i < count; i++) Assertions.assertEquals((byte) i, got.get(i)[i % 2 == 0 ? 4 : 1]);
 
             Assertions.assertTrue(party[0].channel.isActive());

@@ -97,114 +97,124 @@ class PlayerLoginTests {
         return value;
     }
 
-    @Test
-    @DisplayName("The two-disc HELLO keeps party capabilities alongside the key challenge")
-    void testHello() {
-        int flags = NetworkConstants.CLIENT_KEYS | NetworkConstants.CLIENT_KEEPS_ALIVE | NetworkConstants.CLIENT_SLOTS;
+    @Nested
+    @DisplayName("Hellos")
+    class HelloTests {
 
-        Assertions.assertEquals(14, flags);
-        Assertions.assertEquals(Opcodes.Error.MATCH_STARTED, Opcodes.Error.get(14));
-        Assertions.assertEquals(Opcodes.Error.INCOMPATIBLE, Opcodes.Error.get(15));
-        Assertions.assertEquals(Opcodes.Error.ALREADY_PLAYING, Opcodes.Error.get(16));
-        for (DiscRegion region : List.of(DiscRegion.PAL, DiscRegion.NTSC_U)) {
-            Client player = new Client();
-            int width = region == DiscRegion.PAL ? 16 : 8;
+        @Test
+        @DisplayName("The two-disc HELLO keeps party capabilities alongside the key challenge")
+        void testHello() {
+            int flags = NetworkConstants.CLIENT_KEYS | NetworkConstants.CLIENT_KEEPS_ALIVE | NetworkConstants.CLIENT_SLOTS;
 
-            try {
-                player.send(new HelloPacket("rac3-online-1", "Nick", flags, 1, "12345678", region, width));
-                player.readGreeting();
-                Session session = SessionRegistry.get(player.id);
+            Assertions.assertEquals(14, flags);
+            Assertions.assertEquals(Opcodes.Error.MATCH_STARTED, Opcodes.Error.get(14));
+            Assertions.assertEquals(Opcodes.Error.INCOMPATIBLE, Opcodes.Error.get(15));
+            Assertions.assertEquals(Opcodes.Error.ALREADY_PLAYING, Opcodes.Error.get(16));
+            for (DiscRegion region : List.of(DiscRegion.PAL, DiscRegion.NTSC_U)) {
+                Client player = new Client();
+                // Each disc shows its own widest room.
+                int width = region == DiscRegion.PAL ? 16 : 8;
 
-                Assertions.assertEquals(Constants.FEATURES | NetworkConstants.FEATURE_KEYS, player.features);
-                Assertions.assertEquals(1, session.getProtocol());
-                Assertions.assertEquals("12345678", session.getBuild());
-                Assertions.assertEquals(region, session.getRegion());
-                Assertions.assertEquals(width, session.getWidth());
-                Assertions.assertTrue(session.canReadSlots());
-                Assertions.assertTrue(session.hasKeepAlive());
-                Assertions.assertFalse(session.resumes());
-                Assertions.assertTrue(challenge(player).startsWith("openrac-challenge-v1:GAME:"));
-            } finally {
-                player.channel.close();
+                try {
+                    player.send(new HelloPacket("rac3-online-1", "Nick", flags, 1, "12345678", region, width));
+                    player.readGreeting();
+                    Session session = SessionRegistry.get(player.id);
+
+                    Assertions.assertEquals(Constants.FEATURES | NetworkConstants.FEATURE_KEYS, player.features);
+                    Assertions.assertEquals(1, session.getProtocol());
+                    Assertions.assertEquals("12345678", session.getBuild());
+                    Assertions.assertEquals(region, session.getRegion());
+                    Assertions.assertEquals(width, session.getWidth());
+                    Assertions.assertTrue(session.canReadSlots());
+                    Assertions.assertTrue(session.hasKeepAlive());
+                    Assertions.assertFalse(session.resumes());
+                    Assertions.assertTrue(challenge(player).startsWith("openrac-challenge-v1:GAME:"));
+                } finally {
+                    player.channel.close();
+                }
             }
         }
-    }
 
-    /** PING travels over TCP. Its bit survives login but never enters the datagram grant. */
-    @ParameterizedTest
-    @CsvSource({
-            // flags, game extensions, policy, chat, authenticated datagram grant
-            "254, 15, true,  true,  7",
-            "222,  3, false, true,  3",
-            "190,  7, true,  false, 5",
-            "254,  8, true,  true,  0",
-            "126,  0, true,  true,  0"
-    })
-    void extendedHelloWaitsForAuthentication(int flags, int mask, boolean policy, boolean chat, int grant) {
-        Client player = new Client();
-        try {
-            HelloPacket hello = new HelloPacket("rac3-online-1", "Voice", flags, 1, "12345678", DiscRegion.PAL, 8);
-            hello.writeString("none");
-            if ((flags & 128) != 0) hello.writeInt(mask);
-            player.send(hello);
-            InputBuffer extra = player.readGreeting();
-            if (policy) Assertions.assertEquals(Status.settings().policy(), extra.readString());
-            if (chat) Assertions.assertEquals(1, extra.readUnsignedByte());
-            Assertions.assertEquals(0, extra.size());
-            Session session = SessionRegistry.get(player.id);
-            Assertions.assertEquals(mask, session.extensions());
-            Assertions.assertTrue(session.checksData() && session.canReadSlots() && session.hasKeepAlive());
-            Assertions.assertFalse(session.canChat());
-            Assertions.assertNull(session.datagrams());
-            player.assertSilent();
-            challenge(player);
-            AccountPacket guest = new AccountPacket(Opcodes.Account.GUEST, "Voice");
-            guest.writeString("d".repeat(64));
-            player.send(guest);
-            Assertions.assertEquals(Opcodes.Account.LOGGED_IN, Opcodes.Account.get(player.receive(Packets.ACCOUNT).readUnsignedByte()));
-            Assertions.assertEquals(chat, session.canChat());
-            if (grant == 0) {
+        @ParameterizedTest
+        @CsvSource({
+                // flags, game extensions, policy, chat, authenticated datagram grant
+                "254, 15, true,  true,  7",
+                "222,  3, false, true,  3",
+                "190,  7, true,  false, 5",
+                "254,  8, true,  true,  0",
+                "126,  0, true,  true,  0"
+        })
+        @DisplayName("An extended HELLO waits for authentication, and PING never enters the datagram grant")
+        void testExtendedHello(int flags, int mask, boolean policy, boolean chat, int grant) {
+            Client player = new Client();
+            try {
+                HelloPacket hello = new HelloPacket("rac3-online-1", "Voice", flags, 1, "12345678", DiscRegion.PAL, 8);
+                hello.writeString("none");
+                // The extension mask follows when bit 128 is set.
+                if ((flags & 128) != 0) hello.writeInt(mask);
+                player.send(hello);
+                InputBuffer extra = player.readGreeting();
+                // The policy hash is offered only when requested.
+                if (policy) Assertions.assertEquals(Status.settings().policy(), extra.readString());
+                // The chat byte follows the policy hash.
+                if (chat) Assertions.assertEquals(1, extra.readUnsignedByte());
+                Assertions.assertEquals(0, extra.size());
+                Session session = SessionRegistry.get(player.id);
+                Assertions.assertEquals(mask, session.extensions());
+                Assertions.assertTrue(session.checksData() && session.canReadSlots() && session.hasKeepAlive());
+                Assertions.assertFalse(session.canChat());
                 Assertions.assertNull(session.datagrams());
                 player.assertSilent();
-                return;
+                challenge(player);
+                AccountPacket guest = new AccountPacket(Opcodes.Account.GUEST, "Voice");
+                guest.writeString("d".repeat(64));
+                player.send(guest);
+                Assertions.assertEquals(Opcodes.Account.LOGGED_IN, Opcodes.Account.get(player.receive(Packets.ACCOUNT).readUnsignedByte()));
+                Assertions.assertEquals(chat, session.canChat());
+                // A zero grant sends no datagram offer.
+                if (grant == 0) {
+                    Assertions.assertNull(session.datagrams());
+                    player.assertSilent();
+                    return;
+                }
+                InputBuffer offer = player.receive(Packets.SECURE_UDP);
+                Assertions.assertEquals(1, offer.readUnsignedByte());
+                Assertions.assertEquals(grant, offer.readInt());
+                Assertions.assertEquals(player.id, offer.readInt());
+                Assertions.assertEquals(Constants.PORT, offer.readInt());
+                Assertions.assertEquals(68, offer.size());
+                Assertions.assertEquals((grant & 4) != 0, session.datagrams().state());
+                player.assertSilent();
+            } finally {
+                player.channel.finishAndReleaseAll();
             }
-            InputBuffer offer = player.receive(Packets.SECURE_UDP);
-            Assertions.assertEquals(1, offer.readUnsignedByte());
-            Assertions.assertEquals(grant, offer.readInt());
-            Assertions.assertEquals(player.id, offer.readInt());
-            Assertions.assertEquals(Constants.PORT, offer.readInt());
-            Assertions.assertEquals(68, offer.size());
-            Assertions.assertEquals((grant & 4) != 0, session.datagrams().state());
-            player.assertSilent();
-        } finally {
-            player.channel.finishAndReleaseAll();
         }
-    }
 
-    @Test
-    @DisplayName("Omitting HELLO flags keeps the legacy offer and relay defaults")
-    void testLegacyHello() {
-        Client legacy = new Client();
+        @Test
+        @DisplayName("Omitting HELLO flags keeps the legacy offer and relay defaults")
+        void testLegacyHello() {
+            Client legacy = new Client();
 
-        try {
-            legacy.send(new HelloPacket("0.1.0", "Nick"));
-            Assertions.assertEquals(0, legacy.readGreeting().size());
-            Session session = SessionRegistry.get(legacy.id);
+            try {
+                legacy.send(new HelloPacket("0.1.0", "Nick"));
+                Assertions.assertEquals(0, legacy.readGreeting().size());
+                Session session = SessionRegistry.get(legacy.id);
 
-            Assertions.assertEquals(Constants.FEATURES, legacy.features);
-            Assertions.assertEquals(0, session.getProtocol());
-            Assertions.assertEquals(0, session.getWidth());
-            Assertions.assertEquals(DiscRegion.UNKNOWN, session.getRegion());
-            Assertions.assertEquals("", session.getBuild());
-            Assertions.assertFalse(session.canReadSlots());
-            Assertions.assertFalse(session.hasKeepAlive());
-            Assertions.assertEquals(0, session.extensions());
-            Assertions.assertFalse(session.canChat());
-            Assertions.assertNull(session.datagrams());
-            legacy.assertSilent();
-            Assertions.assertEquals("Guest Nick", session.getName());
-        } finally {
-            legacy.channel.close();
+                Assertions.assertEquals(Constants.FEATURES, legacy.features);
+                Assertions.assertEquals(0, session.getProtocol());
+                Assertions.assertEquals(0, session.getWidth());
+                Assertions.assertEquals(DiscRegion.UNKNOWN, session.getRegion());
+                Assertions.assertEquals("", session.getBuild());
+                Assertions.assertFalse(session.canReadSlots());
+                Assertions.assertFalse(session.hasKeepAlive());
+                Assertions.assertEquals(0, session.extensions());
+                Assertions.assertFalse(session.canChat());
+                Assertions.assertNull(session.datagrams());
+                legacy.assertSilent();
+                Assertions.assertEquals("Guest Nick", session.getName());
+            } finally {
+                legacy.channel.close();
+            }
         }
     }
 

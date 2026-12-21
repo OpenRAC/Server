@@ -28,9 +28,6 @@ import com.openrac.net.tls.ServerTls;
 import com.openrac.server.hub.HubController;
 import com.openrac.server.net.ServerChannelInitializer;
 
-import javax.net.SocketFactory;
-import javax.net.ssl.SSLContext;
-import javax.net.ssl.TrustManagerFactory;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
@@ -43,6 +40,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import javax.net.SocketFactory;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.TrustManagerFactory;
 
 /**
  * Runs a hub and a game server on real sockets on this machine, the game server linked to the hub
