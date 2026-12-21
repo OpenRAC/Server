@@ -3,19 +3,30 @@ package com.openrac.server.party;
 import com.openrac.net.NetworkConstants;
 import com.openrac.net.packets.MatchState;
 import com.openrac.net.packets.Opcodes;
+import com.openrac.net.packets.Packets;
+import com.openrac.net.packets.RelayKind;
+import com.openrac.net.packets.model.InputBuffer;
 import com.openrac.net.packets.model.OutgoingPacket;
 import com.openrac.net.packets.model.OutputBuffer;
 import com.openrac.net.packets.out.ErrorPacket;
 import com.openrac.server.Constants;
 import com.openrac.server.Session;
+import com.openrac.server.chat.ChatRouter;
+import com.openrac.server.net.SecureDatagram;
+import com.openrac.server.net.VoiceRouter;
+import com.openrac.server.relay.DropReason;
 import com.openrac.server.relay.RelayFrame;
+import com.openrac.server.relay.RelayState;
+import com.openrac.utils.logger.Log;
 
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
 /**
@@ -26,6 +37,12 @@ import java.util.function.Consumer;
  */
 
 public class Party {
+    private static final AtomicInteger nextGeneration = new AtomicInteger();
+    private final Map<Session, StateWindow> movement = new HashMap<>();
+    private final Set<Session> typed = new HashSet<>();
+    private int stateGeneration; // Zero disables the extension in staging.
+    private final PingRouter.Markers pings = new PingRouter.Markers();
+    private final VoiceRouter voice = new VoiceRouter();
     private final String code;
     private volatile Session host; // Read from other members' threads, written under the party lock.
     private final String description;
@@ -69,6 +86,51 @@ public class Party {
 
         members.add(host);
         slots.put(host, 0);
+    }
+
+    /** One local player in the host settings accepted by the game relay. Team -1 means individual play. */
+
+    public record Seat(int session, int local, int slot, int team) {
+    }
+
+    /** @return A snapshot suitable for chat, voice and ping routing. */
+
+    public synchronized List<Seat> seats() {
+        return gameRelay == null ? List.of() : gameRelay.seats();
+    }
+
+    /**
+     * A shared display cannot deliver a private message to only one of its players.
+     * @param member Sending or receiving console.
+     * @return Its team, or -1 until every local player is placed on the same team.
+     */
+
+    public synchronized int team(Session member) {
+        return gameRelay == null ? -1 : gameRelay.team(member);
+    }
+
+    /** The party lock serializes ping delivery with seat changes and generation publication. */
+    synchronized void ping(Session sender, InputBuffer body, long now) {
+        pings.route(this, sender, body, now);
+    }
+
+    /** Send membership and settings together, after INFO and SLOTS. */
+
+    public synchronized void publishRoster() {
+        if (joining.isEmpty()) {
+            ChatRouter.roster(this, members);
+            publishVoice();
+            if (gameRelay != null) pings.publish(this, gameRelay.pingMap(), false);
+        }
+    }
+
+    /** @return The UDP loop's copy of this party's audience. */
+    public VoiceRouter voice() {
+        return voice;
+    }
+
+    private void publishVoice() {
+        if (gameRelay != null) voice.publish(this, gameRelay.individual());
     }
 
     /**
@@ -130,18 +192,61 @@ public class Party {
     public synchronized boolean relay(Session sender, int target, RelayFrame frame, byte[] data) {
         if (gameRelay != null && !gameRelay.accept(sender, target, data)) return false;
 
-        for (Session member : members) {
-            // The sender already has its own data.
-            if (member == sender) continue;
-
-            // A newcomer gets its member list before anyone's frames.
-            if (joining.contains(member)) continue;
-
-            // Broadcast reaches everyone, otherwise only the named member.
-            if (target == NetworkConstants.BROADCAST || member.getId() == target) member.relay(frame);
-        }
-
+        if (gameRelay != null && frame.getKind() == RelayKind.KINDS) typed.add(sender);
+        // Negotiated senders preserve flags even in mixed rooms. Classify first, translate last.
+        SecureDatagram link = sender.datagrams();
+        boolean translate = gameRelay != null && link != null && link.state() && frame.getKind() == RelayKind.TYPED
+                && typed.size() < members.size();
+        RelayFrame legacy = translate ? frame.legacy(data) : frame;
+        recipients(sender, target, member -> {
+            SecureDatagram recipient = member.datagrams();
+            member.relay(typed.contains(member) || recipient != null && recipient.state() ? frame : legacy);
+        });
         return true;
+    }
+
+    /** Commit a movement sequence only after the ordinary RAC3 checks, on either transport. */
+    public synchronized DropReason relayState(Session sender, int target, RelayFrame frame, byte[] data, RelayState state) {
+        if (gameRelay == null || sender.getParty() != this || joining.contains(sender) || !state.eligible(frame)) return DropReason.INVALID;
+        if (stateGeneration == 0 || state.generation() != stateGeneration) return DropReason.STALE;
+        if (!gameRelay.accept(sender, target, data, true)) return DropReason.INVALID;
+        StateWindow window = movement.computeIfAbsent(sender, key -> new StateWindow());
+        if (!window.accept(state.sequence(), (int) (frame.getKey() & 1))) return DropReason.STALE;
+
+        RelayState.Delivery delivery = state.new Delivery(frame, data);
+        boolean paired = sender == host && gameRelay.pendingPair();
+        recipients(sender, target, member -> delivery.send(member, typed.contains(member), paired));
+        return null;
+    }
+
+    /** All DME paths use session targets, including peer-to-peer sends between two non-hosts. */
+    private void recipients(Session sender, int target, Consumer<Session> delivery) {
+        for (Session member : members) {
+            if (member == sender || joining.contains(member)) continue;
+            if (target == NetworkConstants.BROADCAST || member.getId() == target) delivery.accept(member);
+        }
+    }
+
+    /** The new channel must advertise its relay kinds again, even for a retained slot. */
+    synchronized void resumed(Session session) {
+        typed.remove(session);
+        refreshState();
+    }
+
+    /** A new match or change in membership retires both queued datagrams and source counters. */
+    private void refreshState() {
+        if (gameRelay == null || state == MatchState.STAGING && stateGeneration == 0) return;
+
+        pings.publish(this, gameRelay.pingMap(), true);
+        movement.clear();
+        stateGeneration = state == MatchState.STARTED ? nextGeneration.updateAndGet(n -> n == -1 ? 1 : n + 1) : 0;
+        OutgoingPacket generation = new OutgoingPacket(Packets.STATE_GENERATION.ordinal());
+        generation.writeInt(stateGeneration);
+        for (Session member : members) {
+            SecureDatagram link = member.datagrams();
+            if (link != null && link.state() && !joining.contains(member)) member.send(generation);
+        }
+        Log.debug("Relay state party=" + code + " gen=" + Integer.toUnsignedString(stateGeneration) + " host=" + host.getId());
     }
 
     /**
@@ -203,6 +308,7 @@ public class Party {
 
     synchronized void admit(Session session) {
         joining.remove(session);
+        refreshState();
         if (integrity != null && session.checksData()) integrity.joined();
     }
 
@@ -215,6 +321,8 @@ public class Party {
         if (gameRelay != null) gameRelay.leave(session);
         if (integrity != null) integrity.left(session);
         members.remove(session);
+        typed.remove(session);
+        refreshState();
         joining.remove(session);
 
         Integer slot = slots.remove(session);
@@ -232,7 +340,12 @@ public class Party {
     synchronized void setState(MatchState state, boolean admitsJoins) {
         if (gameRelay != null && this.state != state && state == MatchState.STAGING) gameRelay.staging();
 
+        boolean changed = this.state != state;
         this.state = state;
+        if (changed) {
+            publishVoice();
+            refreshState();
+        }
         this.admitsJoins = admitsJoins;
 
         // Back in staging, the slots of those who left are free again.
@@ -315,6 +428,7 @@ public class Party {
         if (gameRelay != null) gameRelay.elect();
 
         host = session;
+        refreshState();
 
         return ++epoch;
     }

@@ -42,7 +42,7 @@ public class Constants {
             | NetworkConstants.FEATURE_RELAY | NetworkConstants.FEATURE_UI;
 
     public static final int MAX_NAME_LENGTH = 32;
-    public static final int MAX_CHAT_LENGTH = 256;
+    public static final int MAX_CHAT_LENGTH = 128; // Encoded bytes.
     public static final int MAX_FAMILY_LENGTH = 32;
     public static final int MAX_UI_KEY_LENGTH = 32; // A UI action key, an identifier of the description.
     public static final int MAX_DESCRIPTION_LENGTH = Environment.getInt("MAX_DESCRIPTION_LENGTH", 48);

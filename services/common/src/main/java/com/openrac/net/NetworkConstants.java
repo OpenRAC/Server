@@ -32,6 +32,13 @@ public class NetworkConstants {
     public static final int CLIENT_SLOTS = 2; // HELLO's client bit: this client reads SLOTS.
     public static final int CLIENT_KEEPS_ALIVE = 4; // HELLO's client bit: this client sends TIME every few seconds.
 
+    public static final int CLIENT_EXTENDED = 128; // HELLO ends with an extra u32 after the mod declaration.
+    public static final int EXT_SECURE_UDP = 1;
+    public static final int EXT_VOICE = 2;
+    public static final int EXT_RELAY_STATE = 4;
+    public static final int EXT_PING = 8;
+    public static final int CLIENT_CHAT = 64; // Appended offer byte, chat, cards and session roster.
+    public static final int OFFER_CHAT = 1; // First bit of the optional final offer byte.
     public static final int CLIENT_INTEGRITY = 16; // Understands map data challenges.
     public static final int CLIENT_KEYS = 8; // HELLO requests player keys.
 

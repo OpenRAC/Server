@@ -4,11 +4,13 @@ import com.openrac.net.packets.model.InputBuffer;
 import com.openrac.server.Constants;
 import com.openrac.server.Session;
 import com.openrac.server.net.Connection;
+import com.openrac.server.net.SecureDatagram;
 import com.openrac.server.net.packets.model.IncomingPacket;
 import com.openrac.server.party.Party;
 import com.openrac.server.relay.DropReason;
 import com.openrac.server.relay.RelayAuthority;
 import com.openrac.server.relay.RelayFrame;
+import com.openrac.server.relay.RelayState;
 import com.openrac.server.relay.RelayStats;
 import com.openrac.utils.logger.Log;
 
@@ -20,12 +22,15 @@ import com.openrac.utils.logger.Log;
  */
 
 public class IncomingRelayPacket extends IncomingPacket {
+    private final boolean state;
+
     /**
      * Creates the packet. Its limits depend on what it carries, so it checks them itself.
      */
 
-    public IncomingRelayPacket() {
+    public IncomingRelayPacket(boolean state) {
         super(true);
+        this.state = state;
     }
 
     /**
@@ -36,10 +41,22 @@ public class IncomingRelayPacket extends IncomingPacket {
 
     @Override
     public void handle(Connection connection, InputBuffer payload) {
+        Session session = connection.getSession();
+        if (!session.isOn(connection.getChannel())) return;
+
+        route(connection, session, state ? session.datagrams() : null, state, payload, System.nanoTime());
+    }
+
+    /** Called only after the UDP loop has authenticated the packet and checked its endpoint. */
+    public static void datagram(Session sender, SecureDatagram link, byte[] body, long now) {
+        route(null, sender, link, true, new InputBuffer(body), now);
+    }
+
+    private static void route(Connection connection, Session session, SecureDatagram link, boolean state, InputBuffer payload, long now) {
+        RelayState movement = state ? new RelayState(link, payload.readInt(), payload.readInt(), now, connection == null) : null;
         int target = payload.readInt();
         byte[] data = payload.readRemainingBytes();
 
-        Session session = connection.getSession();
         Party party = session.getParty();
         RelayFrame frame = new RelayFrame(session, data);
         RelayStats stats = session.getStats();
@@ -61,16 +78,16 @@ public class IncomingRelayPacket extends IncomingPacket {
             return;
         }
 
-        // Only a broken or hostile client gets past these: struck.
-        if (!connection.getRelayFloodLimit().take() || !connection.getRelayBytesLimit().take(frame.getLength())) {
-            stats.drop(DropReason.FLOOD, frame, null);
-            connection.strike("RELAY");
+        DropReason limit = session.limitRelay(frame);
+        if (limit != null) {
+            stats.drop(limit, frame, null);
+            if (limit == DropReason.FLOOD && connection != null) connection.strike("RELAY");
             return;
         }
 
-        // Movement over its rate is replaced by the next anyway.
-        if (frame.isReplaceable() && !connection.getRelayLimit().take()) {
-            stats.drop(DropReason.RATE, frame, null);
+        if (movement != null) {
+            DropReason reason = party.relayState(session, target, frame, data, movement);
+            if (reason != null) stats.drop(reason, frame, null);
             return;
         }
 

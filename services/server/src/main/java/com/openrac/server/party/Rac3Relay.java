@@ -4,8 +4,10 @@ import com.openrac.net.packets.MatchState;
 import com.openrac.server.Session;
 import com.openrac.utils.logger.Log;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HexFormat;
+import java.util.List;
 
 /**
  * Up Your Arsenal's authoritative settings slots and publishers. Owned by one party and used
@@ -17,11 +19,22 @@ final class Rac3Relay {
     private final Party party;
     private final Session[] slots;
     private final int[] players;
+    private final int[] teams;
     private int settings;
     private long revision;
     private int map;
     private int mode;
     private boolean started;
+    private boolean individual;
+
+    /** Zero disables markers while settings are absent or deathmatch is individual. */
+    int pingMap() {
+        return individual ? 0 : map;
+    }
+
+    boolean individual() {
+        return individual;
+    }
     private int generation;
     private int scores = -1;
     private int wideTarget;
@@ -31,6 +44,30 @@ final class Rac3Relay {
         this.party = party;
         slots = new Session[party.getSize()];
         players = new int[slots.length];
+        teams = new int[slots.length];
+        Arrays.fill(teams, -1);
+    }
+
+    List<Party.Seat> seats() {
+        List<Party.Seat> seats = new ArrayList<>();
+        int[] local = new int[slots.length];
+        for (int slot = 0; slot < slots.length; slot++) {
+            Session member = slots[slot];
+            if (member != null) seats.add(new Party.Seat(member.getId(), local[party.getSlot(member)]++, slot, teams[slot]));
+        }
+        return List.copyOf(seats);
+    }
+
+    int team(Session member) {
+        int count = 0;
+        int team = -1;
+        for (int slot = 0; slot < slots.length; slot++) {
+            if (slots[slot] != member) continue;
+            if (teams[slot] < 0 || team != -1 && team != teams[slot]) return -1;
+            team = teams[slot];
+            count++;
+        }
+        return count == member.getPlayers() ? team : -1;
     }
 
     void leave(Session member) {
@@ -38,6 +75,7 @@ final class Rac3Relay {
             if (slots[slot] != member) continue;
 
             slots[slot] = null;
+            teams[slot] = -1;
             players[slot] = 0;
         }
 
@@ -83,10 +121,19 @@ final class Rac3Relay {
         return false;
     }
 
+    /** Earlier recipients require consecutive TCP relays for these pairs. */
+    boolean pendingPair() {
+        return scores >= 0 || wide != null;
+    }
+
     boolean accept(Session sender, int target, byte[] data) {
+        return accept(sender, target, data, false);
+    }
+
+    boolean accept(Session sender, int target, byte[] data, boolean movement) {
         // A frame nobody receives changes no game: the creation snapshot of a host still alone
         // carries an unset map, and a send can name a member who has just left.
-        boolean ok = check(sender, target, data) || party.getSlot(sender) >= 0 && target != sender.getId() && !party.reaches(sender, target);
+        boolean ok = check(sender, target, data, movement) || party.getSlot(sender) >= 0 && target != sender.getId() && !party.reaches(sender, target);
 
         // The bytes let a refusal be told from legitimate traffic the rules miss.
         if (!ok && Log.isVerbose()) Log.verbose("Relay refused party=" + party.getCode() + " session=" + sender.getId()
@@ -96,15 +143,15 @@ final class Rac3Relay {
         return ok;
     }
 
-    private boolean check(Session sender, int target, byte[] data) {
+    private boolean check(Session sender, int target, byte[] data, boolean movement) {
         int index = party.getSlot(sender);
         boolean host = sender == party.getHost();
         Rac3Message m = Rac3Message.decode(data, slots.length);
         Rac3Message companion = wide;
         int endTarget = scores;
 
-        // Only the next send from this publisher can complete a pair.
-        if (host) {
+        // Movement can cross the two TCP halves of a wide publication.
+        if (host && !movement) {
             scores = -1;
             wide = null;
         }
@@ -216,6 +263,8 @@ final class Rac3Relay {
 
         Session[] roster = new Session[slots.length];
         int[] count = new int[slots.length];
+        int[] sides = new int[slots.length];
+        Arrays.fill(sides, -1);
 
         for (int slot = 0; slot < Math.max(8, slots.length); slot++) {
             Rac3Message source = slot < 8 ? m : extra;
@@ -240,21 +289,33 @@ final class Rac3Relay {
                     || source.half(at + 26 * stride + 2 * i) >= 24 || !source.terminated(at + 16 * i, 16)
                     || !source.terminated(at + 16 * stride + 8 * i, 5)) return false;
 
+            // Settings + 0xD0 is the team array. Deathmatch without +0x19D is individual.
+            int side = source.half(at + 26 * stride + 2 * i);
+            if ((game != 2 || m.u(16 + 0x19D) != 0) && side < (game == 2 ? 8 : 2)) sides[slot] = side;
             roster[slot] = member;
         }
 
+        boolean solo = game == 2 && m.u(16 + 0x19D) == 0;
+        boolean changed = individual != solo;
+        individual = solo;
         for (int i = 0; i < slots.length; i++) {
+            if (slots[i] == roster[i] && teams[i] == sides[i]) continue;
             if (slots[i] != roster[i]) players[i] = 0;
 
             slots[i] = roster[i];
+            teams[i] = sides[i];
+            changed = true;
+            Log.debug("Roster party=" + party.getCode() + " session=" + (slots[i] == null ? 0 : slots[i].getId())
+                    + " slot=" + i + " team=" + sides[i]);
         }
-
+        changed |= map != level;
         revision = next;
         if (settings == 0) objectLog("create", party.getHost(), id, -1);
         settings = id;
         map = level;
         mode = game;
         started = m.half(256) >= 7;
+        if (changed) party.publishRoster();
         return true;
     }
 
@@ -279,6 +340,8 @@ final class Rac3Relay {
             settings = map = 0;
             revision = 0;
             Arrays.fill(slots, null);
+            Arrays.fill(teams, -1);
+            party.publishRoster();
             staging();
             return true;
         }

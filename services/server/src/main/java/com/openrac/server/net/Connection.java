@@ -22,12 +22,11 @@ import java.net.InetAddress;
 public class Connection {
     private final ChannelHandlerContext context;
 
+    private final RateLimit pingLimit = new RateLimit(12, 6);
+    private final RateLimit cardLimit = new RateLimit(1, 0.5);
     private final RateLimit chatLimit = new RateLimit(Constants.CHAT_BURST, Constants.CHAT_PER_SECOND);
     private final RateLimit partyLimit = new RateLimit(Constants.PARTY_BURST, Constants.PARTY_PER_SECOND);
     private final RateLimit dataLimit = new RateLimit(Constants.DATA_BURST, Constants.DATA_PER_SECOND);
-    private final RateLimit relayLimit = new RateLimit(Constants.RELAY_BURST, Constants.RELAY_PER_SECOND);
-    private final RateLimit relayFloodLimit = new RateLimit(Constants.RELAY_FLOOD_BURST, Constants.RELAY_FLOOD_PER_SECOND);
-    private final RateLimit relayBytesLimit = new RateLimit(Constants.RELAY_BYTES_BURST, Constants.RELAY_BYTES_PER_SECOND);
     private final RateLimit timeLimit = new RateLimit(Constants.TIME_BURST, Constants.TIME_PER_SECOND);
     private final RateLimit uiLimit = new RateLimit(Constants.UI_BURST, Constants.UI_PER_SECOND);
     private final RateLimit strikeLimit = new RateLimit(Constants.STRIKE_BURST, Constants.STRIKES_FORGIVEN_PER_SECOND);
@@ -137,6 +136,17 @@ public class Connection {
         return address;
     }
 
+    /** A separate ingress bound for malformed markers and repeated cancels. */
+    public RateLimit getPingLimit() {
+        return pingLimit;
+    }
+
+    /** @return One player card every two seconds. */
+
+    public RateLimit getCardLimit() {
+        return cardLimit;
+    }
+
     /**
      * @return The bucket for chat messages.
      */
@@ -159,30 +169,6 @@ public class Connection {
 
     public RateLimit getDataLimit() {
         return dataLimit;
-    }
-
-    /**
-     * @return The bucket for relayed movement, which a newer frame replaces.
-     */
-
-    public RateLimit getRelayLimit() {
-        return relayLimit;
-    }
-
-    /**
-     * @return The bucket every relayed frame draws from, against floods.
-     */
-
-    public RateLimit getRelayFloodLimit() {
-        return relayFloodLimit;
-    }
-
-    /**
-     * @return The bucket of relayed bytes, against floods.
-     */
-
-    public RateLimit getRelayBytesLimit() {
-        return relayBytesLimit;
     }
 
     /**

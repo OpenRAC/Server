@@ -39,7 +39,7 @@ Integers are big-endian; a string is a 2-byte length then UTF-8 bytes (-1 for em
 
 The first packet must be `HELLO` (or `REGISTER`, from a game server to the hub). Anything malformed,
 unknown or oversized closes the connection. Names and versions are 1 to 32 characters, chat
-messages 1 to 256.
+messages 1 to 128 encoded bytes.
 
 ## Packets
 
@@ -55,7 +55,7 @@ messages 1 to 256.
 | 4 | `ERROR` | server or hub → client, hub → game server | reason byte ([reasons](#error-reasons)) |
 | 5 | `TIME` | client → server or hub | client time long (ms) |
 | | | server or hub → client | the client time echoed, server time long (ms since the server started) |
-| 6 | `UDP` | server or hub → client | UDP token long, UDP port int, [feature bits](#feature-bits) byte, resume token long; sent right after the `HELLO` answer |
+| 6 | `UDP` | server or hub → client | UDP token long, UDP port int, [feature bits](#feature-bits) byte, resume token long, optional [chat flags](#text-chat-and-player-cards) byte after negotiated extensions |
 | 7 | `RELAY` | client → server | target id int (0 every other member), opaque bytes to the end of the frame |
 | | | server → client | sender id int, opaque bytes |
 | 8 | `REGIONS` | client → hub | the game family string |
@@ -67,6 +67,10 @@ messages 1 to 256.
 | 13 | `ACCOUNT` | both | opcode byte, then as [below](#account-opcodes): logins at the hub, and proving them to a game server |
 | 14 | `STATS` | both | opcode byte, then as [below](#stats-opcodes): totals and the game's own ladders, at the hub |
 | 15 | `INTEGRITY` | game client and server | opcode byte and [game data check](#game-data-check) |
+| 17–19 | `CHAT2`, `CARD`, `ROSTER` | game link | [text chat and player cards](#text-chat-and-player-cards) |
+| 20–21 | `SECURE_UDP`, `VOICE_ROSTER` | game link | [secure UDP and party voice](#secure-udp-and-party-voice) |
+| 22 | `RELAY_STATE` | both | [RAC3 movement over TCP](#rac3-movement-over-secure-udp) |
+| 23 | `STATE_GENERATION` | server → client | [RAC3 party generation](#rac3-movement-over-secure-udp) |
 
 `DATA`, `RELAY`, `TIME` and `CHAT` routing is in [game-server.md](game-server.md#routing).
 
@@ -138,7 +142,7 @@ Between a client and the hub. Behaviour: [hub.md](hub.md#the-server-list).
 ## ACCOUNT opcodes
 
 See [player keys](player-keys.md) for the exact signed strings and [accounts](accounts.md) for legacy tokens.
-A game sends HELLO flags 30 (slots, keep-alive, keys and game data checks), then the relay protocol, build, disc
+A game sends HELLO flags 94 on the hub and 222 on the extended game link (slots, keep-alive, keys, game data checks and chat), then the relay protocol, build, disc
 and width on both links. The launcher can send just flag 8. Older clients can omit the flags
 and trailer. After the offer, each authenticated service runs its own BEGIN and CHALLENGE.
 Both PROOF and GUEST receive LOGGED_IN with an empty token and created byte 0. The game waits
@@ -242,6 +246,8 @@ The optional byte after the name in `HELLO`. What each promise changes is in
 | 2 | 4 | `CLIENT_KEEPS_ALIVE` | sends `TIME` every few seconds |
 | 3 | 8 | `CLIENT_KEYS` | understands signed challenge and guest logins |
 | 4 | 16 | `CLIENT_INTEGRITY` | accepts game data challenges |
+| 6 | 64 | `CLIENT_CHAT` | accepts chat, cards and roster snapshots |
+| 7 | 128 | `CLIENT_EXTENDED` | appends a u32 after the mod state |
 
 ## HELLO client details
 
@@ -255,6 +261,7 @@ this order, and a client that stops before one gets the default.
 | disc region byte | 0 | `DiscRegion`: 0 unknown, 1 PAL, 2 NTSC-U, 3 NTSC-J; logged |
 | width byte | 0 | The most players a room of the client's game shows; a room with more slots refuses it with `INCOMPATIBLE`, and its own room is no wider. 0: not said |
 | mod state string | absent | `none` or comma-separated mod IDs |
+| extensions u32 | 0 | Only with CLIENT_EXTENDED, see [secure UDP](#secure-udp-and-party-voice) |
 
 The optional HELLO mod state follows width as a UTF-8 string (up to 512 bytes).
 Only the four bytes `none` pass. A list of mod IDs, an empty string or a partial
@@ -393,3 +400,193 @@ Integers are big-endian. Behaviour: [game-server.md](game-server.md#udp).
 |---|---|---|
 | 0 | `BIND` | client → server: none |
 | 1 | `STATE` | client → server: target id int, opaque bytes to the end; server → client: sender id int, opaque bytes |
+
+## Text chat and player cards
+
+HELLO client bit 64 requests this extension. A game server that accepts it appends one byte
+at the end of the UDP offer, after the resume token and any requested discovery policy
+string, with bit 0 set. A missing byte or clear bit means legacy
+party CHAT only. The hub does not participate. The first CARD after login subscribes the
+connection. A client without this extension never receives packets 17 through 19.
+
+All integers below are big endian. A string has a two-byte byte count followed by strict UTF-8
+(0xffff for empty). Every message and roster occupies one TCP frame.
+
+| Id | Name | Direction | Body |
+|---|---|---|---|
+| 17 | CHAT2 | client to server | channel u8, format u8, message id u32, body to end |
+| 17 | CHAT2 | server to client | sender session u32 followed by the same fields |
+| 18 | CARD | client to server | fields below, then visibility u8 (0 hidden, 1 visible) |
+| 18 | CARD | server to client | session u32, public card |
+| 19 | ROSTER | server to client | host session u32 (0 lobby), member count u8, members, seat count u8, seats |
+
+Channels are lobby 0, party 1 and team 2. Only non-party sessions share a lobby, up to 32 on
+the same server across discs. Party and team delivery includes the sender. Team delivery
+requires all local players on a console to have the same validated team. Incomplete, mixed
+or individual teams get no team messages. There is no fallback to a wider audience.
+
+Format 0 is 1 to 128 UTF-8 bytes, without a length prefix, control codes or line breaks. Format 1
+is one byte, localized by the recipient. IDs 0 to 7 mean Good game, Help, Attacking the base,
+Defend the base, Thanks, Sorry, Follow me and On my way. Message ids are nonzero and scoped
+to the sending session. Zero denotes a legacy CHAT translated to a party line. Party text
+alone also translates back to packet 2 for older recipients. Both encodings share a bucket
+of five sends and one refill per second. The server neither stores history nor logs message bodies.
+
+Card fields in order are platform u8 (Windows 0, Linux 1, macOS 2, Android 3, other 4),
+other-platform string (1 to 16 printable ASCII bytes for other, empty otherwise), input u8
+(Xbox 0, PlayStation 1, Switch 2, other pad 3, keyboard and mouse 4, touch 5), version
+and build strings (1 to 32 printable ASCII bytes each), official u8 (0 or 1), and mod-state
+string (currently only `none` passes admission). These are self-reported. Send changes only,
+at least two seconds apart. A public card is one byte (0 unavailable, 1 hidden, 2 visible)
+followed by the card fields only for 2. The server retains the full declaration for policy.
+
+Each member is session u32, roster name string, account u64 (0 guest), DME client u8
+(255 lobby), public card. Each seat is session u32, local ordinal u8, game slot u8, team
+u8 (255 unassigned or individual). The server derives seats from accepted host settings
+including the paired wide extension, in ascending slot order within a console. A full
+snapshot replaces the previous one on membership, host or seat changes. The receiver
+derives system events from these changes. No player packet can supply a system line,
+sender name or team assignment.
+
+## Secure UDP and party voice
+
+The game connection can set HELLO bit 7 (128) and append **one big-endian u32 after the
+mod-state string**. Bit 0 requests secure datagrams, bit 1 requests voice, bit 2
+requests [RAC3 movement](#rac3-movement-over-secure-udp) and bit 3 requests
+[reliable team pings](#rac3-team-pings). The hub needs none of
+these extensions. Old game servers can stop at the mod declaration.
+The UDP offer, policy and chat byte stay unchanged. Absence of the following
+TLS packet means no secure UDP. An ordinary UDP token never authorizes voice.
+
+| ID | Server to game over authenticated TLS | Body, big-endian |
+|---|---|---|
+| 20 | SECURE_UDP after LOGGED_IN | version u8 = 1, negotiated bits u32, session u32, UDP port u32, generation u32, 32 client-to-server key bytes, 32 server-to-client key bytes |
+| 21 | VOICE_ROSTER following ROSTER or a phase change | revision u32, mode u8 (0 staging, 1 individual, 2 team), count u8, then count pairs of session u32 and eligibility u8 (0 or 1) |
+
+Voice also requires chat, a card and party membership. Only parties receive voice rosters.
+Missing sessions have no voice. Compare both rosters by session. Discard old revisions at
+both ends, including queued speech. Staging is party-wide. Individual matches require all
+local seats. In team matches all locals must be assigned to the same known team. The first
+local represents the shared microphone. No enemy proximity audio is sent.
+
+Keys are fresh independent random values on each authenticated connection including a
+resume. The 22-byte header below is the associated data for ChaCha20-Poly1305. All fields
+are big-endian. Ciphertext follows it and ends with the 16-byte tag.
+
+| Offset | Field |
+|---|---|
+| 0 | magic u32 0xd5524143 |
+| 4 | version u8 = 1, kind u8 |
+| 6 | receiving session on downlink or sending session on uplink, u32 |
+| 10 | generation u32 |
+| 14 | sequence u64, 1 through 2^63 − 1 |
+
+The nonce is kind as u32 followed by the sequence as u64. Each direction and kind has
+its own counter and 64-packet replay window. Commit a sequence only after authentication.
+Keep counters across device changes, party changes, rebinds and voice off/on. Stop at
+exhaustion. Only a fresh key starts a new counter. The relay authenticates, checks the
+audience and encrypts separately for each listener. The server can hear the stream in
+principle. It neither decodes nor records it.
+
+| Kind | Uplink plaintext | Downlink plaintext |
+|---|---|---|
+| 0 BIND | listen u8 (0 off, 1 on) | acknowledged uplink sequence u64 |
+| 1 VOICE | revision u32, source frame u32, 1–350 Opus bytes | server-stamped source session u32, then the uplink body |
+| 2 RELAY_STATE | movement or probe | stamped movement or probe reply |
+| 3 STATUS | unused | code u8, 1 waiting or 2 server-muted |
+
+Only a strictly newer authenticated bind moves the endpoint. Bind to the TLS peer address
+at the offered port and renew every two seconds. Listening expires after six seconds.
+Audio requires a recent acknowledgement and never uses TCP. The datagram ceiling is
+1200 bytes, with a voice limit of 400 including the stamped source and tag. Allow at most
+30 voice frames per sliding second per sender. Four speakers share a party. A slot expires
+after 400 ms of quiet. A fifth speaker waits unless the longest uninterrupted turn reached
+ten seconds, then takes that slot (lowest index breaks ties, at most one takeover per second).
+
+Operators can set `VOICE_MUTED_KEYS` and `VOICE_MUTED_DEVICES` to comma-separated account
+public keys and scoped installation identifiers. They apply at login. A session mute
+disables sending independently of listening or chat. Debug logs count drops by session
+and reason. Verbose logs identify deliveries without audio or key material.
+
+## RAC3 movement over secure UDP
+
+The game requests extension mask 15. The low three bits retain their mask 7 meanings. Packet 20 must grant both secure datagrams and
+movement (mask 5) on the authenticated game connection. Movement works with voice
+off and without a chat subscription. Without this negotiation use the ordinary TCP
+RELAY (7), accepting both the original kind 1 and typed kind 10. The old token-based
+STATE and DATA follow host routing and never carry this peer stream.
+
+| Carrier | Direction | Body in network order, excluding the packet ID or secure envelope |
+|---|---|---|
+| TLS 23 STATE_GENERATION | server to game | party generation u32 |
+| TLS 22 RELAY_STATE or secure kind 2 | either | party generation u32, source sequence u32, destination or source session u32, typed relay bytes |
+| Secure kind 2, exactly 8 bytes | game to server | probe serial u32, last server challenge u32 (initially zero) |
+| Secure kind 2, exactly 8 bytes | server to game | echoed probe serial u32, new nonzero challenge u32 |
+
+**Eligibility.** Only a validated `10, flags, 2, 9` prefix (four u8 values) and the
+game's unmodified little-endian compressed pad qualify. Accept only flags 0 and
+0x80. The 1200-byte datagram includes a 22-byte header, a 16-byte tag and the
+12-byte movement prefix, leaving 1150 bytes for the typed relay. Do not fragment
+UDP. Unknown formats, other channels, forced reliability and oversized sends stay
+on the ordinary TCP path, subject to its normal validation and limits.
+
+**Authority.** The server verifies the binding on UDP. Both carriers share the
+sender's rate budgets, active RAC3 party, generation, target, map, payload and
+local-seat checks. Only accepted samples advance the source window. Target zero
+reaches all other admitted members. A session ID selects that peer even when
+neither peer hosts. The server replaces the target with the authenticated sender's
+session and protects each downlink separately. A client without the extension
+receives TCP 7, typed if it advertised RELAY_KINDS and kind 1 otherwise.
+With the extension the sender also preserves flags on ordinary TCP 7 sends that
+fit the typed format. The server strips them for legacy recipients only after
+classifying the frame so forced-reliable movement stays reliable in the outbox.
+
+**Health.** The network worker renews BIND every two seconds, including during
+loads. The client checks the authenticated acknowledgement against its latest
+BIND sequence within two seconds. A binding expires after six seconds. While bound,
+send a probe every 500 ms. A reply to the current probe within 500 ms permits
+uplink UDP for two seconds from probe transmission. The server requires its
+single-use challenge back from the same endpoint within two seconds and times
+downlink eligibility from the challenge's issue. An endpoint change clears that
+proof. Renewal of BIND alone cannot sustain movement. A failed local write or
+expired proof selects TCP 22 on that leg. The other leg and every other recipient
+make independent decisions. Keep probing to recover. No switch affects audio
+reliability or moves reliable game events to UDP.
+
+**Ordering.** TLS announces a nonzero generation at match start and rotates it on
+membership changes, migration or a session returning. Zero disables movement
+relays in staging. This generation is separate from the connection key generation.
+The sender increments one wrapping u32 across both seats and transports, including
+zero on wrap. Both server and receiver filter by generation and source session
+with a 64-sequence window and require forward progress per local seat, using
+modulo-32-bit subtraction with a strict half-range limit. A delayed sample for
+seat 1 may follow seat 0 without replacing newer input for either. The game's
+own byte sequence and the secure envelope's per-kind counters are independent.
+
+The game drains both paths through the usual relay queue and sender checks.
+A new generation invalidates old queued movement. The UDP reader retains at most
+256 samples for less than 500 ms during stalls. State cannot consume or cancel a
+wide companion. Between a host's two reliable halves, skip delayed host movement
+for older receivers that cannot distinguish it from the next TCP 7 record.
+
+## RAC3 team pings
+
+A game HELLO with CLIENT_CHAT and extension bit 3 (8) requests reliable PING (TCP id 24).
+After ROSTER, a five-byte PING from the server advertises support and carries
+a big-endian generation u32 and settings level u8. Zero disables markers. A new
+match, host, membership, team or map retires the old generation. This exchange
+is independent of UDP setup. Clients without this bit receive no PING frames.
+
+A request is exactly 12 bytes, in network order. It contains generation u32,
+nonzero marker id u8, flags u8 and x, y, z as three u16 values in 1/32 world
+units (0 through 32768 inclusive). Flags bits 0-1 select Go, Enemy, Help or
+Item. Bit 2 cancels and bits 3-7 select the local player. The server prepends
+the session u32 and echoes accepted markers to all eligible teammates including
+the sender. One shared display requires all seats on the same team. Individual
+deathmatch, staging, missing seats and other parties have no audience.
+
+Only the owning local player can cancel an id. A new tap within one world unit
+of a live point also cancels it even before its echo. The server sends the
+original id, kind and position on cancel. Each local player may create one
+marker per second and keep three for six seconds. Cancellation does not refund
+the second. Recipients expire markers locally and may mute pings independently.

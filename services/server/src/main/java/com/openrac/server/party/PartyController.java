@@ -1,5 +1,7 @@
 package com.openrac.server.party;
 
+import com.openrac.net.NetworkConstants;
+
 import com.openrac.net.packets.MatchState;
 import com.openrac.net.packets.Opcodes;
 import com.openrac.net.packets.model.OutputBuffer;
@@ -10,6 +12,8 @@ import com.openrac.net.packets.out.UdpPacket;
 import com.openrac.server.Constants;
 import com.openrac.server.Session;
 import com.openrac.server.SessionRegistry;
+import com.openrac.server.chat.LobbyRooms;
+import com.openrac.server.net.SecureDatagram;
 import com.openrac.server.relay.RelayStats;
 import com.openrac.utils.Clock;
 import com.openrac.utils.logger.Log;
@@ -242,12 +246,14 @@ public class PartyController {
         Party party = new Party(generateCode(), session, description, family, Math.max(size, session.getPlayers()));
 
         parties.put(party.getCode(), party);
+        LobbyRooms.leave(session);
         session.setParty(party);
 
         Log.info(describe(session) + " is hosting party " + party.getCode() + " (" + family + ", " + party.getSize() + " slots, " + describeClient(session) + ").");
 
         session.send(new PartyPacket(Opcodes.Party.INFO, party.serialize()));
         sendSlots(party);
+        party.publishRoster();
     }
 
     /**
@@ -260,6 +266,7 @@ public class PartyController {
 
     private static void add(Session session, Party party) {
         party.add(session);
+        LobbyRooms.leave(session);
         session.setParty(party);
 
         session.send(new PartyPacket(Opcodes.Party.INFO, party.serialize()));
@@ -281,6 +288,7 @@ public class PartyController {
         }
 
         sendSlots(party, session);
+        party.publishRoster();
 
         Log.info(describe(session) + " joined party " + party.getCode() + " in slot " + party.getSlot(session) + " (" + party.getPlayers() + "/"
                 + party.getSize() + " players, " + describeClient(session) + ").");
@@ -318,6 +326,8 @@ public class PartyController {
             member.send(new PartyPacket(Opcodes.Party.KICKED));
             party.broadcast(new PartyPacket(Opcodes.Party.LEFT, member.getId()));
             sendSlots(party);
+            party.publishRoster();
+            LobbyRooms.enter(member);
 
             Log.info(describe(member) + " was removed from party " + party.getCode() + " by its host.");
             return;
@@ -340,12 +350,14 @@ public class PartyController {
 
         party.remove(session);
         session.setParty(null);
+        LobbyRooms.enter(session);
 
         // The party goes on under the next host, or has ended.
         if (party.isHost(session) && !takeOver(party)) return true;
 
         party.broadcast(new PartyPacket(Opcodes.Party.LEFT, session.getId()));
         sendSlots(party);
+        party.publishRoster();
 
         Log.info(describe(session) + " left party " + party.getCode() + ".");
         return true;
@@ -359,6 +371,7 @@ public class PartyController {
      */
 
     public static synchronized void dropped(Session session, long now) {
+        LobbyRooms.leave(session);
         Party party = session.getParty();
 
         // In no party, or one with no way back.
@@ -386,6 +399,7 @@ public class PartyController {
             int epoch = party.changeHost(next);
 
             party.broadcast(new PartyPacket(next.getId(), epoch));
+            party.publishRoster();
 
             Log.info(describe(next) + " took over party " + party.getCode() + " in slot " + party.getSlot(next) + " (epoch " + epoch + ").");
             return true;
@@ -397,6 +411,7 @@ public class PartyController {
         for (Session member : party.getMembers()) member.setParty(null);
 
         party.broadcast(new PartyPacket(Opcodes.Party.END));
+        for (Session member : party.getMembers()) LobbyRooms.enter(member);
 
         Log.info("Party " + party.getCode() + " ended: nobody could host it.");
         return false;
@@ -515,6 +530,7 @@ public class PartyController {
                 member.setParty(null);
             }
             party.broadcast(new PartyPacket(Opcodes.Party.END));
+            for (Session member : party.getMembers()) LobbyRooms.enter(member);
             return;
         }
 
@@ -558,14 +574,23 @@ public class PartyController {
 
         stale.close();
 
+        LobbyRooms.leave(fresh);
         SessionRegistry.remove(fresh);
         SessionRegistry.add(held);
 
         // The connection now knows this session by its old id.
         held.send(new HelloPacket(held.getId()));
-        held.send(new UdpPacket(held.getToken(), Constants.PORT, Constants.FEATURES, held.getResumeToken()));
+        UdpPacket offer = new UdpPacket(held.getToken(), Constants.PORT, Constants.FEATURES, held.getResumeToken());
+        if (fresh.canChat() && held.canChat()) offer.writeUnsignedByte(NetworkConstants.OFFER_CHAT);
+        else held.setCard(null);
+        held.send(offer);
+        held.setExtensions(fresh.extensions());
+        if (fresh.canChat() && held.canChat() && fresh.getPlayerKey().equals(held.getPlayerKey())
+                && fresh.getInstallId().equals(held.getInstallId())) SecureDatagram.offer(held);
         held.send(new PartyPacket(Opcodes.Party.INFO, party.serialize()));
         sendSlots(party);
+        party.resumed(held);
+        party.publishRoster();
 
         for (Session member : party.getMembers()) if (member != held) member.send(new PartyPacket(held.getId(), true));
 

@@ -97,14 +97,20 @@ other reason.
   target 0 sends it to every other member, and a session id sends it to that member only.
 - **`RELAY`**: any member may send to any other. Target 0 sends it to every other member, a session
   id to that member only. It is for games whose players all talk to each other (Up Your Arsenal's
-  game rooms), never goes over UDP, and is delivered as [below](#relay-delivery).
-- **`CHAT`**: goes to the members with the sender's id.
+  game rooms) and uses [TCP delivery](#relay-delivery).
+- **`RELAY_STATE`** uses the same peers, target, sender validation and relay limits.
+  Only negotiated RAC3 channel 9 movement can take this path. Each leg switches
+  independently between authenticated UDP and the TCP relay queue.
+- **`CHAT` and `CHAT2`** use the connection's session id. Party text reaches legacy
+  clients through CHAT. The [chat extension](protocol.md#text-chat-and-player-cards)
+  also routes lobby and team lines, publishes validated seats and projects each
+  player's card according to their privacy setting.
 - **`TIME`** lets each game stamp its data against one clock: from its send time, the echo and the
   server's time, a client estimates the round trip and its offset to the server's clock.
 
 ## Relay delivery
 
-The server stamps each relayed frame with its sender's id, keeps one sender's frames in order to
+The server stamps each relayed frame with its sender's id, keeps one sender's reliable frames in order to
 each receiver and never sends them outside the party. Up Your Arsenal validates
 [relay payloads](protocol.md#relay-payloads) against membership and ownership before
 delivery. Movement may be replaced. Other messages are reliable.
@@ -182,10 +188,13 @@ ends with `END`.
 
 ## UDP
 
-UDP is optional. Connecting, parties, chat, the clock and errors only ever use TCP, and so do game
-events that must arrive (`DATA`). Game state, which the next update replaces anyway, may use UDP.
-A client whose UDP is blocked never binds and keeps sending and receiving state as TCP `DATA`. The
-datagram layout is in [protocol.md](protocol.md#datagrams).
+UDP is optional. Connecting, parties, text chat, the clock, errors and reliable game events use TCP.
+[RAC3 movement](protocol.md#rac3-movement-over-secure-udp) shares the secure datagram service
+with voice. Both directions must pass probes. Proof expires after two seconds, even if BIND
+still works. A blocked player sends and receives movement over the TCP relay.
+
+The following [legacy datagrams](protocol.md#datagrams) serve games using host-routed
+`DATA`. A blocked client of that service keeps sending and receiving TCP `DATA`.
 
 - **Token.** After answering `HELLO`, the server sends `UDP`: a random 64-bit token for the session
   and the port it takes datagrams on (the TCP port).

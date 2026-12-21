@@ -6,6 +6,7 @@ import com.openrac.identity.PlayerKeys;
 import com.openrac.net.packets.Opcodes;
 import com.openrac.net.packets.out.AccountPacket;
 import com.openrac.net.packets.out.ErrorPacket;
+import com.openrac.server.net.SecureDatagram;
 import com.openrac.system.Environment;
 import com.openrac.utils.logger.Log;
 
@@ -49,6 +50,7 @@ public final class PlayerLogin {
 
             Log.info("Login accepted session=" + session.getId() + " account=" + profile.id() + " method=proof");
             session.send(new AccountPacket(profile.id(), profile.display(), "", false));
+            enableDatagrams(session);
         } catch (IllegalArgumentException invalid) {
             Login.refuse(session.getChannel());
         }
@@ -71,6 +73,13 @@ public final class PlayerLogin {
         session.identify(NameReplica.current().guest(name, install), "", install, 0);
         Log.info("Login accepted session=" + session.getId() + " account=0 method=guest");
         session.send(new AccountPacket(0, session.getName(), "", false));
+        enableDatagrams(session);
+    }
+
+    private static void enableDatagrams(Session session) {
+        if ((!session.getPlayerKey().isEmpty() && blocked("VOICE_MUTED_KEYS", session.getPlayerKey()))
+                || blocked("VOICE_MUTED_DEVICES", session.getInstallId())) session.setVoiceMuted(true);
+        SecureDatagram.offer(session);
     }
 
     /**

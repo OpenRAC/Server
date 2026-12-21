@@ -52,17 +52,18 @@ public class IncomingHelloPacket extends IncomingPacket {
         }
 
         String version = payload.readString();
-        String name = payload.readString().strip();
+        String name = payload.readStrictString(128).strip();
         HelloDetails details = HelloDetails.read(payload);
         if (!AdmissionPolicy.admit(connection.getChannel(), payload)) return;
         int features = details.features();
+        int extensions = (features & NetworkConstants.CLIENT_EXTENDED) != 0 ? payload.readInt() : 0;
         int protocol = details.protocol();
         String build = details.build();
         DiscRegion region = details.region();
         int width = details.width();
 
         // Blank, oversized or control-laden fields only come from a broken client.
-        if (!Utils.isValid(version, Constants.MAX_VERSION_LENGTH) || !Utils.isValid(name, Constants.MAX_NAME_LENGTH) || hasControl(name)
+        if (!Utils.isValid(version, Constants.MAX_VERSION_LENGTH) || !Utils.isValid(name, Constants.MAX_NAME_LENGTH) || !IncomingChatPacket.displayable(name)
                 || build.length() > Constants.MAX_BUILD_LENGTH || hasControl(build)) {
             connection.reject("sent an invalid hello");
             return;
@@ -87,6 +88,8 @@ public class IncomingHelloPacket extends IncomingPacket {
 
         session.setClient(protocol, build, region, width);
         if ((features & NetworkConstants.CLIENT_INTEGRITY) != 0) session.enableDataChecks();
+        // Team markers use the TCP roster even on a chat server without key login.
+        session.setExtensions(keyFeature != 0 ? extensions : extensions & NetworkConstants.EXT_PING);
         connection.setSession(session);
 
         Log.info("Session " + session.getId() + " (" + name + ", version " + version + ", protocol " + protocol + ", " + region + ", width " + width
@@ -97,7 +100,12 @@ public class IncomingHelloPacket extends IncomingPacket {
         session.send(new HelloPacket(session.getId()));
 
         // Shipped clients read hello as it was, so UDP comes separately.
-        session.send(new UdpPacket(session.getToken(), Constants.PORT, Constants.FEATURES | keyFeature, session.getResumeToken()));
+        UdpPacket offer = new UdpPacket(session.getToken(), Constants.PORT, Constants.FEATURES | keyFeature, session.getResumeToken());
+        if ((features & NetworkConstants.CLIENT_CHAT) != 0) {
+            session.enableChat(keyFeature != 0);
+            offer.writeUnsignedByte(NetworkConstants.OFFER_CHAT);
+        }
+        session.send(offer);
     }
 
     /**

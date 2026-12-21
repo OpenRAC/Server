@@ -9,6 +9,8 @@ import com.openrac.net.packets.DiscRegion;
 import com.openrac.net.packets.model.OutgoingPacket;
 import com.openrac.net.packets.model.OutputBuffer;
 import com.openrac.net.packets.out.DataPacket;
+import com.openrac.server.chat.PlayerCard;
+import com.openrac.server.net.SecureDatagram;
 import com.openrac.server.party.Party;
 import com.openrac.server.relay.DropReason;
 import com.openrac.server.relay.Outbox;
@@ -34,7 +36,13 @@ public class Session {
 
     private final int id;
     private volatile String name;
+    private int extensions;
+    private volatile SecureDatagram datagrams;
+    private volatile boolean voiceMuted;
     private boolean checksData;
+    private boolean chat;
+    private boolean loginRequired;
+    private volatile PlayerCard card;
     private volatile String playerKey = "";
     private volatile String installId = "";
     private volatile Channel channel; // Replaced when the player resumes.
@@ -69,6 +77,9 @@ public class Session {
     private volatile int players = 1; // Game slots its console fills, as its last party request said.
     private volatile long loadingUntil; // Clock.now() until which silence is a map load, not a drop.
 
+    private final RateLimit relayLimit = new RateLimit(Constants.RELAY_BURST, Constants.RELAY_PER_SECOND);
+    private final RateLimit relayFloodLimit = new RateLimit(Constants.RELAY_FLOOD_BURST, Constants.RELAY_FLOOD_PER_SECOND);
+    private final RateLimit relayBytesLimit = new RateLimit(Constants.RELAY_BYTES_BURST, Constants.RELAY_BYTES_PER_SECOND);
     private final RelayStats stats = new RelayStats();
     private volatile Outbox outbox; // Replaced with the channel.
 
@@ -89,6 +100,73 @@ public class Session {
         this.readsSlots = readsSlots;
         this.keepsAlive = keepsAlive;
         this.outbox = new Outbox(channel, this);
+    }
+
+    /**
+     * Spend the same movement and aggregate budgets on the TCP and authenticated UDP loops.
+     * @param frame One relay, before the party checks its contents.
+     * @return The reason to refuse it, or null when within budget.
+     */
+    public synchronized DropReason limitRelay(RelayFrame frame) {
+        if (!relayFloodLimit.take() || !relayBytesLimit.take(frame.getLength())) return DropReason.FLOOD;
+        if (frame.isReplaceable() && !relayLimit.take()) return DropReason.RATE;
+
+        return null;
+    }
+
+    /** @param bits Client capabilities offered on a TLS login. */
+    public void setExtensions(int bits) {
+        extensions = bits;
+    }
+
+    /** @return Capabilities requested on this connection. */
+    public int extensions() {
+        return extensions;
+    }
+
+    /** @return The current traffic keys and UDP loop state, independent of legacy STATE. */
+    public SecureDatagram datagrams() {
+        return datagrams;
+    }
+
+    /** @param link Fresh traffic keys, or null when this TLS connection ends. */
+    public void setDatagrams(SecureDatagram link) {
+        datagrams = link;
+    }
+
+    /** @param muted Whether the operator disabled this sender, independent of text chat. */
+    public void setVoiceMuted(boolean muted) {
+        voiceMuted = muted;
+    }
+
+    /** @return Whether the server should discard this member's microphone packets. */
+    public boolean voiceMuted() {
+        return voiceMuted;
+    }
+
+    /** @param loginRequired Whether the negotiated challenge must finish before chat. */
+
+    public void enableChat(boolean loginRequired) {
+        chat = true;
+        this.loginRequired = loginRequired;
+    }
+
+    /** @return Whether this client negotiated chat and completed login. */
+
+    public boolean canChat() {
+        return chat && (!loginRequired || !installId.isEmpty());
+    }
+
+    /** @return Full card for local policy, including hidden fields. */
+
+    public PlayerCard card() {
+        return card;
+    }
+
+    /** @param card Last validated declaration. */
+
+    public void setCard(PlayerCard card) {
+        this.card = card;
     }
 
     /**
@@ -188,6 +266,7 @@ public class Session {
     public Channel rebind(Channel channel) {
         Channel old = this.channel;
 
+        datagrams = null;
         this.channel = channel;
         outbox = new Outbox(channel, this);
         udpAddress = null;

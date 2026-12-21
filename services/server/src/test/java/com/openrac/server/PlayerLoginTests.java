@@ -128,6 +128,33 @@ class PlayerLoginTests {
     }
 
     @Test
+    void extendedHelloWaitsForAuthentication() {
+        Client player = new Client();
+        try {
+            HelloPacket hello = new HelloPacket("rac3-online-1", "Voice", 222, 1, "12345678", DiscRegion.PAL, 8);
+            hello.writeString("none");
+            hello.writeInt(3);
+            player.send(hello);
+            player.readGreeting();
+            player.assertSilent();
+            challenge(player);
+            AccountPacket guest = new AccountPacket(Opcodes.Account.GUEST, "Voice");
+            guest.writeString("d".repeat(64));
+            player.send(guest);
+            player.receive(Packets.ACCOUNT);
+            InputBuffer offer = player.receive(Packets.SECURE_UDP);
+            Assertions.assertEquals(1, offer.readUnsignedByte());
+            Assertions.assertEquals(3, offer.readInt());
+            Assertions.assertEquals(player.id, offer.readInt());
+            Assertions.assertEquals(Constants.PORT, offer.readInt());
+            Assertions.assertEquals(68, offer.size());
+            player.assertSilent();
+        } finally {
+            player.channel.finishAndReleaseAll();
+        }
+    }
+
+    @Test
     @DisplayName("Omitting HELLO flags keeps the legacy offer and relay defaults")
     void testLegacyHello() {
         Client legacy = new Client();

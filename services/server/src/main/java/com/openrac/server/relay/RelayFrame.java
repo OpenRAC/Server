@@ -3,10 +3,12 @@ package com.openrac.server.relay;
 import com.openrac.net.NetworkConstants;
 import com.openrac.net.packets.RelayKind;
 import com.openrac.net.packets.RoomChannel;
+import com.openrac.net.packets.model.OutgoingPacket;
 import com.openrac.net.packets.out.RelayPacket;
 import com.openrac.server.Constants;
 import com.openrac.server.Session;
 
+import java.util.Arrays;
 import java.util.Set;
 
 /**
@@ -31,7 +33,7 @@ public final class RelayFrame {
     private final long key; // Sender, channel and player: what a newer frame replaces.
     private final int length; // Payload bytes.
     private final boolean oversized;
-    private final RelayPacket packet;
+    private final OutgoingPacket packet;
 
     /**
      * Sorts a payload a member sent.
@@ -40,9 +42,14 @@ public final class RelayFrame {
      */
 
     public RelayFrame(Session sender, byte[] payload) {
+        this(sender, payload, new RelayPacket(sender.getId(), payload));
+    }
+
+    /** The fallback has the same movement key and queue budget as the original relay. */
+    public RelayFrame(Session sender, byte[] payload, OutgoingPacket packet) {
         this.sender = sender;
         this.length = payload.length;
-        this.packet = new RelayPacket(sender.getId(), payload);
+        this.packet = packet;
 
         kind = payload.length > 0 ? RelayKind.get(Byte.toUnsignedInt(payload[0])) : null;
 
@@ -72,6 +79,13 @@ public final class RelayFrame {
         // A room packet must fit the game's 0x600-byte inbox entries.
         if (roomPacket) oversized = payload.length - (classOffset) > NetworkConstants.MAX_ROOM_PACKET_LENGTH;
         else oversized = payload.length > Constants.MAX_RELAY_LENGTH;
+    }
+
+    /** Strip the flags only on the wire. The outbox must still honor the game's reliable bit. */
+    public RelayFrame legacy(byte[] typed) {
+        byte[] plain = Arrays.copyOfRange(typed, 1, typed.length);
+        plain[0] = (byte) RelayKind.ROOM_PACKET.ordinal();
+        return new RelayFrame(sender, typed, new RelayPacket(sender.getId(), plain));
     }
 
     /**
@@ -187,7 +201,7 @@ public final class RelayFrame {
      * @return The packet every receiver gets, stamped with the sender's id.
      */
 
-    public RelayPacket getPacket() {
+    public OutgoingPacket getPacket() {
         return packet;
     }
 }
