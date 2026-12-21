@@ -23,6 +23,8 @@ final class Input {
     final String[] parts;
     final JsonObject body;
     final Map<String, List<String>> filters;
+    /** The reader asked for addresses with reveal=true. Without it they stay masked and nothing is audited. */
+    final boolean addresses;
     final String ip;
     final String authorization;
     final boolean mutation;
@@ -46,7 +48,12 @@ final class Input {
             if (!path.matches("/v1(/[A-Za-z0-9_-]{1,128}){1,7}") || uri.contains("#")) throw Problem.missing();
 
             parts = path.substring(4).split("/");
-            filters = request.parameters();
+            Map<String, List<String>> parameters = new java.util.LinkedHashMap<>(request.parameters());
+            List<String> asked = parameters.remove("reveal");
+            if (asked != null && !asked.equals(List.of("true"))) throw Problem.invalid();
+
+            addresses = asked != null;
+            filters = parameters;
             if (filters.size() > 12 || filters.values().stream().anyMatch(v -> v.size() != 1 || !clean(v.getFirst(), 128))) throw Problem.invalid();
 
             body = new JsonObject();

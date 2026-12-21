@@ -3,8 +3,8 @@ info:
   title: OpenRAC multiplayer administration
   version: 1.0.0
   description: Private TLS 1.3 API for the server-rendered panel. UTC times use ISO-8601. Durations are in seconds.
-    Use the X-OpenRAC-Admin header on every mutation. Addresses are MASKED for viewers and moderators. Every privileged
-    address projection writes a REVEAL record.
+    Use the X-OpenRAC-Admin header on every mutation. Player addresses are MASKED unless a role with PERSONAL_DATA
+    asks with reveal=true, and each such response writes a REVEAL record. A registration's host is not player data.
 servers:
 - url: https://127.0.0.1:7180
 security:
@@ -421,6 +421,7 @@ paths:
       summary: List rooms and members
       x-permission: READ
       parameters:
+      - $ref: '#/components/parameters/Reveal'
       - name: server
         in: query
         schema:
@@ -468,6 +469,7 @@ paths:
       summary: Read a room and its recent timeline
       x-permission: READ
       parameters:
+      - $ref: '#/components/parameters/Reveal'
       - name: id
         in: path
         schema:
@@ -597,6 +599,7 @@ paths:
       summary: List connected players and locations
       x-permission: READ
       parameters:
+      - $ref: '#/components/parameters/Reveal'
       - $ref: '#/components/parameters/Cursor'
       - $ref: '#/components/parameters/Limit'
       responses:
@@ -696,6 +699,7 @@ paths:
       summary: Read identity, activity, stats and moderation history
       x-permission: READ
       parameters:
+      - $ref: '#/components/parameters/Reveal'
       - name: id
         in: path
         schema:
@@ -818,6 +822,7 @@ paths:
       summary: List current and past bans
       x-permission: READ
       parameters:
+      - $ref: '#/components/parameters/Reveal'
       - $ref: '#/components/parameters/Cursor'
       - $ref: '#/components/parameters/Limit'
       responses:
@@ -1154,6 +1159,7 @@ paths:
       summary: Read append-only audit records
       x-permission: READ
       parameters:
+      - $ref: '#/components/parameters/Reveal'
       - name: actor
         in: query
         schema:
@@ -1417,6 +1423,16 @@ components:
       scheme: bearer
       bearerFormat: Opaque session
   parameters:
+    Reveal:
+      name: reveal
+      in: query
+      schema:
+        type: string
+        enum:
+        - 'true'
+      description: Ask for player addresses. Only a role with PERSONAL_DATA receives them, and each such response writes a
+        REVEAL audit record. Without it, or for any other role, addresses are MASKED and nothing is audited.
+      required: false
     Header:
       name: X-OpenRAC-Admin
       in: header

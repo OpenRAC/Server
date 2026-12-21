@@ -24,6 +24,7 @@ a `.env` at `/app/.env`, or pass `-e KEY=value` or `--key value`.
 | `TLS_CERT` | empty | both | PEM chain, leaf first. Set with `TLS_KEY` or leave both empty for a persistent self-signed certificate |
 | `TLS_KEY` | empty | both | Unencrypted PKCS#8 PEM private key, readable only by the service account |
 | `TLS_DIRECTORY` | `data/tls` | both | Writable directory for service identities and generated certificates, with separate `server` and `hub` subdirectories |
+| `TLS_NAMES` | empty | both | Extra DNS names or numeric addresses for a newly generated self-signed certificate, comma separated. It always names `localhost`, `127.0.0.1` and `::1`, so a panel on the same host can verify the host name. An existing certificate is never rewritten: delete it to regenerate |
 | `HUB_TLS_CERT` | empty | game server | Exact hub leaf certificate in PEM for a private registration link. Otherwise the hub must pass public CA and hostname verification. In `MODE=all` the local certificate is pinned automatically |
 | `ALLOW_PLAIN` | `true` | both | Admit legacy clients on the same TCP ports for this release. Set to `false` to require TLS |
 | `MAX_HANDSHAKES` | `128` | both | Pending connections per process, including clients that have sent nothing |

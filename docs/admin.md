@@ -92,8 +92,9 @@ last owner.
 | `admin` | Longer and permanent bans, close room, drain, personal data and managing moderators and viewers |
 | `owner` | Manage admins and other owners, reset another operator's factor and edit settings |
 
-Automatic personal-data projection depends on the role. A privileged response containing
-addresses creates a `REVEAL` audit entry. The current account schema has no email field.
+Player addresses are masked by default. A role with personal-data access receives them only when
+the request carries `reveal=true`, and each such response creates a `REVEAL` audit entry. A server
+registration's host is not player data and is never audited. The current account schema has no email field.
 Keep private information out of announcements, notes, free-text reasons and game names.
 Operators with read access can see these texts.
 

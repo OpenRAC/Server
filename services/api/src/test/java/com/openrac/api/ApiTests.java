@@ -132,6 +132,10 @@ class ApiTests {
      * @param role Role under test.
      */
 
+    private long reveals() {
+        return sql.queryOne("SELECT count(*) FROM admin_audit WHERE action = 'REVEAL'", row -> row.getLong(1)).longValue();
+    }
+
     private void role(Role role) {
         sql.update("UPDATE admin_roles SET role_name = ? WHERE account_id = 1", role.name());
     }
@@ -243,6 +247,7 @@ class ApiTests {
             Assertions.assertEquals(1, get("players?cursor=1").getAsJsonArray("items").size());
             Assertions.assertTrue(get("settings").has("limits"));
             Assertions.assertTrue(get("admins").has("items"));
+            get("sessions/live?reveal=true");
             Assertions.assertTrue(get("audit?action=REVEAL").getAsJsonArray("items").size() > 0);
             Assertions.assertEquals(1, get("fairplay/events?type=SUSPICIOUS").getAsJsonArray("items").size());
             Assertions.assertEquals(1, get("fairplay/events?type=REFUSAL").getAsJsonArray("items").size());
@@ -259,9 +264,29 @@ class ApiTests {
         }
 
         @Test
+        @DisplayName("Addresses stay masked and unaudited until a privileged reader asks for them")
+        void testReveal() {
+            long before = reveals();
+            JsonObject plain = get("sessions/live").getAsJsonArray("items").get(0).getAsJsonObject();
+            Assertions.assertEquals("MASKED", plain.get("ip").getAsString());
+            get("servers");
+            Assertions.assertEquals(before, reveals());
+
+            JsonObject shown = get("sessions/live?reveal=true").getAsJsonArray("items").get(0).getAsJsonObject();
+            Assertions.assertNotEquals("MASKED", shown.get("ip").getAsString());
+            Assertions.assertEquals(before + 1, reveals());
+
+            role(Role.VIEWER);
+            Assertions.assertEquals("MASKED", get("sessions/live?reveal=true").getAsJsonArray("items").get(0).getAsJsonObject().get("ip").getAsString());
+            Assertions.assertEquals("MASKED", get("servers/1").get("host").getAsString());
+            Assertions.assertEquals(before + 1, reveals());
+            request(422, "GET", "sessions/live?reveal=false", null);
+        }
+
+        @Test
         @DisplayName("Revealing audit addresses cannot move a page underneath its reader")
         void testAuditCursor() {
-            get("sessions/live");
+            get("sessions/live?reveal=true");
             JsonObject first = get("audit?limit=1");
             JsonObject second = get("audit?limit=1&cursor=" + first.get("nextCursor").getAsString());
             long newest = first.getAsJsonArray("items").get(0).getAsJsonObject().get("id").getAsLong();
