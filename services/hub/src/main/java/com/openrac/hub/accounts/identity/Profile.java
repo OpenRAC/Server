@@ -72,6 +72,7 @@ public record Profile(String root, long version, long id, Set<String> devices, S
                     // Allow one undo without reopening the ordinary rename window.
                     Change.require(!next.equals(name) && (returning || renamed == 0 || now >= renamed + NameLog.HOLD), "cooldown");
                     Change.require(!change.action().equals("migrate") || id == 0, "linked");
+                    // Undoing a rename leaves nothing further to undo.
                     undo = returning ? "" : name;
                     // Initial claims leave the first rename available.
                     if (!name.isEmpty() && !returning) lastRename = now;
@@ -79,9 +80,13 @@ public record Profile(String root, long version, long id, Set<String> devices, S
                     display = next;
                     latest = change.signed();
                 }
+                // Sixteen devices is the most one account may approve.
                 case "link" -> Change.require(PlayerKeys.valid(value) && !root.equals(value) && keys.size() < 16 && keys.add(value), "invalid");
+                // A device cannot revoke its own key.
                 case "revoke" -> Change.require(!change.author().equals(value) && keys.remove(value), "invalid");
+                // A cancel withdraws the waiting recovery candidate.
                 case "cancel" -> pending = pending.cancel(now);
+                // Deleting clears the name and every device.
                 case "delete" -> {
                     removed = true;
                     display = "";

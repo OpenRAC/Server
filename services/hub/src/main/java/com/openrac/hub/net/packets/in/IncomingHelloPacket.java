@@ -56,6 +56,8 @@ public class IncomingHelloPacket extends IncomingPacket {
 
         // The hub reads the same trailer but admits every relay protocol.
         HelloDetails details = HelloDetails.read(payload);
+
+        // Clients the admission policy refuses get no guest session.
         if (!AdmissionPolicy.admit(connection.getChannel(), payload)) return;
         int keys = Login.feature(connection.getChannel(), ServerKeys.forChannel(connection.getChannel()), details.features());
 

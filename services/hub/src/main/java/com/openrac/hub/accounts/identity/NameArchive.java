@@ -74,6 +74,7 @@ public final class NameArchive {
             if (!part.equals(next)) {
                 Path previous = folder.resolve(part + ".log");
 
+                // Unchanged month files are not rewritten.
                 if (!lines.isEmpty() && (!Files.exists(previous) || !Files.readAllLines(previous).equals(lines))) publish(previous, lines);
                 lines.clear();
                 part = next;
@@ -84,6 +85,8 @@ public final class NameArchive {
 
         // Publish the last month before making its checkpoint visible.
         if (!lines.isEmpty()) publish(folder.resolve(part + ".log"), lines);
+
+        // The checkpoint is empty once this month already has one.
         if (!checkpoint.isEmpty()) publish(snapshot, checkpoint);
     }
 
@@ -120,6 +123,7 @@ public final class NameArchive {
      */
 
     public static void main(String[] args) throws IOException {
+        // Administrator keys are optional on the command line.
         Environment.load(new String[] {"--names-admins", args.length > 2 ? args[2] : ""});
         try (NameLog verified = new NameLog(args[1], Directory.admins(), null)) {
             replay(verified, Path.of(args[0]), args[1]);
@@ -160,6 +164,8 @@ public final class NameArchive {
 
                 try (NameLog checkpoint = new NameLog(pin, Directory.admins(), null)) {
                     checkpoint.restore(Files.readAllLines(part));
+
+                    // A checkpoint may not claim more entries than replayed.
                     if (checkpoint.size() > 0) Change.require(checkpoint.size() <= verified.size()
                             && PlayerKeys.hash(verified.entry(checkpoint.size())).equals(checkpoint.hash()), "checkpoint");
                 }

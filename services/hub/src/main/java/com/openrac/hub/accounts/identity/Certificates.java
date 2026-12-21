@@ -68,10 +68,9 @@ final class Certificates {
         // Revocation never erases the evidence behind the current name.
         if (before == null) return;
 
-        for (String key : before.devices()) {
-            // Keys that remain active keep their original approvals.
+        // Keys that remain active keep their original approvals.
+        for (String key : before.devices())
             if (!after.devices().contains(key)) paths.remove(key);
-        }
     }
 
     /**

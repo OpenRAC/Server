@@ -45,14 +45,6 @@ public final class Directory {
     }
 
     /**
-     * @return The hub identity that signs this journal and its checkpoints.
-     */
-
-    public ServerKey getKey() {
-        return key;
-    }
-
-    /**
      * @param folder Complete public archive including older months.
      * @throws IOException If the public archive cannot be read.
      */
@@ -119,6 +111,8 @@ public final class Directory {
                 String[] fields = value.split(":", -1);
 
                 Change.require(fields.length == 1 || fields.length == 2 && PlayerKeys.valid(fields[1]), "invalid");
+
+                // The device key is optional for a plain availability check.
                 yield check(new String(HexFormat.of().parseHex(fields[0]), StandardCharsets.US_ASCII), fields.length == 2 ? fields[1] : "", now);
             }
             case "status" -> status(log.profile(value));
@@ -176,6 +170,8 @@ public final class Directory {
 
     private Profile apply(Change change, String password, long now) {
         Profile before = log.profile(change.root());
+
+        // A first claim has no account id yet.
         long id = before == null ? 0 : before.id();
         String action = change.action();
         String code = PlayerKeys.hash("openrac-pair-v1:" + change.value()).substring(0, 12);
@@ -191,7 +187,10 @@ public final class Directory {
             Change.require(password.length() >= Constants.MIN_PASSWORD_LENGTH && old != null && old.passwordHash() != null && change.text().equals(old.name())
                     && BCrypt.verifyer().verify(password.toCharArray(), old.passwordHash()).verified, "password");
             id = old.id();
-        } else if (action.equals("claim")) {
+        }
+
+        // A claim must pass the same name checks as the launcher's lookup.
+        if (action.equals("claim")) {
             String result = check(change.text(), change.root(), now);
 
             Change.require(result.equals("free"), result);
@@ -232,6 +231,14 @@ public final class Directory {
 
         return "ok:" + profile.version() + ":" + name + ":" + String.join(",", profile.devices()) + ":" + profile.recovered()
                 + ":" + profile.waitState().ready() + ":" + profile.waitState().blocked();
+    }
+
+    /**
+     * @return The hub identity that signs this journal and its checkpoints.
+     */
+
+    public ServerKey getKey() {
+        return key;
     }
 
     /**

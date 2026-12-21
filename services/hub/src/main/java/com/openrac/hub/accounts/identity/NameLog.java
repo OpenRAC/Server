@@ -113,6 +113,7 @@ public final class NameLog implements AutoCloseable {
         // An unknown account can prove only its key tag.
         if (profile == null && !proof.certificate().isEmpty()) profile = Certificates.offline(proof.certificate());
 
+        // A revoked device key must not log in.
         return profile != null && profile.accepts(proof) ? profile : null;
     }
 
@@ -149,6 +150,7 @@ public final class NameLog implements AutoCloseable {
         // During the grace period only the former owner can reclaim it.
         if (hold == null || hold.until <= now || hold.root.equals(root)) return "free";
 
+        // An exact held name is taken, a lookalike is only close.
         return name.equalsIgnoreCase(hold.name) ? "taken" : "close";
     }
 
@@ -163,6 +165,8 @@ public final class NameLog implements AutoCloseable {
         Profile before = profile(change.root());
         // A root first appears through its recovery signature.
         Profile after = before == null ? Profile.start(change) : before.next(change, now, id, admins);
+
+        // A new root has no previous account id.
         long previous = before == null ? 0 : before.id();
 
         certificates.checkLength(change);
@@ -243,6 +247,7 @@ public final class NameLog implements AutoCloseable {
         if (before != null) {
             for (String key : before.devices()) devices.remove(key);
 
+            // Only a name that actually changed or went away is held.
             if (!before.name().isEmpty() && !before.name().equals(after.name())) reserve(before, now + HOLD);
         }
 
@@ -299,6 +304,7 @@ public final class NameLog implements AutoCloseable {
 
     public synchronized long rebuild(Consumer<Profile> save) {
         for (String root : profiles.keySet()) save.accept(profile(root));
+        // An empty log has allocated no ids.
         return accounts.isEmpty() ? 0 : accounts.lastKey();
     }
 

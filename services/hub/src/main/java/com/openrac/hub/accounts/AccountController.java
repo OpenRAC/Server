@@ -104,6 +104,7 @@ public class AccountController {
                 if (address != null && "password".equals(code)) failures.merge(address, 1, Integer::sum);
 
                 reply = switch (String.valueOf(code)) {
+                    // Only these codes are defined in the protocol.
                     case "password", "busy", "taken", "close", "owner", "stale", "linked", "expired", "cooldown", "missing", "depth" -> code;
                     default -> "invalid";
                 };
@@ -156,6 +157,8 @@ public class AccountController {
     public static void guest(Channel channel, String name, String install) {
         // A guest cannot retain a previous account's stats rights.
         channel.attr(accountKey).set(null);
+
+        // Guests need a valid guest login and a well-formed install id.
         if (!Login.guest(channel) || directory == null || !PlayerKeys.valid(install)) {
             Login.refuse(channel);
             return;
@@ -256,6 +259,7 @@ public class AccountController {
                 // A migration may have committed during the bcrypt check.
                 Account current = store.find(name);
 
+                // The account must still exist unchanged with its password.
                 if (current == null || current.passwordHash() == null || account.id() != current.id()) {
                     Login.refuse(channel);
                     return;
