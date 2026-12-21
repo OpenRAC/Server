@@ -52,6 +52,7 @@ final class Dashboard {
 
                 cursor = 0;
                 dirty = true;
+                storage.refresh();
                 previous.clear();
                 down.clear();
             }
@@ -80,6 +81,7 @@ final class Dashboard {
                 publish(entry.event().type().name(), Map.of("server", entry.server(), "event", History.event(entry.event())));
             }
         } catch (RuntimeException failure) {
+            if (heard != 0) com.openrac.utils.logger.Log.warning("Admin polling interrupted. Check the hub link and database.");
             heard = 0;
             dirty = true;
         }

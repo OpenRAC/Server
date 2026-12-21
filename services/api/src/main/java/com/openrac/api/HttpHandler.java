@@ -13,7 +13,12 @@ import io.netty.handler.codec.http.HttpResponseStatus;
 import io.netty.handler.codec.http.HttpUtil;
 import io.netty.handler.codec.http.HttpVersion;
 import io.netty.handler.timeout.ReadTimeoutHandler;
+import io.netty.handler.codec.http.HttpMessage;
+import io.netty.handler.codec.http.HttpRequest;
+import io.netty.handler.codec.http.HttpObjectAggregator;
+import io.netty.util.NetUtil;
 
+import com.openrac.system.Environment;
 import com.openrac.net.packets.model.Admin;
 
 import java.nio.charset.CharacterCodingException;
@@ -50,7 +55,7 @@ final class HttpHandler extends SimpleChannelInboundHandler<FullHttpRequest> {
         received = true;
         String method = request.method().name();
         String uri = request.uri();
-        String ip = Admin.address(context.channel().remoteAddress());
+        String ip = address(Admin.address(context.channel().remoteAddress()), request.headers().getAll("X-Forwarded-For"));
         List<String> bearer = request.headers().getAll(HttpHeaderNames.AUTHORIZATION);
         String auth = bearer.size() == 1 ? bearer.getFirst() : "";
         boolean header = request.headers().getAll("X-OpenRAC-Admin").equals(List.of("1"));
@@ -91,6 +96,21 @@ final class HttpHandler extends SimpleChannelInboundHandler<FullHttpRequest> {
         context.close();
     }
 
+    /** Ignore forwarded addresses unless an explicitly trusted peer supplies exactly one. */
+
+    static String address(String peer, List<String> forwarded) {
+        if (forwarded.size() != 1 || peer.isEmpty()) return peer;
+
+        String value = forwarded.getFirst();
+        if (value.contains("%") || value.contains("[")) return peer;
+        if (!NetUtil.isValidIpV4Address(value) && !NetUtil.isValidIpV6Address(value)) return peer;
+
+        for (String trusted : Environment.getString("API_TRUSTED_PROXIES", "").split(","))
+            if (peer.equals(trusted.strip())) return Moderation.address(value);
+
+        return peer;
+    }
+
     private void stream(ChannelHandlerContext context, String auth) {
         if (!context.channel().isActive()) return;
 
@@ -103,12 +123,37 @@ final class HttpHandler extends SimpleChannelInboundHandler<FullHttpRequest> {
         router.live.subscribe(context.channel(), auth);
     }
 
-    private void reply(ChannelHandlerContext context, Router.Response result) {
+    private static void reply(ChannelHandlerContext context, Router.Response result) {
         byte[] bytes = result.body().getBytes(StandardCharsets.UTF_8);
         HttpResponse response = new DefaultFullHttpResponse(HttpVersion.HTTP_1_1, HttpResponseStatus.valueOf(result.status()), Unpooled.wrappedBuffer(bytes));
         response.headers().set(HttpHeaderNames.CONTENT_TYPE, "application/json; charset=utf-8").set(HttpHeaderNames.CACHE_CONTROL, "no-store")
                 .set(HttpHeaderNames.CONNECTION, "close").set("X-Content-Type-Options", "nosniff");
         HttpUtil.setContentLength(response, bytes.length);
         context.writeAndFlush(response).addListener(ChannelFutureListener.CLOSE);
+    }
+
+    /** Keep framing failures in the same JSON error format as validation errors. */
+
+    static final class Bodies extends HttpObjectAggregator {
+        private final Router router;
+        private final Executor workers;
+
+        Bodies(Router router, Executor workers) {
+            super(16_384);
+            this.router = router;
+            this.workers = workers;
+        }
+
+        /**
+         * @param context Channel receiving an oversized request.
+         * @param message Original request headers.
+         */
+
+        @Override
+        protected void handleOversizedMessage(ChannelHandlerContext context, HttpMessage message) {
+            String method = ((HttpRequest) message).method().name();
+            String ip = address(Admin.address(context.channel().remoteAddress()), message.headers().getAll("X-Forwarded-For"));
+            workers.execute(() -> reply(context, router.reject(method, ip, new Problem(400, "BODY_TOO_LARGE", "Request exceeds 16384 bytes."))));
+        }
     }
 }

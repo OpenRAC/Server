@@ -21,6 +21,7 @@ import java.util.concurrent.atomic.AtomicLongArray;
  */
 
 public class RelayStats {
+    private final Map<String, LongAdder> other = new java.util.concurrent.ConcurrentHashMap<>();
     public final LongAdder totalIn = new LongAdder();
     public final LongAdder totalOut = new LongAdder();
     private final AtomicLongArray lifetime = new AtomicLongArray(DropReason.values().length);
@@ -97,6 +98,18 @@ public class RelayStats {
                 + where + ", " + frame.describe() + "; " + held + " more drops since the last line.");
     }
 
+    /**
+     * @param sender Authenticated sender.
+     * @param channel Source subsystem.
+     * @param reason Internal reason, independent of client input.
+     */
+
+    public void reject(Session sender, String channel, String reason) {
+        String code = channel + "_" + reason.toUpperCase(Locale.ROOT).replace('-', '_');
+        other.computeIfAbsent(code, ignored -> new LongAdder()).increment();
+        Telemetry.refuse(sender, code, channel);
+    }
+
     /** @return Nonzero lifetime drops, unaffected by the statistics logger. */
 
     public Map<String, Long> losses() {
@@ -105,6 +118,7 @@ public class RelayStats {
             long count = lifetime.get(reason.ordinal());
             if (count > 0) losses.put(reason.name(), count);
         }
+        other.forEach((reason, count) -> losses.put(reason, count.sum()));
         return losses;
     }
 

@@ -21,7 +21,7 @@ public final class Admin {
     /** The ordinal is the ADMIN opcode. */
 
     public enum Op {
-        BEGIN, CHALLENGE, PROOF, READY, SNAPSHOT, COMMAND, RESPONSE, REPORT, APPLY, ACK
+        BEGIN, CHALLENGE, PROOF, READY, SNAPSHOT, COMMAND, RESPONSE, REPORT, APPLY, ACK, DIRECTORY
     }
 
     /** Operations the hub can forward to a participating server. */
@@ -67,6 +67,14 @@ public final class Admin {
     /** The cursor belongs to one hub lifetime. */
 
     public record Snapshot(String boot, List<Server> servers, List<Member> logins, List<Entry> events) {}
+
+    /** Public directory projection for separate processes without PostgreSQL. */
+
+    public record Directory(String boot, List<Player> players, List<String> log) {}
+
+    /** Passwords and password hashes never enter a directory response. */
+
+    public record Player(long id, String name, String playerKey, long created, long login) {}
 
     /** Lobby settings applied on the next admission or room creation. */
 

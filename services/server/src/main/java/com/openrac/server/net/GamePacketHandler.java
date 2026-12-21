@@ -102,7 +102,7 @@ public class GamePacketHandler extends PacketHandler {
         // A session that moved to a newer connection has not gone anywhere.
         if (session != null && session.isOn(ctx.channel())) {
             // Datagrams naming a closed session are dropped until it comes back.
-            Telemetry.event(Admin.Kind.DISCONNECT, session, session.getParty(), session.resumes() ? "RESUMABLE" : "CONNECTION_CLOSED", 0);
+            Telemetry.event(Admin.Kind.DISCONNECT, session, session.getParty(), session.metrics.disconnect, 0);
             SessionRegistry.remove(session);
 
             PartyController.dropped(session, Clock.now());

@@ -30,6 +30,8 @@ import com.openrac.system.Environment;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.InputStream;
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
@@ -84,7 +86,7 @@ class NetworkTests {
             try {
                 server.start("127.0.0.1", gamePort);
                 Assertions.assertEquals("OK", AdminCli.local(new String[]{"grant", "Operator", "owner", ""}));
-                Assertions.assertTrue(AdminCli.local(new String[]{"list", "", "", ""}) .contains("Operator"));
+                Assertions.assertTrue(AdminCli.local(new String[]{"list", "", "", ""}).contains("Operator"));
                 unauthorized();
                 JsonObject login = https("auth/login", Map.of("username", "Operator", "password", password));
                 JsonObject session = https("auth/totp/setup", Map.of("challenge", login.get("challenge").getAsString(),
@@ -92,15 +94,21 @@ class NetworkTests {
                 bearer = session.get("token").getAsString();
                 Assertions.assertEquals("owner", https("auth/me", null).get("role").getAsString());
 
-                try (Socket player = socket("server", gamePort)) {
+                try (Socket events = socket("api", apiPort); Socket player = socket("server", gamePort)) {
+                    events.getOutputStream().write(("GET /v1/events/stream HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer "
+                            + bearer + "\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+                    BufferedReader stream = new BufferedReader(new InputStreamReader(events.getInputStream(), StandardCharsets.UTF_8));
+                    event(stream, "READY");
                     authenticate(player, credential);
                     send(player, new PartyPacket(Opcodes.Party.CREATE));
                     Assertions.assertEquals(Opcodes.Party.INFO.ordinal(), receive(player, Packets.PARTY).readUnsignedByte());
                     JsonObject room = waitForRoom();
+                    event(stream, "JOIN");
                     Assertions.assertEquals(2, room.getAsJsonArray("members").get(0).getAsJsonObject().get("account").getAsLong());
                     Assertions.assertEquals(2, https("sessions/live", null).getAsJsonArray("items").get(0).getAsJsonObject().get("account").getAsLong());
                     String id = room.get("id").getAsString();
                     Assertions.assertTrue(https("rooms/" + id + "/members/2/kick", Map.of("reason", "Network test")).get("ok").getAsBoolean());
+                    event(stream, "ADMIN_ACTION");
                     Assertions.assertEquals(Opcodes.Party.KICKED.ordinal(), receive(player, Packets.PARTY).readUnsignedByte());
                     send(player, new PartyPacket(Opcodes.Party.CREATE));
                     receive(player, Packets.PARTY);
@@ -116,6 +124,15 @@ class NetworkTests {
                 server.stop();
             }
         }
+    }
+
+    private void event(BufferedReader stream, String name) throws Exception {
+        for (int lines = 0; lines < 64; lines++) {
+            String line = stream.readLine();
+            if (line == null) break;
+            if (line.equals("event: " + name)) return;
+        }
+        throw new AssertionError("Missing stream event " + name);
     }
 
     private JsonObject waitForRoom() throws Exception {
@@ -143,6 +160,11 @@ class NetworkTests {
             String proof = unknown.sign((Admin.DOMAIN + challenge.readString()).getBytes(StandardCharsets.UTF_8));
             send(link, new AdminPacket(Admin.Op.PROOF, unknown.publicKey(), proof));
             Assertions.assertEquals(-1, link.getInputStream().read());
+        }
+        try (Socket player = socket("server", gamePort)) {
+            hello(player);
+            send(player, new AdminPacket(Admin.Op.APPLY));
+            Assertions.assertEquals(-1, player.getInputStream().read());
         }
         try (Socket plain = new Socket("127.0.0.1", apiPort)) {
             plain.setSoTimeout(3000);

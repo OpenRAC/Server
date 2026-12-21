@@ -230,11 +230,21 @@ class ApiTests {
         }
 
         @Test
+        @DisplayName("Untrusted forwarded peers cannot spoof the audited address")
+        void testForwarding() {
+            Assertions.assertEquals(PEER, HttpHandler.address(PEER, List.of("127.0.0.1")));
+            Assertions.assertEquals(PEER, HttpHandler.address(PEER, List.of("127.0.0.1", "192.0.2.1")));
+        }
+
+        @Test
         @DisplayName("Role hierarchy, session revocation and last owner")
         void testRoles() {
             Map<String, Object> grant = Map.of("account", 2, "role", "admin");
             post("admins", grant);
+            post("admins/2/totp/reset", Map.of("reason", "Re-enroll"));
+            request(403, "POST", "admins/1/totp/reset", Map.of("reason", "Self"));
             role(Role.ADMIN);
+            request(403, "POST", "admins/2/totp/reset", Map.of("reason", "Denied"));
             request(403, "POST", "admins", grant);
             request(403, "DELETE", "admins", Map.of("account", 2));
             role(Role.OWNER);

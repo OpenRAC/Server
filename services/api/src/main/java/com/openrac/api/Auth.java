@@ -165,6 +165,8 @@ final class Auth {
     }
 
     Principal session(Input input, Sql sql, boolean touch) {
+        boolean authEndpoint = input.path.startsWith("/v1/auth/");
+        if (authEndpoint) sessionRate("PEER:" + input.ip);
         String authorization = input.authorization;
         if (!authorization.matches("Bearer [A-Za-z0-9_-]{43}")) throw Problem.unauthorized();
 
@@ -179,9 +181,18 @@ final class Auth {
         if (principal == null || !Factors.equal(principal.hash, hash)) throw Problem.unauthorized();
 
         input.actor = Long.toString(principal.id);
+        if (authEndpoint) sessionRate("ACCOUNT:" + principal.id);
         if (touch) sql.update("UPDATE admin_sessions SET touched = ? WHERE token_hash = ?", now, hash);
 
         return principal;
+    }
+
+    private synchronized void sessionRate(String key) {
+        long now = clock.millis();
+        Attempts prior = rates.get(key);
+        if (prior != null && prior.until <= now) rates.remove(key);
+
+        rate(key, 1200, now);
     }
 
     void expire(Sql sql) {

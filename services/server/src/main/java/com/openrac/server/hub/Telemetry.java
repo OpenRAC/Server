@@ -30,6 +30,8 @@ public final class Telemetry {
     public volatile String version = "";
     public volatile String mods = "UNKNOWN";
     public volatile String integrity = "UNKNOWN";
+    public volatile String disconnect = "CONNECTION_CLOSED";
+    private int lastEcho = -1;
     public volatile int rtt = -1;
     public volatile int jitter = -1;
 
@@ -39,8 +41,10 @@ public final class Telemetry {
 
     public void echo(int sample) {
         // Jitter needs at least two observations.
-        if (rtt >= 0) jitter = Math.abs(sample - rtt);
-        rtt = sample;
+        if (lastEcho >= 0) jitter = Math.abs(sample - lastEcho);
+        lastEcho = sample;
+        // Delayed echoes include client scheduling. Prefer the initial TLS measurement.
+        if (rtt < 0) rtt = sample;
     }
 
     /**

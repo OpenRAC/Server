@@ -141,6 +141,7 @@ public final class VoiceRouter {
      */
 
     private static void drop(Session sender, String reason) {
+        sender.getStats().reject(sender, "VOICE", reason);
         Log.debug("Voice drop session=" + sender.getId() + " reason=" + reason + ".");
     }
 

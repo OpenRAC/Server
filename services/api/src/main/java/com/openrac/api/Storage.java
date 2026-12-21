@@ -3,6 +3,7 @@ package com.openrac.api;
 import org.h2.jdbcx.JdbcDataSource;
 import org.h2.tools.RunScript;
 
+import com.openrac.net.packets.model.Admin;
 import com.openrac.hub.Constants;
 import com.openrac.hub.accounts.Account;
 import com.openrac.hub.accounts.AccountController;
@@ -27,6 +28,9 @@ final class Storage implements AutoCloseable {
     private final Connection keeper;
     private final Set<Long> mirrored = new HashSet<>();
     private int entries;
+    private String remoteBoot;
+    private AdminClient remote;
+    private long refreshed;
 
     /** Only a hub process may run migrations on PostgreSQL. */
 
@@ -74,10 +78,23 @@ final class Storage implements AutoCloseable {
         }
     }
 
+    /** A separate memory-only API obtains names over the signed admin link. */
+
+    void remote(AdminClient client) {
+        remote = client;
+    }
+
     /** Reflect local identity changes without ever transporting account credentials. */
 
     synchronized void refresh() {
-        if (!memory() || !(AccountController.getStore() instanceof MemoryAccountStore accounts)) return;
+        if (!memory()) return;
+
+        if (remote != null) {
+            // Do not issue a full directory request for each HTTP resource.
+            if (refreshed < System.currentTimeMillis() - 5000) mirror(remote.directory());
+            return;
+        }
+        if (!(AccountController.getStore() instanceof MemoryAccountStore accounts)) return;
 
         Set<Long> current = new HashSet<>();
         for (MemoryAccountStore.Entry entry : accounts.entries()) {
@@ -86,12 +103,34 @@ final class Storage implements AutoCloseable {
             sql.update("MERGE INTO accounts KEY(id) VALUES (?, ?, ?, ?, ?, ?)", account.id(), account.name(), account.passwordHash(), entry.key(),
                     Timestamp.from(entry.created()), entry.login() == null ? null : Timestamp.from(entry.login()));
         }
+        sync(current, accounts.history());
+    }
+
+    private void mirror(Admin.Directory directory) {
+        if (!directory.boot().equals(remoteBoot)) {
+            // A new memory hub can reuse ids for unrelated players.
+            sql.update("DELETE FROM accounts");
+            sql.update("DELETE FROM identity_log");
+            entries = 0;
+            remoteBoot = directory.boot();
+        }
+
+        Set<Long> current = new HashSet<>();
+        for (Admin.Player player : directory.players()) {
+            current.add(player.id());
+            sql.update("MERGE INTO accounts KEY(id) VALUES (?, ?, NULL, ?, ?, ?)", player.id(), player.name(), player.playerKey(),
+                    new Timestamp(player.created()), player.login() == 0 ? null : new Timestamp(player.login()));
+        }
+        sync(current, directory.log());
+        refreshed = System.currentTimeMillis();
+    }
+
+    private void sync(Set<Long> current, java.util.List<String> history) {
         mirrored.removeAll(current);
         for (long deleted : mirrored) sql.update("DELETE FROM accounts WHERE id = ?", deleted);
         mirrored.clear();
         mirrored.addAll(current);
 
-        java.util.List<String> history = accounts.history();
         while (entries < history.size()) {
             sql.update("INSERT INTO identity_log VALUES (?, ?)", entries + 1, history.get(entries));
             entries++;

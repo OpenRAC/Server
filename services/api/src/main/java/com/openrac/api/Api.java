@@ -7,7 +7,6 @@ import io.netty.channel.EventLoopGroup;
 import io.netty.channel.MultiThreadIoEventLoopGroup;
 import io.netty.channel.nio.NioIoHandler;
 import io.netty.channel.socket.nio.NioServerSocketChannel;
-import io.netty.handler.codec.http.HttpObjectAggregator;
 import io.netty.handler.codec.http.HttpServerCodec;
 import io.netty.handler.timeout.ReadTimeoutHandler;
 
@@ -47,7 +46,9 @@ public final class Api implements AutoCloseable {
     public Api(ServerTls tls, ServerTls localHub, String address) {
         this.tls = tls;
         storage = new Storage();
-        hub = new AdminClient(group, tls.getIdentity(), ServerTls.hubClient(localHub), address);
+        AdminClient client = new AdminClient(group, tls.getIdentity(), ServerTls.hubClient(localHub), address);
+        hub = client;
+        if (storage.memory() && localHub == null) storage.remote(client);
         router = new Router(storage, tls.getIdentity(), hub, Clock.systemUTC());
     }
 
@@ -70,7 +71,7 @@ public final class Api implements AutoCloseable {
 
             @Override
             protected void initChannel(Channel connection) {
-                connection.pipeline().addLast(new ReadTimeoutHandler(15), new HttpServerCodec(), new HttpObjectAggregator(16_384),
+                connection.pipeline().addLast(new ReadTimeoutHandler(15), new HttpServerCodec(), new HttpHandler.Bodies(router, workers),
                         new HttpHandler(router, workers, capacity));
             }
         }, true, false)).bind(bind, port).sync().channel();

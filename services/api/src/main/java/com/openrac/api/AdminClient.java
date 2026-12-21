@@ -82,6 +82,15 @@ final class AdminClient implements HubLink {
         channel = null;
     }
 
+    /** @return Public records on a memory-only hub. */
+
+    synchronized Admin.Directory directory() {
+        connect();
+        handler.expected = Admin.Directory.class;
+        channel.writeAndFlush(new AdminPacket(Admin.Op.DIRECTORY));
+        return receive(Admin.Directory.class);
+    }
+
     private void connect() {
         if (channel != null && channel.isActive()) return;
 

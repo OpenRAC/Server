@@ -3,6 +3,7 @@ package com.openrac.hub.admin;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelFutureListener;
 
+import com.openrac.hub.accounts.MemoryAccountStore;
 import com.openrac.hub.accounts.AccountController;
 import com.openrac.hub.servers.GameServer;
 import com.openrac.hub.servers.ServerController;
@@ -135,6 +136,17 @@ public final class AdminController {
         history.addLast(new Admin.Entry(++sequence, server, event));
         // Polling consumers use the sequence to avoid double counting.
         while (history.size() > 4096) history.removeFirst();
+    }
+
+    /** @return Public memory profiles only, for a separate ephemeral API. */
+
+    public static Admin.Directory directory() {
+        // A PostgreSQL deployment already has shared identity storage.
+        if (!(AccountController.getStore() instanceof MemoryAccountStore memory)) throw new BufferUnderflowException();
+
+        List<Admin.Player> players = memory.entries().stream().map(entry -> new Admin.Player(entry.account().id(), entry.account().name(), entry.key(),
+                entry.created().toEpochMilli(), entry.login() == null ? 0 : entry.login().toEpochMilli())).toList();
+        return new Admin.Directory(boot, players, memory.history());
     }
 
     /**

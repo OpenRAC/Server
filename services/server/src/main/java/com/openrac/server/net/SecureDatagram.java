@@ -377,6 +377,11 @@ public final class SecureDatagram {
      */
 
     private static void drop(int id, String reason) {
+        // Unauthenticated input cannot be attributed to the claimed sender.
+        if (reason.equals("voice-or-rate") || reason.equals("binding")) {
+            Session sender = SessionRegistry.get(id);
+            if (sender != null) sender.getStats().reject(sender, "UDP", reason);
+        }
         Log.debug("Secure UDP drop session=" + id + " reason=" + reason + ".");
     }
 

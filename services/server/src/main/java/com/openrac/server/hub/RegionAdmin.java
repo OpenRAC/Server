@@ -46,6 +46,7 @@ public final class RegionAdmin {
                     for (Session session : SessionRegistry.members()) {
                         if (session.refreshLimits()) continue;
 
+                        session.metrics.disconnect = "BANNED";
                         PartyController.leave(session);
                         session.close();
                     }

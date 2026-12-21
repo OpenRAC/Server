@@ -141,6 +141,7 @@ public class ServerDatagramHandler extends SimpleChannelInboundHandler<DatagramP
 
         // Over its rate, state is dropped and never counted against the session.
         if (!session.getStateLimit().take()) {
+            session.getStats().reject(session, "UDP", "RATE");
             drop(session.getUdpAddress(), "state over session " + session.getId() + "'s rate");
             return;
         }

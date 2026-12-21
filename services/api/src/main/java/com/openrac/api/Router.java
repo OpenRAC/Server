@@ -5,7 +5,6 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import io.netty.util.NetUtil;
 
-import com.openrac.hub.admin.Policies;
 import com.openrac.hub.database.Sql;
 import com.openrac.identity.ServerKey;
 
@@ -31,12 +30,12 @@ final class Router {
         Input input = null;
         try {
             input = new Input(method, uri, ip, authorization, header, content);
+            if (!input.mutation && !content.isEmpty() || input.mutation && !input.filters.isEmpty()) throw Problem.invalid();
+
             if (input.path.equals("/v1/health") && !input.mutation) return health();
             if (input.path.equals("/v1/version") && !input.mutation) return ok(Map.of("version", "1.0.0", "api", "v1"));
 
             if (input.mutation && !header) throw new Problem(403, "ADMIN_HEADER_REQUIRED", "Missing administrative request header.");
-            if (!input.mutation && !content.isEmpty() || input.mutation && !input.filters.isEmpty()) throw Problem.invalid();
-
             storage.refresh();
             return perform(input);
         } catch (Problem problem) {
@@ -87,6 +86,10 @@ final class Router {
 
     private String operation(Input input) {
         String path = input.path;
+        if (input.method.equals("POST") && input.path.matches("/v1/admins/[1-9][0-9]{0,17}/totp/reset")) {
+            input.target = input.parts[1];
+            return "RESET_TOTP";
+        }
         if (input.parts.length > 1 && Set.of("servers", "rooms", "players", "matches", "analytics", "bans").contains(input.parts[0])) {
             input.target = input.parts[1];
             path = "/v1/" + input.parts[0] + "/{}";
@@ -139,6 +142,22 @@ final class Router {
                 sql.update("DELETE FROM admin_sessions WHERE token_hash = ?", actor.hash());
                 yield Map.of("ok", true);
             }
+            case "RESET_TOTP" -> {
+                actor.role().require(Role.Permission.KEYS);
+                input.fields("reason");
+                input.reason = input.text("reason", 512);
+                long account = Input.id(input.target);
+                // A stolen session must not be able to replace its own factor.
+                if (actor.id() == account) throw Problem.forbidden();
+
+                if (sql.queryOne("SELECT account_id FROM admin_roles WHERE account_id = ?", row -> row.getLong(1), account) == null)
+                    throw Problem.missing();
+
+                sql.update("DELETE FROM admin_sessions WHERE account_id = ?", account);
+                sql.update("DELETE FROM admin_totp WHERE account_id = ?", account);
+                sql.update("UPDATE admin_roles SET granted_at = ? WHERE account_id = ?", System.currentTimeMillis(), account);
+                yield Map.of("ok", true);
+            }
             case "ADMINS", "GRANT", "REVOKE" -> Moderation.operators(input, sql, actor);
             case "SETTINGS", "UPDATE_SETTINGS" -> Moderation.settings(input, sql, actor.role());
             case "MUTE", "NOTES" -> Moderation.player(input, sql, actor, input.action.equals("NOTES"));
@@ -187,6 +206,10 @@ final class Router {
     private void audit(Input input, Sql sql, String result) {
         if (input.mutation) Operators.audit(sql, input.actor, input.action, input.target, input.reason, result, input.ip);
         if (input.reveal) Operators.audit(sql, input.actor, "REVEAL", input.target, input.action, result, input.ip);
+    }
+
+    Response reject(String method, String ip, Problem problem) {
+        return failed(null, method, ip, problem);
     }
 
     private Response failed(Input input, String method, String ip, Problem problem) {

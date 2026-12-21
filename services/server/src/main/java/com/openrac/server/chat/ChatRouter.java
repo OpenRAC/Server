@@ -131,7 +131,10 @@ public final class ChatRouter {
                 }
 
                 // One moderation decision covers legacy, quick and extended chat.
-                if (sender.chatMuted()) return;
+                if (sender.chatMuted()) {
+                    sender.getStats().reject(sender, "CHAT", "MUTED");
+                    return;
+                }
 
                 sender.metrics.chat.increment();
                 OutgoingPacket packet = new OutgoingPacket(Packets.CHAT2.ordinal());
@@ -169,6 +172,7 @@ public final class ChatRouter {
      */
 
     private static void drop(Session sender, int channel) {
+        sender.getStats().reject(sender, "CHAT", "AUDIENCE");
         Log.debug("Chat drop session=" + sender.getId() + " channel=" + channel + " reason=audience");
     }
 }

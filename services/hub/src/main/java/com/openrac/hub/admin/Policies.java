@@ -21,6 +21,15 @@ public final class Policies {
                 row -> new Admin.Rule(PlayerKeys.hash(row.getString(1) + ":" + row.getString(2)), row.getLong(3), true, false, false), now));
         rules.addAll(sql.queryAll("SELECT account_id, expires, chat, voice FROM mutes WHERE expires > ?",
                 row -> new Admin.Rule(PlayerKeys.hash("ACCOUNT:" + row.getLong(1)), row.getLong(2), false, row.getBoolean(3), row.getBoolean(4)), now));
+        // A region can verify a root before its name replica catches up.
+        rules.addAll(sql.queryAll("""
+                SELECT a.player_key, b.expires FROM bans b JOIN accounts a ON CAST(a.id AS VARCHAR) = b.subject
+                WHERE b.target = 'ACCOUNT' AND a.player_key IS NOT NULL AND b.revoked IS NULL AND b.expires > ?
+                """, row -> new Admin.Rule(PlayerKeys.hash("PLAYER_KEY:" + row.getString(1)), row.getLong(2), true, false, false), now));
+        rules.addAll(sql.queryAll("""
+                SELECT a.player_key, m.expires, m.chat, m.voice FROM mutes m JOIN accounts a ON a.id = m.account_id
+                WHERE a.player_key IS NOT NULL AND m.expires > ?
+                """, row -> new Admin.Rule(PlayerKeys.hash("PLAYER_KEY:" + row.getString(1)), row.getLong(2), false, row.getBoolean(3), row.getBoolean(4)), now));
         Admin.Settings settings = sql.queryOne("SELECT motd, signups_open, maintenance, maintenance_message, max_players, max_rooms FROM admin_settings WHERE id = 1",
                 row -> new Admin.Settings(row.getString(1), row.getBoolean(2), row.getBoolean(3), row.getString(4), row.getInt(5), row.getInt(6)));
         return new Admin.Policy(settings, rules);

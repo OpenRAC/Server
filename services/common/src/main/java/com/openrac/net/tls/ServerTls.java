@@ -32,6 +32,7 @@ public final class ServerTls {
     public static final String PROTOCOL = "TLSv1.3";
     public static final int HANDSHAKE_SECONDS = 5;
 
+    public static final AttributeKey<Integer> handshakeMillis = AttributeKey.valueOf(ServerTls.class, "handshakeMillis");
     private static final AttributeKey<ServerIdentity> signingKey = AttributeKey.valueOf(ServerTls.class, "identity");
     private static final Semaphore handshakes = new Semaphore(Environment.getInt("MAX_HANDSHAKES", 128));
 

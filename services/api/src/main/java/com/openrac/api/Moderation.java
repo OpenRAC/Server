@@ -130,7 +130,7 @@ final class Moderation {
         if (sql.queryOne("SELECT id FROM accounts WHERE id = ?", row -> row.getLong(1), account) == null) throw Problem.missing();
     }
 
-    private static String address(String literal) {
+    static String address(String literal) {
         byte[] bytes = NetUtil.createByteArrayFromIpAddressString(literal);
         // Parse numeric literals only. No DNS resolution is permitted.
         if (bytes == null || literal.contains("%") || literal.contains("[")) throw Problem.invalid();

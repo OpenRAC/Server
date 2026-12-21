@@ -67,6 +67,11 @@ public final class IncomingAdminPacket extends IncomingPacket {
 
     private void request(Connection connection, InputBuffer payload, Admin.Op op) {
         switch (op) {
+            case DIRECTORY -> {
+                if (payload.size() != 0) throw new BufferUnderflowException();
+
+                AdminPacket.send(connection.getChannel(), Admin.Op.RESPONSE, AdminController.directory());
+            }
             case SNAPSHOT -> {
                 long after = payload.readLong();
                 if (payload.size() != 0) throw new BufferUnderflowException();

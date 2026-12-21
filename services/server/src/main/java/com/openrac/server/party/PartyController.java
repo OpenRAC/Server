@@ -673,12 +673,15 @@ public class PartyController {
 
                 // Only resuming clients keep talking while they stand still.
                 if (member.resumes() && !member.isAway() && now - member.getHeardAt() >= Constants.PARTY_IDLE_SECONDS * 1000L) {
+                    member.metrics.disconnect = "PARTY_IDLE";
                     Log.info(describe(member) + " went quiet.");
                     member.close();
                 }
 
                 // A client that promised TIME and sends nothing has hung or died.
                 if (!member.resumes() && member.hasKeepAlive() && now - member.getHeardAt() >= Constants.KEEP_ALIVE_IDLE_SECONDS * 1000L) {
+                    member.metrics.disconnect = "KEEP_ALIVE_TIMEOUT";
+                    Telemetry.event(Admin.Kind.CRASH, member, party, "SUSPECTED_HANG", 0);
                     Log.info(describe(member) + " stopped sending, dropping it.");
                     member.close();
                 }

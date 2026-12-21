@@ -4,6 +4,7 @@ import io.netty.buffer.Unpooled;
 import io.netty.channel.Channel;
 import io.netty.channel.socket.DatagramPacket;
 
+import com.openrac.net.tls.ServerTls;
 import com.openrac.net.packets.model.Admin;
 import com.openrac.server.hub.RegionAdmin;
 import com.openrac.server.hub.Telemetry;
@@ -99,6 +100,8 @@ public class Session {
 
     public Session(Channel channel, String name, boolean resumes, boolean readsSlots, boolean keepsAlive) {
         this.id = nextId.getAndIncrement();
+        Integer handshake = channel.attr(ServerTls.handshakeMillis).get();
+        if (handshake != null) metrics.rtt = handshake;
         this.name = name;
         this.channel = channel;
         this.resumes = resumes;
