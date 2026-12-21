@@ -18,6 +18,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.*;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BiConsumer;
 
@@ -47,7 +48,19 @@ public final class ProfileStore {
 
     /** Private clan membership and the latest bulletin. */
 
-    record Clan(long id, String name, String leader, List<String> members, int messageId, String message) {}
+    record Clan(long id, String name, String leader, List<String> members, int messageId, String message, long revision) {
+        /** Give every publication a distinct JSON-safe revision across leadership changes. */
+
+        Clan(long id, String name, String leader, List<String> members, int messageId, String message) {
+            this(id, name, leader, members, messageId, message, ThreadLocalRandom.current().nextLong(2, 1L << 52));
+        }
+
+        /** Older stored rosters share the reserved initial revision. */
+
+        Clan {
+            if (revision == 0) revision = 1;
+        }
+    }
 
     /** The clan identity visible to other players. */
 
@@ -271,7 +284,7 @@ public final class ProfileStore {
      */
 
     private Admin.Clan describe(Clan clan) {
-        return new Admin.Clan(clan.id, clan.name, players.get(clan.leader).revision, log.lookup(clan.leader).id(),
+        return new Admin.Clan(clan.id, clan.name, clan.revision, log.lookup(clan.leader).id(),
                 clan.members.stream().map(root -> log.lookup(root).id()).toList(), clan.messageId, clan.message);
     }
 
@@ -282,7 +295,7 @@ public final class ProfileStore {
 
     private Admin.SocialReply moderate(Admin.SocialRequest request) {
         Clan clan = clan(request.id());
-        require(players.get(clan.leader).revision == request.revision(), "stale");
+        require(clan.revision == request.revision(), "stale");
         Transaction tx = new Transaction();
         switch (request.operation()) {
             case CLEAR_NOTICE -> Clans.notice(tx, clan, "");

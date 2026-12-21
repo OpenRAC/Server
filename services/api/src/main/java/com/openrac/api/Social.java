@@ -1,5 +1,6 @@
 package com.openrac.api;
 
+import com.google.gson.JsonElement;
 import com.openrac.hub.database.Sql;
 import com.openrac.net.packets.model.Admin;
 import com.openrac.net.packets.model.Admin.SocialOp;
@@ -90,11 +91,12 @@ final class Social {
      * @return Integer identifier or revision.
      */
 
-    private static int required(Input input, String key) {
-        // A missing selector must never default to a broader operation.
-        if (!input.body.has(key)) throw Problem.invalid();
+    private static long required(Input input, String key) {
+        JsonElement value = input.body.get(key);
+        // Keep identifiers numeric throughout the panel round trip.
+        if (value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isNumber()) throw Problem.invalid();
 
-        return Input.number(input.body, key, 0, 1, Integer.MAX_VALUE);
+        return Input.id(value.getAsString());
     }
 
     /**

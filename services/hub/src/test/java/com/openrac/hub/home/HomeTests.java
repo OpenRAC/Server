@@ -138,10 +138,16 @@ class HomeTests {
         Assertions.assertTrue(view(peer).clan().message().isEmpty());
         Assertions.assertEquals("STALE_REVISION", directory.administer(clear, now).result());
         long member = directory.getLog().profile(friend).id();
-        Admin.SocialRequest remove = new Admin.SocialRequest(Admin.SocialOp.REMOVE_MEMBER, id, view(device).revision(), member, 0, 1);
+        long cleared = directory.administer(query, now).clans().getFirst().revision();
+        request(signed(device, "leader", view(device).revision() + 1, friend));
+        Admin.SocialRequest stale = new Admin.SocialRequest(Admin.SocialOp.DISBAND, id, cleared, 0, 0, 1);
+        Assertions.assertEquals("STALE_REVISION", directory.administer(stale, now).result());
+        long transferred = directory.administer(query, now).clans().getFirst().revision();
+        Admin.SocialRequest remove = new Admin.SocialRequest(Admin.SocialOp.REMOVE_MEMBER, id, transferred, member, 0, 1);
         Assertions.assertEquals("OK", directory.administer(remove, now).result());
         Assertions.assertNull(view(peer).clan());
-        Admin.SocialRequest disband = new Admin.SocialRequest(Admin.SocialOp.DISBAND, id, view(device).revision(), 0, 0, 1);
+        long current = directory.administer(query, now).clans().getFirst().revision();
+        Admin.SocialRequest disband = new Admin.SocialRequest(Admin.SocialOp.DISBAND, id, current, 0, 0, 1);
         Assertions.assertEquals("OK", directory.administer(disband, now).result());
         Assertions.assertNull(view(device).clan());
     }
