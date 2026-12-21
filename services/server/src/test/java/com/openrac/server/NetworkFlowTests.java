@@ -18,7 +18,12 @@ import org.junit.jupiter.api.io.TempDir;
 import com.openrac.hub.Hub;
 import com.openrac.hub.accounts.AccountController;
 import com.openrac.hub.accounts.MemoryAccountStore;
+import com.openrac.net.NetworkConstants;
+import com.openrac.net.packets.DiscRegion;
 import com.openrac.net.packets.Opcodes;
+import com.openrac.net.packets.out.HelloPacket;
+import com.openrac.net.packets.out.PartyPacket;
+import com.openrac.server.party.PartyController;
 import com.openrac.net.packets.Packets;
 import com.openrac.net.packets.model.InputBuffer;
 import com.openrac.net.packets.out.AccountPacket;
@@ -28,7 +33,9 @@ import com.openrac.net.tls.ServerTls;
 import com.openrac.server.hub.HubController;
 import com.openrac.server.net.ServerChannelInitializer;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.PrintStream;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.net.ServerSocket;
@@ -280,6 +287,100 @@ public class NetworkFlowTests {
 
             context.init(null, managers.getTrustManagers(), null);
             sockets = context.getSocketFactory();
+        }
+
+        /** Real TLS, stream framing, negotiation, guest login and the asynchronous verifier. */
+        private SocketClient policyClient(String digit) {
+            SocketClient client = connect(gamePort);
+            HelloPacket hello = new HelloPacket("rac3-online-1", "Tester", 254, 1, "test", DiscRegion.PAL, 8);
+            hello.writeString("none");
+            hello.writeInt(NetworkConstants.EXT_FILTERS);
+            client.send(hello);
+            client.receive(Packets.HELLO);
+            InputBuffer offer = client.receive(Packets.UDP);
+            offer.readLong();
+            offer.readInt();
+            int features = offer.readUnsignedByte();
+            offer.readLong();
+            offer.readString();
+            Assertions.assertEquals(NetworkConstants.OFFER_CHAT | NetworkConstants.OFFER_FILTERS, offer.readUnsignedByte());
+            if ((features & NetworkConstants.FEATURE_KEYS) != 0) {
+                client.send(new AccountPacket(Opcodes.Account.BEGIN));
+                Assertions.assertEquals(Opcodes.Account.CHALLENGE, Opcodes.Account.get(client.receive(Packets.ACCOUNT).readUnsignedByte()));
+                var guest = new AccountPacket(Opcodes.Account.GUEST, "Tester");
+                guest.writeString(digit.repeat(64));
+                client.send(guest);
+                Assertions.assertEquals(Opcodes.Account.LOGGED_IN, Opcodes.Account.get(client.receive(Packets.ACCOUNT).readUnsignedByte()));
+            }
+            return client;
+        }
+
+        private PartyPacket request(Opcodes.Party op) {
+            PartyPacket packet = new PartyPacket(op);
+            packet.writeUnsignedByte(NetworkConstants.POLICY_VERSION);
+            packet.writeString("rac3-60-1");
+            packet.writeUnsignedByte(1);
+            return packet;
+        }
+
+        @Test
+        void lockedRoomAcceptsOnlyTheRightPasswordOverTls() throws InterruptedException {
+            var output = new ByteArrayOutputStream();
+            var previous = System.out;
+            try (var stream = new PrintStream(output)) {
+                System.setOut(stream);
+                joinWithPassword();
+            } finally {
+                System.setOut(previous);
+            }
+            String log = output.toString();
+            Assertions.assertFalse(log.contains("Room secret"));
+            Assertions.assertFalse(log.contains("Wrong"));
+            Assertions.assertFalse(log.lines().filter(line -> line.contains("connection=") || line.contains("Session ")
+                    || line.contains("Connection ") || line.contains("Admission drop")).anyMatch(line -> line.contains("127.0.0.1")));
+        }
+
+        private void joinWithPassword() throws InterruptedException {
+            SocketClient host = policyClient("a"), wrong = policyClient("b"), guest = policyClient("c");
+            PartyPacket create = request(Opcodes.Party.CREATE2);
+            create.writeUnsignedByte(4);
+            create.writeString("test");
+            create.writeUnsignedByte(NetworkConstants.LIST_VOICE);
+            create.writeUnsignedByte(NetworkConstants.PLATFORM_MASK);
+            create.writeUnsignedByte(NetworkConstants.INPUT_MASK);
+            create.writeUnsignedByte(0);
+            create.writeUnsignedByte(0);
+            create.writeString("Room secret");
+            host.send(create);
+            InputBuffer info = host.receive(Packets.PARTY);
+            Assertions.assertEquals(Opcodes.Party.INFO.ordinal(), info.readUnsignedByte());
+            String code = info.readString();
+            for (var peer : List.of(wrong, guest)) {
+                PartyPacket join = request(Opcodes.Party.JOIN2);
+                join.writeUnsignedByte(peer == wrong ? NetworkConstants.JOIN_DIRECT : NetworkConstants.JOIN_INVITE);
+                join.writeString(code);
+                join.writeInt(0);
+                join.writeString(peer == wrong ? "Wrong" : "Room secret");
+                peer.send(join);
+                if (peer == wrong) {
+                    Assertions.assertEquals(Opcodes.Error.ROOM_PASSWORD, peer.receiveError());
+                    continue;
+                }
+                InputBuffer reservation = peer.receive(Packets.PARTY);
+                Assertions.assertEquals(Opcodes.Party.RESERVED.ordinal(), reservation.readUnsignedByte());
+                PartyPacket confirm = new PartyPacket(Opcodes.Party.RESERVED);
+                confirm.writeUnsignedByte(NetworkConstants.POLICY_VERSION);
+                confirm.writeLong(reservation.readLong());
+                peer.send(confirm);
+                info = peer.receive(Packets.PARTY);
+                Assertions.assertEquals(Opcodes.Party.INFO.ordinal(), info.readUnsignedByte());
+                Assertions.assertEquals(code, info.readString());
+            }
+            // Await both leaves before shutting down the event loop shared by the test clients.
+            guest.send(new PartyPacket(Opcodes.Party.LEAVE));
+            host.send(new PartyPacket(Opcodes.Party.LEAVE));
+            for (int i = 0; i < 200 && PartyController.exists(code); i++) Thread.sleep(10);
+            Assertions.assertFalse(PartyController.exists(code));
         }
 
         @Test

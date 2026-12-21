@@ -148,6 +148,128 @@ class AdmissionMatrixTests {
     }
 
     @Test
+    void actualReservationConfirmsOneSeatRevalidatesCardAndRejectsStaleListings() {
+        Session host = user(), invitee = user(), other = user();
+        var pad = new PlayerCard(0, "", 0, "1", "1", false, "none", false);
+        host.setCard(pad);
+        invitee.setCard(pad);
+        PartyController.create2(host, "pad", FAMILY, 1, 2, new PartyPolicy(0, 1, 1, Set.of(), Set.of(), null));
+        Party party = host.getParty();
+        PartyController.request(invitee, FAMILY, 1, party.getCode(), party.revision, "");
+        InputBuffer reservation = packet(invitee);
+        assertEquals(Opcodes.Party.RESERVED.ordinal(), reservation.readUnsignedByte());
+        invitee.setCard(new PlayerCard(0, "", 1, "1", "1", false, "none", false));
+        PartyController.confirm(invitee, reservation.readLong(), Clock.now());
+        assertEquals(Opcodes.Error.FILTERED.ordinal(), packet(invitee).readUnsignedByte());
+        assertNull(invitee.getParty());
+        PartyController.request(other, FAMILY, 1, party.getCode(), party.revision + 1, "");
+        assertEquals(Opcodes.Error.POLICY_CHANGED.ordinal(), packet(other).readUnsignedByte());
+        Session direct = user();
+        direct.setCard(pad);
+        PartyController.request(direct, FAMILY, 1, party.getCode(), 0, "");
+        reservation = packet(direct);
+        assertEquals(Opcodes.Party.RESERVED.ordinal(), reservation.readUnsignedByte());
+        PartyController.confirm(direct, reservation.readLong(), Clock.now());
+        assertSame(party, direct.getParty());
+        assertEquals(2, party.getPlayers());
+        assertNotNull(party.check(other));
+    }
+
+    @Test
+    void hiddenAllowListAndVerifiedCreatorResume() {
+        String ownerKey = "a".repeat(64), accepted = "b".repeat(64);
+        Session creator = user(), viewer = user(), stranger = user();
+        creator.identify("host", ownerKey, "device", 1);
+        viewer.identify("member", accepted, "", 2);
+        PartyController.create2(creator, "", FAMILY, 1, 4,
+                new PartyPolicy(NetworkConstants.LIST_HIDDEN, 31, 63, Set.of(), Set.of(accepted), null));
+        Party party = creator.getParty();
+        assertNotNull(party.check(stranger));
+        assertNull(party.check(viewer));
+        PartyController.request(viewer, FAMILY, 1, "", 0, "");
+        assertEquals(Opcodes.Error.PARTY_NOT_FOUND.ordinal(), packet(viewer).readUnsignedByte());
+        ListingV2.send(viewer, FAMILY, 1);
+        InputBuffer list = packet(viewer);
+        assertEquals(Opcodes.Party.LIST2.ordinal(), list.readUnsignedByte());
+        assertEquals(1, list.readUnsignedByte());
+        assertEquals(0, list.readUnsignedByte());
+
+        PartyController.dropped(creator, Clock.now());
+        long token = creator.getResumeToken();
+        assertNull(PartyController.resume(stranger, party.getCode(), creator.getId(), token));
+        Session fresh = user();
+        fresh.identify("host", ownerKey, "device", 1);
+        var original = (EmbeddedChannel)creator.getChannel();
+        try {
+            assertNull(PartyController.resume(fresh, party.getCode(), creator.getId(), token + 1));
+            assertSame(creator, PartyController.resume(fresh, party.getCode(), creator.getId(), token));
+            assertSame(creator, party.getHost());
+        } finally {
+            com.openrac.server.SessionRegistry.remove(creator);
+            original.finishAndReleaseAll();
+        }
+    }
+
+    @Test
+    void awayRoomExpiresAfterTwoMinutesAndPlaintextSubmissionFailsClosed() {
+        Session host = user();
+        PartyController.create2(host, "", FAMILY, 1, 4, PartyPolicy.OPEN);
+        String code = host.getParty().getCode();
+        long now = Clock.now();
+        PartyController.dropped(host, now);
+        PartyController.sweep(now + 119_999);
+        assertTrue(PartyController.exists(code));
+        PartyController.sweep(now + 120_000);
+        assertFalse(PartyController.exists(code));
+
+        var plain = user();
+        var in = new com.openrac.net.packets.model.OutputBuffer();
+        in.writeUnsignedByte(NetworkConstants.POLICY_VERSION);
+        in.writeString("password");
+        AdmissionPolicy.receive(plain, Opcodes.Party.CHANNEL2, new InputBuffer(in.toByteArray()));
+        var response = packet(plain);
+        assertEquals(Opcodes.Party.CHANNEL2.ordinal(), response.readUnsignedByte());
+        assertEquals(Opcodes.Error.SECURE_ONLY.ordinal() + 1, response.readUnsignedByte());
+        assertFalse(plain.unlocked);
+    }
+
+    @Test
+    void cancellingReleasesBothSeatsAndOldTokensCannotCancelNewHolds() {
+        Session host = user(), viewer = user(), late = user();
+        PartyController.create2(host, "", FAMILY, 1, 3, PartyPolicy.OPEN);
+        Party party = host.getParty();
+        PartyController.request(viewer, FAMILY, 2, party.getCode(), 0, "");
+        InputBuffer notice = packet(viewer);
+        assertEquals(Opcodes.Party.RESERVED.ordinal(), notice.readUnsignedByte());
+        long token = notice.readLong();
+        PartyController.confirm(viewer, token ^ 1, Clock.now());
+        assertEquals(Opcodes.Error.RESERVATION_EXPIRED.ordinal(), packet(viewer).readUnsignedByte());
+        assertNotNull(party.check(late));
+        assertTrue(PartyController.leave(viewer));
+        assertNull(party.check(late));
+        PartyController.confirm(viewer, token, Clock.now());
+        assertNull(viewer.getParty());
+        assertEquals(1, party.getPlayers());
+    }
+
+    @Test
+    void legacyCodesCannotBypassPolicyAndNewClientsCanJoinLegacyRooms() {
+        Session host = user(), legacy = user(), viewer = user();
+        legacy.setExtensions(0);
+        PartyController.create2(host, "", FAMILY, 1, 4, PartyPolicy.OPEN.lock("private"));
+        Party party = host.getParty();
+        PartyController.join(legacy, party.getCode(), FAMILY, 1);
+        assertNull(legacy.getParty());
+        assertEquals(Opcodes.Error.PARTY_NOT_FOUND.ordinal(), packet(legacy).readUnsignedByte());
+        PartyController.create(legacy, "", FAMILY, 1, 4);
+        PartyController.request(viewer, FAMILY, 1, "", 0, "");
+        var notice = packet(viewer);
+        assertEquals(Opcodes.Party.RESERVED.ordinal(), notice.readUnsignedByte());
+        PartyController.confirm(viewer, notice.readLong(), Clock.now());
+        assertSame(legacy.getParty(), viewer.getParty());
+    }
+
+    @Test
     void nonceIsSingleUse() {
         Latency latency = new Latency();
         long nonce = latency.challenge(50);

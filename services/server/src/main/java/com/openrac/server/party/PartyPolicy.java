@@ -49,8 +49,12 @@ record PartyPolicy(int flags, int platforms, int inputs, Set<String> blocked, Se
         return !blocked.contains(key) && (allowed.isEmpty() || allowed.contains(key));
     }
 
+    boolean restrictsCard() {
+        return platforms != NetworkConstants.PLATFORM_MASK || inputs != NetworkConstants.INPUT_MASK;
+    }
+
     boolean matches(PlayerCard card) {
-        if (platforms == NetworkConstants.PLATFORM_MASK && inputs == NetworkConstants.INPUT_MASK) return true;
+        if (!restrictsCard()) return true;
         return card != null && (platforms & 1 << card.platform()) != 0 && (inputs & 1 << card.input()) != 0;
     }
 }

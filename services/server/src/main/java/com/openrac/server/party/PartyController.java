@@ -45,6 +45,13 @@ public class PartyController {
 
     private record Reservation(Party party, int players, int revision, String identity, long token, long until) {}
     private static final Map<Session, Reservation> reservations = new LinkedHashMap<>();
+    // Password derivation can finish after LEAVE or a newer request. Only the original attempt can reserve.
+    private static final Map<Session, Object> verifying = new LinkedHashMap<>();
+
+    private static boolean cancelReservation(Session session) {
+        boolean checking = verifying.remove(session) != null;
+        return reservations.remove(session) != null || checking;
+    }
 
     static int reserved(Party party, Session except, long now) {
         int count = 0;
@@ -78,7 +85,7 @@ public class PartyController {
             AdmissionPolicy.refuse(session, Opcodes.Error.TRY_LATER);
             return;
         }
-        reservations.remove(session);
+        cancelReservation(session);
         int current = party.revision;
         if (revision != 0 && revision != current) {
             AdmissionPolicy.refuse(session, Opcodes.Error.POLICY_CHANGED);
@@ -87,7 +94,15 @@ public class PartyController {
         String identity = AdmissionPolicy.identity(session);
         Passwords verifier = party.policy.password();
         if (verifier == null) reserve(session, party, players, current, identity, null);
-        else verifier.verify(session, password, error -> reserve(session, party, players, current, identity, error));
+        else {
+            Object attempt = new Object();
+            verifying.put(session, attempt);
+            verifier.verify(session, password, error -> {
+                synchronized (PartyController.class) {
+                    if (verifying.remove(session, attempt)) reserve(session, party, players, current, identity, error);
+                }
+            });
+        }
     }
 
     private static synchronized void reserve(Session session, Party party, int players, int revision, String identity, Opcodes.Error error) {
@@ -112,16 +127,22 @@ public class PartyController {
             return false;
         }
         ErrorPacket error = AdmissionPolicy.check(party, session, players, true, false);
-        if (error != null) session.send(error);
+        if (error != null) {
+            Log.info("Admission drop session=" + session.getId() + " party=" + party.getCode()
+                    + " reason=" + Byte.toUnsignedInt(error.toByteArray()[1]));
+            session.send(error);
+        }
         return error == null;
     }
 
     static synchronized void confirm(Session session, long token, long now) {
-        Reservation hold = reservations.remove(session);
+        Reservation hold = reservations.get(session);
         if (hold == null || hold.until <= now || hold.token != token) {
+            if (hold != null && hold.until <= now) reservations.remove(session);
             AdmissionPolicy.refuse(session, Opcodes.Error.RESERVATION_EXPIRED);
             return;
         }
+        reservations.remove(session);
         if (!available(session, hold.party, hold.players, hold.revision, hold.identity)) return;
         session.setPlayers(hold.players);
         add(session, hold.party);
@@ -343,7 +364,7 @@ public class PartyController {
             party.versioned = true;
             party.policy = policy;
         }
-        reservations.remove(session);
+        cancelReservation(session);
 
         parties.put(party.getCode(), party);
         Telemetry.event(Admin.Kind.ROOM, session, party, "CREATED", 0);
@@ -366,7 +387,7 @@ public class PartyController {
      */
 
     private static void add(Session session, Party party) {
-        reservations.remove(session);
+        cancelReservation(session);
         party.add(session);
         LobbyRooms.leave(session);
         session.setParty(party);
@@ -448,7 +469,7 @@ public class PartyController {
         Party party = session.getParty();
 
         // Disconnects call this for sessions in no party too.
-        if (party == null) return false;
+        if (party == null) return cancelReservation(session);
 
         party.remove(session);
         session.setParty(null);
@@ -473,7 +494,7 @@ public class PartyController {
      */
 
     public static synchronized void dropped(Session session, long now) {
-        reservations.remove(session);
+        cancelReservation(session);
         LobbyRooms.leave(session);
         Party party = session.getParty();
 
@@ -710,10 +731,10 @@ public class PartyController {
         if (held.getAccountId() != fresh.getAccountId() || !held.getPlayerKey().equals(fresh.getPlayerKey())
                 || !held.getInstallId().equals(fresh.getInstallId()) || held.filters() && !fresh.filters()
                 || held.isAway() && Clock.now() - held.getAwayAt() >= Constants.RESUME_SECONDS * 1000L
-                || AdmissionPolicy.check(party, fresh, held.getPlayers(), true, true) != null) return null;
-        reservations.remove(fresh);
+                || AdmissionPolicy.check(party, fresh, held.getPlayers(), true, true, party.creator() == held.getId()) != null) return null;
+        cancelReservation(fresh);
         held.unlocked = fresh.unlocked;
-        if (fresh.filters()) held.setCard(fresh.card());
+        if (fresh.filters() || party.policy.restrictsCard()) held.setCard(fresh.card());
 
         // Back before the drop was noticed, so the old connection is stale.
         Channel stale = held.rebind(fresh.getChannel());

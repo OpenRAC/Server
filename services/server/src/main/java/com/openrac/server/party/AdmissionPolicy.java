@@ -16,6 +16,9 @@ import com.openrac.system.Environment;
 import com.openrac.utils.Clock;
 import com.openrac.utils.logger.Log;
 
+import io.netty.channel.Channel;
+import io.netty.handler.ssl.SslHandler;
+
 import java.nio.BufferUnderflowException;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -57,20 +60,38 @@ public final class AdmissionPolicy {
         return churn.size() < 8192 && churn.putIfAbsent(identity(session), now + 750) == null;
     }
 
+    public static boolean secure(Session session) {
+        return secureChannel(session.getChannel());
+    }
+
+    public static boolean secureChannel(Channel channel) {
+        SslHandler tls = channel.pipeline().get(SslHandler.class);
+        return tls != null && tls.handshakeFuture().isSuccess();
+    }
+
     static boolean visible(Party party, Session session) {
         return party.policy.permits(session) && !party.hasKicked(session);
     }
 
     /** A reservation consumes capacity. A resume already owns its seat and previous password grant. */
     static ErrorPacket check(Party party, Session session, int players, boolean passwordGrant, boolean resume) {
-        if (!admitted(session) || !visible(party, session) || !resume && party.isWaiting())
+        return check(party, session, players, passwordGrant, resume, false);
+    }
+
+    static ErrorPacket check(Party party, Session session, int players, boolean passwordGrant, boolean resume, boolean creator) {
+        // A verified creator renewing its own seat was never a guest on its invitation list.
+        if (!admitted(session) || party.hasKicked(session) || (!(creator && resume) && !party.policy.permits(session))
+                || !resume && party.isWaiting())
             return new ErrorPacket(Opcodes.Error.PARTY_NOT_FOUND);
         if (session.getProtocol() != party.getHost().getProtocol())
             return new ErrorPacket(Opcodes.Error.INCOMPATIBLE, "protocol " + party.getHost().getProtocol());
         if (session.getWidth() < party.getSize() && (session.getWidth() != 0 || party.versioned))
             return new ErrorPacket(Opcodes.Error.INCOMPATIBLE, "width " + party.getSize());
         if (!party.policy.matches(session.card())) return new ErrorPacket(session.filters() ? Opcodes.Error.FILTERED : Opcodes.Error.PARTY_NOT_FOUND);
-        if (!passwordGrant && party.policy.password() != null) return new ErrorPacket(Opcodes.Error.PARTY_NOT_FOUND);
+        if (party.policy.password() != null) {
+            if (!passwordGrant) return new ErrorPacket(Opcodes.Error.PARTY_NOT_FOUND);
+            if (!session.filters() || !secure(session)) return new ErrorPacket(Opcodes.Error.SECURE_ONLY);
+        }
         if (resume) return null;
         if (party.getState() == MatchState.STARTED && (party.versioned || session.filters() || !party.admitsJoins()))
             return new ErrorPacket(Opcodes.Error.MATCH_STARTED);
@@ -89,8 +110,10 @@ public final class AdmissionPolicy {
         synchronized (PartyController.class) {
             if (reason == null) {
                 session.unlocked = true;
-                if (!admitted(session)) reason = Opcodes.Error.PARTY_NOT_FOUND;
-                else LobbyRooms.enter(session);
+                if (!admitted(session)) {
+                    session.unlocked = false;
+                    reason = Opcodes.Error.PARTY_NOT_FOUND;
+                } else LobbyRooms.enter(session);
             }
             PartyPacket reply = new PartyPacket(Opcodes.Party.CHANNEL2);
             reply.writeUnsignedByte(reason == null ? 0 : reason.ordinal() + 1);
@@ -104,11 +127,13 @@ public final class AdmissionPolicy {
         if (!session.filters() || in.readUnsignedByte() != NetworkConstants.POLICY_VERSION) throw new BufferUnderflowException();
         if (op == Opcodes.Party.CHANNEL2) {
             String secret = password(in);
-            if (!secret.isEmpty() && !Passwords.secure(session)) channel(session, Opcodes.Error.SECURE_ONLY);
+            if (!secure(session)) channel(session, Opcodes.Error.SECURE_ONLY);
             else if (!session.canChat() || session.getParty() != null) channel(session, Opcodes.Error.NOT_LOGGED_IN);
             else if (!Status.settings().locked()) channel(session, null);
-            else if (ServerLock.verifier == null) channel(session, Opcodes.Error.PARTY_NOT_FOUND);
-            else ServerLock.verifier.verify(session, secret, error -> channel(session, error));
+            else Passwords.compute(session, () -> {
+                Passwords verifier = ServerLock.verifier;
+                return verifier == null ? Opcodes.Error.PARTY_NOT_FOUND : verifier.check(session, secret);
+            }, error -> channel(session, error));
             return;
         }
         if (!admitted(session)) {
@@ -132,23 +157,28 @@ public final class AdmissionPolicy {
             String name = in.readStrictString(64);
             PartyPolicy policy = PartyPolicy.read(in);
             String secret = password(in);
+            if ((!policy.blocked().isEmpty() || !policy.allowed().isEmpty()) && !secure(session)) {
+                refuse(session, Opcodes.Error.SECURE_ONLY);
+                return;
+            }
             if (capacity < locals || capacity > Constants.MAX_SLOTS || locals > session.getWidth() || !policy.matches(session.card())
-                    || !policy.blocked().isEmpty() && session.getPlayerKey().isEmpty()) {
+                    || (!policy.blocked().isEmpty() || !policy.allowed().isEmpty()) && session.getPlayerKey().isEmpty()) {
                 refuse(session, Opcodes.Error.FILTERED);
                 return;
             }
             String description = name.replaceAll("[^ -~]", "").strip();
             String title = description.substring(0, Math.min(description.length(), Constants.MAX_DESCRIPTION_LENGTH));
             if (secret.isEmpty()) PartyController.create2(session, title, family, locals, capacity, policy);
-            else if (!Passwords.secure(session)) refuse(session, Opcodes.Error.SECURE_ONLY);
+            else if (!secure(session)) refuse(session, Opcodes.Error.SECURE_ONLY);
             else Passwords.compute(session, () -> PartyController.create2(session, title, family, locals, capacity, policy.lock(secret)));
         } else {
             int route = in.readUnsignedByte();
             String code = in.readStrictString(Constants.CODE_LENGTH).toUpperCase(Locale.ROOT);
             int revision = in.readInt();
             String secret = password(in);
-            if (route > NetworkConstants.JOIN_INVITE || (route == NetworkConstants.JOIN_FIND) != code.isEmpty()) throw new BufferUnderflowException();
-            if (!secret.isEmpty() && !Passwords.secure(session)) refuse(session, Opcodes.Error.SECURE_ONLY);
+            if (route > NetworkConstants.JOIN_INVITE || (route == NetworkConstants.JOIN_FIND) != code.isEmpty()
+                    || (route == NetworkConstants.JOIN_FIND && (revision != 0 || !secret.isEmpty()))) throw new BufferUnderflowException();
+            if (!secret.isEmpty() && !secure(session)) refuse(session, Opcodes.Error.SECURE_ONLY);
             else PartyController.request(session, family, locals, code, revision, secret);
         }
     }

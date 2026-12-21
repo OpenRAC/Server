@@ -1,10 +1,10 @@
 package com.openrac.server.party;
 
+import com.openrac.net.packets.model.Admin;
 import com.openrac.net.packets.Opcodes;
 import com.openrac.server.Session;
 import com.openrac.utils.Clock;
 
-import io.netty.handler.ssl.SslHandler;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
@@ -13,6 +13,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.Semaphore;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
 
@@ -41,20 +42,24 @@ final class Passwords {
         }
     }
 
-    static boolean secure(Session session) {
-        SslHandler tls = session.getChannel().pipeline().get(SslHandler.class);
-        return tls != null && tls.handshakeFuture().isSuccess();
-    }
-
     /** Never stall the membership lock or the Netty event loop doing a password derivation. */
     static void compute(Session session, Runnable task) {
+        compute(session, () -> {
+            task.run();
+            return null;
+        }, error -> {
+            if (error != null) AdmissionPolicy.refuse(session, error);
+        });
+    }
+
+    static void compute(Session session, Supplier<Opcodes.Error> task, Consumer<Opcodes.Error> done) {
         if (!workers.tryAcquire()) {
-            AdmissionPolicy.refuse(session, Opcodes.Error.TRY_LATER);
+            done.accept(Opcodes.Error.TRY_LATER);
             return;
         }
         Thread.startVirtualThread(() -> {
             try {
-                task.run();
+                if (session.getChannel().isActive()) done.accept(task.get());
             } finally {
                 workers.release();
             }
@@ -63,13 +68,15 @@ final class Passwords {
 
     /** Reserve a failure before expensive work to bound simultaneous guesses. Refund success. */
     void verify(Session session, String secret, Consumer<Opcodes.Error> done) {
-        if (!secure(session)) {
+        if (!AdmissionPolicy.secure(session)) {
             done.accept(Opcodes.Error.SECURE_ONLY);
             return;
         }
-        String key = AdmissionPolicy.identity(session);
-        String ip = com.openrac.net.packets.model.Admin.address(session.getChannel().remoteAddress());
-        compute(session, () -> done.accept(check(key, ip, secret, Clock.now())));
+        compute(session, () -> check(session, secret), done);
+    }
+
+    Opcodes.Error check(Session session, String secret) {
+        return check(AdmissionPolicy.identity(session), Admin.address(session.getChannel().remoteAddress()), secret, Clock.now());
     }
 
     Opcodes.Error check(String key, String ip, String secret, long now) {

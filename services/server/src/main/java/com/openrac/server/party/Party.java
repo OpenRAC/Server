@@ -1,5 +1,6 @@
 package com.openrac.server.party;
 
+import com.openrac.server.chat.PlayerCard;
 import com.openrac.server.hub.Telemetry;
 import com.openrac.net.packets.model.Admin;
 import com.openrac.net.NetworkConstants;
@@ -680,7 +681,7 @@ public class Party {
         if (state == MatchState.STAGING) retired.clear();
     }
 
-    public boolean matches(com.openrac.server.chat.PlayerCard card) {
+    public boolean matches(PlayerCard card) {
         return policy.matches(card);
     }
 

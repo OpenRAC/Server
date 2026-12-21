@@ -73,7 +73,7 @@ public class IncomingHelloPacket extends IncomingPacket {
         // Only clients that set the flag send an extension word.
         int extensions = (features & NetworkConstants.CLIENT_EXTENDED) != 0 ? payload.readInt() : 0;
         boolean filters = (extensions & NetworkConstants.EXT_FILTERS) != 0 && (features & NetworkConstants.CLIENT_CHAT) != 0;
-        if (Status.settings().locked() && !filters) {
+        if (Status.settings().locked() && (!filters || !com.openrac.server.party.AdmissionPolicy.secureChannel(connection.getChannel()))) {
             connection.reject("tried to join a locked server");
             return;
         }
