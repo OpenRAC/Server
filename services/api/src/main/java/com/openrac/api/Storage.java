@@ -56,9 +56,10 @@ final class Storage implements AutoCloseable {
             keeper = source.getConnection();
             sql.update("CREATE TABLE accounts(id BIGINT PRIMARY KEY, name TEXT, password_hash TEXT, player_key TEXT, created_at TIMESTAMP, last_login TIMESTAMP)");
             sql.update("CREATE TABLE identity_log(sequence_number BIGINT PRIMARY KEY, entry TEXT)");
-            try (InputStreamReader schema = new InputStreamReader(Storage.class.getResourceAsStream("/db/migration/V5__administration.sql"),
-                    StandardCharsets.UTF_8)) {
-                RunScript.execute(keeper, schema);
+            for (String name : java.util.List.of("V5__administration", "V7__telemetry_cursor")) {
+                try (InputStreamReader schema = new InputStreamReader(Storage.class.getResourceAsStream("/db/migration/" + name + ".sql"), StandardCharsets.UTF_8)) {
+                    RunScript.execute(keeper, schema);
+                }
             }
         } catch (Exception failure) {
             throw new IllegalStateException("Cannot initialize in-memory administration.", failure);

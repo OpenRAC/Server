@@ -162,8 +162,9 @@ rules. Hub bans still apply at hub login and token verification.
   region and mod mixes count observations. New and returning players use first observation
   in retained activity. Retention measures the fraction of today's observed accounts also
   observed yesterday. Group and bucket options are in the [OpenAPI file](api/openapi.yaml).
-- Scoreboards use the hub's `games` ids. Observed `live-<id>` matches use sampled transitions,
-  so short matches between polls can be missed. They include room events and participants.
+- Scoreboards use the hub's `games` ids. Regions capture `live-<id>` matches at
+  state transitions, including short matches between polls. A region failure before its next
+  report can lose a completion. These matches include room events and participants.
   The existing scoreboard packet has no party id. The API keeps the two sources separate
   and does not guess a winner or associate evidence by a name alone.
 - `TELEMETRY_RETENTION_DAYS` defaults to 90 for event, activity, minute and hourly data.

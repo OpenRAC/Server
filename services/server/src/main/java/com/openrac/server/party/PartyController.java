@@ -418,6 +418,7 @@ public class PartyController {
             Telemetry.event(Admin.Kind.OFFLINE_CONVERSION, party.getHost(), party, "NO_SUCCESSOR", 0);
 
         Telemetry.event(Admin.Kind.ROOM, party.getHost(), party, "ENDED", 0);
+        party.finish();
         parties.remove(party.getCode());
 
         // Without a host there is no game left to link to.
@@ -560,6 +561,7 @@ public class PartyController {
         // A tie or an unreliable host ends the match without election.
         if (result.tie() || badHost || result.missing().contains(host)) {
             Log.warning("Integrity end party=" + party.getCode() + " host=" + host.getId() + ".");
+            party.finish();
             parties.remove(party.getCode());
             party.integrity = null;
             for (Session member : party.getMembers()) {
@@ -785,6 +787,7 @@ public class PartyController {
         if (party == null) return "ROOM_NOT_FOUND";
 
         if (command.action() == Admin.Action.CLOSE) {
+            party.finish();
             parties.remove(party.getCode());
             Telemetry.event(Admin.Kind.ROOM, party.getHost(), party, "CLOSED", 0);
             party.broadcast(new PartyPacket(Opcodes.Party.END));

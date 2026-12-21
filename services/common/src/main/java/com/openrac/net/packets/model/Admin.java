@@ -47,9 +47,34 @@ public final class Admin {
     public record Room(String code, String game, int map, int mode, int host, int generation, MatchState state, int capacity, String description,
                        String advert, long since) {}
 
+    /** One occupant at any point during a match. */
+
+    public record Participant(long account, String name) {}
+
+    /** Match boundaries are captured even when both occur between heartbeats. */
+
+    public record Completed(String game, int map, int mode, long durationMillis, List<Participant> players) {}
+
     /** A reason count, never a chat body, voice frame or client credential. */
 
-    public record Event(Kind type, String room, long account, int session, String reason, String channel, long count, int round, long time) {}
+    public record Event(Kind type, String room, long account, int session, String reason, String channel, long count, int round,
+                        long time, Completed match) {
+        /**
+         * @param type Event category.
+         * @param room Local party code.
+         * @param account Account or zero.
+         * @param session Local session.
+         * @param reason Decoded outcome.
+         * @param channel Affected subsystem.
+         * @param count Interval multiplicity.
+         * @param round Integrity round, zero elsewhere.
+         * @param time Wall clock milliseconds.
+         */
+
+        public Event(Kind type, String room, long account, int session, String reason, String channel, long count, int round, long time) {
+            this(type, room, account, session, reason, channel, count, round, time, null);
+        }
+    }
 
     /** One region heartbeat, with cumulative per-session counters and interval events. */
 

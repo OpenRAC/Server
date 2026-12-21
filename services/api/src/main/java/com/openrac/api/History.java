@@ -225,7 +225,7 @@ final class History {
         match.put("server", row.getString("server_name"));
         match.put("duration", (end - start) / 1000);
         match.put("players", JsonParser.parseString(row.getString("participants")).getAsJsonArray());
-        enrich(match, events(sql, row.getInt("server_id"), row.getString("room"), start - 5000, end));
+        enrich(match, events(sql, row.getInt("server_id"), row.getString("room"), start, end));
         return match;
     }
 

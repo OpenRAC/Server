@@ -1,5 +1,6 @@
 package com.openrac.server.party;
 
+import com.openrac.server.hub.Telemetry;
 import com.openrac.net.packets.model.Admin;
 import com.openrac.net.NetworkConstants;
 import com.openrac.net.packets.MatchState;
@@ -45,6 +46,8 @@ public class Party {
     private int stateGeneration; // Zero disables the extension in staging.
     private final PingRouter.Markers pings = new PingRouter.Markers();
     private final VoiceRouter voice = new VoiceRouter();
+    private final Map<Integer, Admin.Participant> participants = new HashMap<>();
+    private long started;
     private final long created = System.currentTimeMillis();
     private final String code;
     private volatile Session host; // Read from other members' threads, written under the party lock.
@@ -353,6 +356,9 @@ public class Party {
 
     synchronized void admit(Session session) {
         joining.remove(session);
+        // Late joins belong in the result even after leaving early.
+        if (state == MatchState.STARTED) record(session);
+
         refreshState();
         // Only clients that check data take part in votes.
         if (integrity != null && session.checksData()) integrity.joined();
@@ -474,6 +480,25 @@ public class Party {
 
     boolean isWaiting() {
         return host.isAway();
+    }
+
+    /**
+     * @param member Participant joining the current match.
+     */
+
+    private void record(Session member) {
+        participants.put(member.getId(), new Admin.Participant(member.getAccountId(), member.getName()));
+    }
+
+    /** A room can end without the host first sending STAGING. */
+
+    synchronized void finish() {
+        if (participants.isEmpty()) return;
+
+        Admin.Room room = snapshot();
+        Telemetry.complete(this, new Admin.Completed(family, room.map(), room.mode(), (System.nanoTime() - started) / 1_000_000L,
+                List.copyOf(participants.values())));
+        participants.clear();
     }
 
     /** @return Validated settings and the opaque advert, under the relay lock. */
@@ -631,6 +656,12 @@ public class Party {
      */
 
     synchronized void setState(MatchState state, boolean admitsJoins) {
+        if (this.state != state) {
+            if (state == MatchState.STARTED) {
+                started = System.nanoTime();
+                for (Session member : members) record(member);
+            } else finish();
+        }
         // Returning to staging wipes the relay's per-match seat data.
         if (gameRelay != null && this.state != state && state == MatchState.STAGING) gameRelay.staging();
 

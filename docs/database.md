@@ -51,10 +51,11 @@ to ISO-8601. The hub loads active policy before accepting connections.
 | `admin_settings` | Single configuration row. Row locks serialize role and policy changes |
 | `telemetry_minute`, `telemetry_hour` | UTC bucket, metric, dimension, label, total, sample weight and peak |
 | `telemetry_events`, `player_activity` | Room and account event timelines, daily disc, version and mod observations |
+| `telemetry_cursor` | V7 stores the hub boot id and event position transactionally with the aggregates |
 | `match_history` | Completed observed matches, listing server, room, family, map, mode, start, end and participants |
 
 Give the API an independent database user in production. Grant reads on account and game
-tables, reads and writes on V5 tables, sequence usage and only SELECT and INSERT on the audit.
+tables, reads and writes on V5 and V7 tables, sequence usage and only SELECT and INSERT on the audit.
 Keep DDL privileges on the hub. Back up PostgreSQL and the API identity together. Restrict
 backups as carefully as the live data. See [retention](admin.md#telemetry-and-retention).
 
@@ -62,7 +63,7 @@ backups as carefully as the live data. See [retention](admin.md#telemetry-and-re
 
 Without `DATABASE_URL` the accounts and stats live in memory, which suits a LAN party, and are gone
 when the hub stops (memory keeps totals and up to 1,000 scoreboards). The API creates an H2 database in process
-with the V5 schema. All mode reads the co-located stores. Separate memory processes mirror
+with the V5 and V7 schema. All mode reads the co-located stores. Separate memory processes mirror
 public directory records over ADMIN. The API never runs PostgreSQL migrations in either mode.
 
 ## Testing against PostgreSQL

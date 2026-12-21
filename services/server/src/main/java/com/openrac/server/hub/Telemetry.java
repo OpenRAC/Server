@@ -69,11 +69,25 @@ public final class Telemetry {
      */
 
     public static synchronized void event(Admin.Kind type, Session session, Party room, String reason, int round) {
-        // A missing hub must not build an unlimited backlog.
-        if (events.size() >= 256) events.removeFirst();
-
-        events.add(new Admin.Event(type, room == null ? "" : room.getCode(), session == null ? 0 : session.getAccountId(),
+        append(new Admin.Event(type, room == null ? "" : room.getCode(), session == null ? 0 : session.getAccountId(),
                 session == null ? 0 : session.getId(), reason, "", 1, round, System.currentTimeMillis()));
+    }
+
+    /**
+     * @param room Ending party.
+     * @param match Final settings, duration and participants.
+     */
+
+    public static synchronized void complete(Party room, Admin.Completed match) {
+        append(new Admin.Event(Admin.Kind.ROOM, room.getCode(), room.getHost().getAccountId(), room.getHost().getId(), "COMPLETED", "", 1, 0,
+                System.currentTimeMillis(), match));
+    }
+
+    /** A missing hub must not build an unlimited backlog. */
+
+    private static void append(Admin.Event event) {
+        if (events.size() >= 256) events.removeFirst();
+        events.add(event);
     }
 
     /** @return A coherent membership snapshot and the interval's bounded events. */

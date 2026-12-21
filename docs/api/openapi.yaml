@@ -2720,7 +2720,7 @@ components:
                 type: boolean
             required:
             - name
-            description: Scoreboard players use accountId and scores. Sampled participants use account and name.
+            description: Scoreboard players use accountId and scores. Reported participants use account and name.
         integrity:
           type: string
           enum:
@@ -2753,7 +2753,7 @@ components:
       - integrityRounds
       - disconnects
       - hostMigrations
-      description: Decimal ids are hub results. A live- prefix identifies sampled match history without a confirmed
+      description: Decimal ids are hub results. A live- prefix identifies reported match history without a confirmed
         scoreboard.
     ServerPage:
       type: object

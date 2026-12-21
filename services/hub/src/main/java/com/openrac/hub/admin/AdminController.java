@@ -121,6 +121,15 @@ public final class AdminController {
                     || !event.reason().matches("[A-Z0-9_]{1,48}") || !event.channel().matches("[A-Z0-9_]{0,48}")
                     || event.count() <= 0 || event.count() > Integer.MAX_VALUE || event.room().length() > 6) throw new BufferUnderflowException();
 
+            Admin.Completed match = event.match();
+            if (match != null) {
+                if (event.type() != Admin.Kind.ROOM || !event.reason().equals("COMPLETED") || match.players().size() > 24
+                        || match.durationMillis() < 0 || match.durationMillis() > 31_536_000_000L || !match.game().matches("[!-~]{1,32}"))
+                    throw new BufferUnderflowException();
+
+                for (Admin.Participant player : match.players())
+                    if (player.account() < 0 || player.name().length() > 64) throw new BufferUnderflowException();
+            }
             events.add(event);
         }
         server.report(new Admin.Report(sample.uptime(), sample.load(), sample.draining(), sample.sessions(), sample.rooms(), List.of()));

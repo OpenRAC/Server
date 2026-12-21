@@ -324,6 +324,10 @@ class ApiTests {
             request(409, "POST", "servers/1/drain", Map.of());
             JsonObject match = get("matches?game=rac3-60-1&map=44&mode=2").getAsJsonArray("items").get(0).getAsJsonObject();
             Assertions.assertEquals("FAILED", get("matches/" + match.get("id").getAsString()).get("integrity").getAsString());
+            long before = sql.queryOne("SELECT count(*) FROM telemetry_events", row -> row.getLong(1));
+            new Dashboard(hub, storage).poll();
+            Assertions.assertEquals(3, hub.after);
+            Assertions.assertEquals(before, sql.queryOne("SELECT count(*) FROM telemetry_events", row -> row.getLong(1)).longValue());
             long later = System.currentTimeMillis() + 92 * Analytics.DAY;
             Analytics.rollup(sql, later, Analytics.DAY);
             for (String table : Set.of("telemetry_minute", "telemetry_hour", "telemetry_events", "player_activity"))
@@ -366,6 +370,7 @@ class ApiTests {
 
     private static final class FakeHub implements HubLink {
         boolean active = true;
+        long after;
         Admin.Command last;
 
         /**
@@ -375,6 +380,7 @@ class ApiTests {
 
         @Override
         public Admin.Snapshot snapshot(long after) {
+            this.after = after;
             long now = System.currentTimeMillis();
             Admin.Room room = new Admin.Room("ABCDEF", "rac3-60-1", 44, 2, 9, 1, MatchState.STARTED, 8, "", "", now - 5000);
             Admin.Member player = new Admin.Member(9, 2, "Player", PEER, "", "1", "", DiscRegion.PAL, "NONE", room.code(), now, now, 7, 1, true, 8, 2,
@@ -384,7 +390,11 @@ class ApiTests {
             List<Admin.Entry> events = List.of(
                     new Admin.Entry(1, 1, new Admin.Event(Admin.Kind.REFUSAL, room.code(), 2, 9, "INVALID", "OTHER", 5, 0, now)),
                     new Admin.Entry(2, 1, new Admin.Event(Admin.Kind.INTEGRITY, room.code(), 2, 9, "MISMATCH", "", 1, 1, now)));
-            return new Admin.Snapshot("boot", List.of(server), List.of(), after == 0 ? events : List.of());
+            if (!active && after == 2) {
+                Admin.Completed match = new Admin.Completed(room.game(), room.map(), room.mode(), 60_000, List.of(new Admin.Participant(2, "Player")));
+                events = List.of(new Admin.Entry(3, 1, new Admin.Event(Admin.Kind.ROOM, room.code(), 2, 9, "COMPLETED", "", 1, 0, now, match)));
+            } else if (after > 0) events = List.of();
+            return new Admin.Snapshot("boot", List.of(server), List.of(), events);
         }
 
         /**

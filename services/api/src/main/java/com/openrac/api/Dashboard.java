@@ -34,6 +34,7 @@ final class Dashboard {
     private volatile long heard;
     private volatile boolean dirty = true;
     private long cursor;
+    private String boot;
 
     Dashboard(HubLink hub, Storage storage) {
         this.storage = storage;
@@ -45,12 +46,19 @@ final class Dashboard {
 
     void poll() {
         try {
+            // Resume from the last committed event after an API restart.
+            if (boot == null) boot = storage.sql.queryOne("SELECT boot, last_seq FROM telemetry_cursor WHERE id = 1", row -> {
+                cursor = row.getLong(2);
+                return row.getString(1);
+            });
+
             Admin.Snapshot next = hub.snapshot(cursor);
-            if (!current.boot().equals(next.boot())) {
+            if (!boot.equals(next.boot())) {
                 // A restarted hub has a new event sequence and registration ids.
                 if (cursor > 0) next = hub.snapshot(0);
 
                 cursor = 0;
+                boot = next.boot();
                 dirty = true;
                 storage.refresh();
                 previous.clear();

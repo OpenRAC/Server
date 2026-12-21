@@ -748,7 +748,8 @@ The hub allows 24 frames/s with burst 48 and one report/s with burst two, indepe
 link. Malformed packets, wrong roles and interleaved fragments close the channel.
 
 - Report includes uptime seconds, system load, drain state, sessions, rooms and up to
-  512 interval events. Member covers account, key, session, IP, version, build, disc,
+  512 interval events. ROOM COMPLETED carries an optional match object with game, map,
+  mode, durationMillis and the list of participating accounts and names. Member covers account, key, session, IP, version, build, disc,
   mod set, room, start times, RTT, jitter, transport, relay, drops, integrity, voice,
   chat, pings and resume state. Room includes validated map and mode where available,
   host session, generation, state, capacity, description and base64 advert. Wire times are

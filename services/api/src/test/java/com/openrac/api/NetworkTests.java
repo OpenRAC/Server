@@ -15,6 +15,7 @@ import com.openrac.hub.accounts.AccountController;
 import com.openrac.hub.accounts.MemoryAccountStore;
 import com.openrac.identity.PlayerKeys;
 import com.openrac.identity.ServerKey;
+import com.openrac.net.packets.MatchState;
 import com.openrac.net.packets.Opcodes;
 import com.openrac.net.packets.Packets;
 import com.openrac.net.packets.model.Admin;
@@ -106,6 +107,14 @@ class NetworkTests {
                     event(stream, "JOIN");
                     Assertions.assertEquals(2, room.getAsJsonArray("members").get(0).getAsJsonObject().get("account").getAsLong());
                     Assertions.assertEquals(2, https("sessions/live", null).getAsJsonArray("items").get(0).getAsJsonObject().get("account").getAsLong());
+                    // This entire match fits between two region reports.
+                    for (MatchState state : java.util.List.of(MatchState.STARTED, MatchState.STAGING)) {
+                        PartyPacket change = new PartyPacket(Opcodes.Party.STATE);
+                        change.writeUnsignedByte(state.ordinal());
+                        send(player, change);
+                    }
+                    JsonObject match = waitForMatch();
+                    Assertions.assertEquals(2, match.getAsJsonArray("players").get(0).getAsJsonObject().get("account").getAsLong());
                     String id = room.get("id").getAsString();
                     Assertions.assertTrue(https("rooms/" + id + "/members/2/kick", Map.of("reason", "Network test")).get("ok").getAsBoolean());
                     event(stream, "ADMIN_ACTION");
@@ -144,6 +153,16 @@ class NetworkTests {
             Thread.sleep(200);
         }
         throw new AssertionError("No region report reached the API.");
+    }
+
+    private JsonObject waitForMatch() throws Exception {
+        for (int attempt = 0; attempt < 60; attempt++) {
+            JsonArray matches = https("matches", null).getAsJsonArray("items");
+            if (!matches.isEmpty()) return matches.get(0).getAsJsonObject();
+
+            Thread.sleep(200);
+        }
+        throw new AssertionError("Match completion did not reach history.");
     }
 
     private void unauthorized() throws Exception {

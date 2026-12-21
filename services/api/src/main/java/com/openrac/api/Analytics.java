@@ -2,7 +2,6 @@ package com.openrac.api;
 
 import com.openrac.hub.database.Sql;
 import com.openrac.net.packets.model.Admin;
-import com.openrac.net.packets.MatchState;
 import com.openrac.system.Environment;
 
 import java.util.HashMap;
@@ -25,7 +24,6 @@ final class Analytics {
             "disc_mix", "region_mix", "mod_set_mix", "chat", "voice", "pings");
     private final Storage storage;
     private final long retention;
-    private final Map<String, Match> matches = new HashMap<>();
     private final Map<String, Admin.Member> previous = new HashMap<>();
     private final Map<Key, Series> batch = new LinkedHashMap<>();
     private long rolled = -1;
@@ -41,24 +39,14 @@ final class Analytics {
     void sample(Admin.Snapshot snapshot, long now) {
         long minute = now / MINUTE * MINUTE;
         Map<String, Admin.Member> current = new HashMap<>();
-        Set<String> started = new HashSet<>();
         Map<String, Integer> groups = new HashMap<>();
         Set<Long> accounts = new HashSet<>();
         batch.clear();
         storage.sql.transaction(sql -> {
             for (Admin.Server server : snapshot.servers()) {
                 Map<String, Admin.Room> rooms = new HashMap<>();
-                for (Admin.Room room : Dashboard.rooms(server)) {
-                    rooms.put(room.code(), room);
-                    if (room.state() != MatchState.STARTED) continue;
+                for (Admin.Room room : Dashboard.rooms(server)) rooms.put(room.code(), room);
 
-                    String key = snapshot.boot() + "-" + server.id() + "-" + room.code();
-                    started.add(key);
-                    Match match = matches.computeIfAbsent(key, ignored -> new Match(now, server, room));
-                    match.room = room;
-                    for (Admin.Member member : Dashboard.members(server))
-                        if (member.room().equals(room.code())) match.players.put(member.session(), Map.of("account", member.account(), "name", member.name()));
-                }
                 for (Admin.Member member : Dashboard.members(server)) {
                     if (member.away()) continue;
 
@@ -90,17 +78,20 @@ final class Analytics {
                     add(metric, key.substring(0, separator), key.substring(separator + 1), count, 1);
                 });
             }
-            for (Admin.Entry entry : snapshot.events()) event(sql, entry.server(), entry.event(), now);
-            matches.forEach((key, match) -> {
-                if (!started.contains(key)) finish(sql, match, now);
-            });
+            for (Admin.Entry entry : snapshot.events()) {
+                event(sql, entry.server(), entry.event(), now);
+                // Completed games arrive even when both state changes preceded this poll.
+                if (entry.event().match() != null) finish(sql, snapshot, entry, now);
+            }
+            if (!snapshot.events().isEmpty()) sql.update("UPDATE telemetry_cursor SET boot = ?, last_seq = ? WHERE id = 1",
+                    snapshot.boot(), snapshot.events().getLast().sequence());
+
             flush(sql, minute);
             if (minute != rolled) rollup(sql, minute, retention);
         });
         rolled = minute;
         previous.clear();
         previous.putAll(current);
-        matches.keySet().retainAll(started);
     }
 
     private void network(Admin.Member member, Admin.Member prior, String region, String game) {
@@ -181,18 +172,20 @@ final class Analytics {
                 """, time, server, event.room(), event.account(), event.session(), event.type().name(), event.reason(), event.channel(), event.count(), event.round());
     }
 
-    private void finish(Sql sql, Match match, long now) {
-        Admin.Room room = match.room;
+    private void finish(Sql sql, Admin.Snapshot snapshot, Admin.Entry entry, long now) {
+        Admin.Server server = snapshot.servers().stream().filter(region -> region.id() == entry.server()).findFirst().orElse(null);
+        Admin.Completed match = entry.event().match();
+        long ended = Math.clamp(entry.event().time(), now - MINUTE, now);
         sql.update("""
                 INSERT INTO match_history(server_id, server_name, region, room, family, map, mode, started, ended, participants)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """, match.server.id(), match.server.name(), match.server.region(), room.code(), room.game(), room.map(), room.mode(), match.started, now,
-                Router.json.toJson(match.players.values()));
+                """, entry.server(), server == null ? "" : server.name(), server == null ? "" : server.region(), entry.event().room(), match.game(),
+                match.map(), match.mode(), ended - match.durationMillis(), ended, Router.json.toJson(match.players()));
         for (String metric : List.of("matches", "match_length")) {
-            long value = metric.equals("matches") ? 1 : (now - match.started) / 1000;
-            observe(metric, "game", room.game(), value, 1);
-            add(metric, "map", Integer.toString(room.map()), value, 1);
-            add(metric, "mode", Integer.toString(room.mode()), value, 1);
+            long value = metric.equals("matches") ? 1 : match.durationMillis() / 1000;
+            observe(metric, "game", match.game(), value, 1);
+            add(metric, "map", Integer.toString(match.map()), value, 1);
+            add(metric, "mode", Integer.toString(match.mode()), value, 1);
         }
     }
 
@@ -265,21 +258,6 @@ final class Analytics {
             double value = metric.equals("peak_players") ? row.getDouble(5) : averages.contains(metric) ? total / Math.max(1, samples) : total;
             return Map.of("time", Dashboard.iso(row.getLong(1)), "group", row.getString(2), "value", value, "samples", samples);
         }, metric, group, from / width * width, to, input.limit() + 1, input.offset()));
-    }
-
-    /** One in-progress match retains participants who disconnect early. */
-
-    private static final class Match {
-        final long started;
-        final Admin.Server server;
-        final Map<Integer, Object> players = new LinkedHashMap<>();
-        Admin.Room room;
-
-        Match(long started, Admin.Server server, Admin.Room room) {
-            this.started = started;
-            this.server = server;
-            this.room = room;
-        }
     }
 
     /** One series is identified independently of its time bucket. */
