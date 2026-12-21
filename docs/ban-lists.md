@@ -63,3 +63,31 @@ history. The API and hub recheck signatures when loading policies after a restar
 Without PostgreSQL, the API's in-memory subscriptions, revocations and audit
 disappear when the API stops. Regions can enforce already received deadlines
 during an outage. New decisions reach them when the administrative link recovers.
+
+## Official hub publication
+
+Set `OFFICIAL_HUB=true` on the official hub. Set `BAN_LIST_AUTHORITIES` on
+the hub and API to the same comma-separated `issuer=publicKey` pairs. The hub
+checks its own allowlist. An empty allowlist with official mode enabled
+publishes no servers. The default private hub keeps its existing publication
+behavior. The `OFFICIAL_SERVER_KEY` credential controls the region badge
+independently of this rule.
+
+A region must enable `ADMIN_ACTIONS=true` and acknowledge the hub's current
+policy on its TLS registration. The hub publishes the region only while
+at least one approved subscription has a fresh, signature-verified copy
+and no local exceptions. A signed empty list qualifies. Each region follows
+the hub's shared subscriptions. A receipt confirms application by a cooperating
+server and cannot attest to the behavior of a modified game server.
+
+A failed fetch, exception, key rotation, revocation or removal can disqualify
+the last eligible source. When the hub receives that policy, it removes the
+region from both REGIONS and SERVERS, keeping its admin connection active.
+An expired listing also disappears on the hub's one-second sweep without API
+contact. When eligibility returns the hub publishes the region after a new
+receipt. A confirmed unchanged policy needs no new receipt during a refresh.
+
+Upgrade the hub and API together. A legacy API supplies no eligibility claims.
+A legacy region without admin actions can still register but remains hidden
+on official hubs. The [operator protocol](protocol.md#operator-link-and-telemetry)
+uses the existing authenticated command and reply frames.

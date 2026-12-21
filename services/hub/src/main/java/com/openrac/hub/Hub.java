@@ -110,7 +110,7 @@ public class Hub {
 
             Sql sql = new Sql(database.getPool());
 
-            AdminController.install(Policies.load(sql));
+            AdminController.install(Policies.command(sql));
             AccountController.setStore(new PostgresAccountStore(sql));
             StatsController.setStore(new PostgresStatsStore(sql));
         }

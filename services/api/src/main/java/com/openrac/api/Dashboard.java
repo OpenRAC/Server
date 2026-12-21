@@ -104,8 +104,13 @@ final class Dashboard {
     synchronized void refreshPolicy() {
         dirty = true;
         try {
-            Admin.Policy policy = Policies.load(storage.sql);
-            dirty = !"OK".equals(hub.execute(new Admin.Command(0, Admin.Action.POLICY, 0, "", 0, "", policy)));
+            Admin.Command[] command = new Admin.Command[1];
+            storage.sql.transaction(tx -> {
+                // Keep exceptions, issuer pins and local decisions in one revision.
+                Operators.lock(tx);
+                command[0] = Policies.command(tx);
+            });
+            dirty = !"OK".equals(hub.execute(command[0]));
         } catch (RuntimeException offline) {
             // Committed decisions will be retried by the next successful poll.
             heard = 0;

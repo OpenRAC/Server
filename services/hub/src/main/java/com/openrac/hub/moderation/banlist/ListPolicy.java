@@ -10,6 +10,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.StringJoiner;
 import java.util.stream.Collectors;
 
 /** Projects the verified cache into the same expiring rules as local bans and mutes. */
@@ -20,9 +21,11 @@ public final class ListPolicy {
      * @param sql Shared administration database.
      * @param now Policy evaluation time in Unix milliseconds.
      * @param rules Existing local rules to extend.
+     * @return The fresh, unmodified subscriptions represented by these rules.
      */
 
-    public static void append(Sql sql, long now, List<Admin.Rule> rules) {
+    public static String append(Sql sql, long now, List<Admin.Rule> rules) {
+        StringJoiner candidates = new StringJoiner(",");
         SubscriptionStore store = new SubscriptionStore(sql);
         Map<Subject, Long> decisions = new LinkedHashMap<>();
         for (Subscription source : store.all()) {
@@ -31,6 +34,10 @@ public final class ListPolicy {
             if (list == null || list.issuedAt() * 1000 > now || list.expiresAt() * 1000 <= now) continue;
 
             Set<String> exempt = Set.copyOf(store.exceptions(source.issuer()));
+            long deadline = Eligibility.candidate(source, list, !exempt.isEmpty());
+            // An empty signed snapshot is still a current subscription.
+            if (deadline > now) candidates.add(source.issuer() + "=" + source.publicKey() + "@" + deadline);
+
             for (BanList.Entry entry : list.entries()) {
                 long until = entry.deadline(list.expiresAt());
                 if (entry.revoked() || until <= now || exempt.contains(entry.account())) continue;
@@ -38,7 +45,7 @@ public final class ListPolicy {
                 decisions.merge(new Subject(entry.account(), entry.action()), until, Math::max);
             }
         }
-        if (decisions.isEmpty()) return;
+        if (decisions.isEmpty()) return candidates.toString();
 
         // Token verification knows only the account's hub-local id.
         List<String> roots = decisions.keySet().stream().map(Subject::root).distinct().toList();
@@ -51,6 +58,7 @@ public final class ListPolicy {
             // Unnamed and remote accounts are still covered by their roots.
             if (id != null) rules.add(subject.rule("ACCOUNT:" + id, until));
         });
+        return candidates.toString();
     }
 
     /** Keep chat, voice and admission deadlines independent even for one account. */
