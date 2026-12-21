@@ -228,8 +228,16 @@ Flyway's default. Native concurrency and Linux deployment remain to be tested.
   after signed delivery and disappears after deletion.
 - Checked the OpenAPI document with `openapi-spec-validator`. All 55 operation
   IDs are unique. Compared method and path pairs to the branch tips and the
-  panel table above. The repository convention check reported zero findings
-  across 333 files. Link checks and `git diff --check` passed.
+  panel table above. The convention check reported zero findings across
+  334 files including this report. Link checks found no broken links in
+  20 repository documents or this report. The following checks passed.
+
+```sh
+python3 scripts/check_conventions.py --all --commits origin/master..HEAD
+python3 scripts/check_links.py
+python3 scripts/check_links.py REPORT.md
+git diff --check origin/feat/admin-api..HEAD
+```
 
 ### Launch and smoke checks
 
