@@ -56,7 +56,7 @@ final class Storage implements AutoCloseable {
             keeper = source.getConnection();
             sql.update("CREATE TABLE accounts(id BIGINT PRIMARY KEY, name TEXT, password_hash TEXT, player_key TEXT, created_at TIMESTAMP, last_login TIMESTAMP)");
             sql.update("CREATE TABLE identity_log(sequence_number BIGINT PRIMARY KEY, entry TEXT)");
-            for (String name : java.util.List.of("V5__administration", "V7__telemetry_cursor")) {
+            for (String name : java.util.List.of("V5__administration", "V7__telemetry_cursor", "V50__fair_play")) {
                 try (InputStreamReader schema = new InputStreamReader(Storage.class.getResourceAsStream("/db/migration/" + name + ".sql"), StandardCharsets.UTF_8)) {
                     RunScript.execute(keeper, schema);
                 }

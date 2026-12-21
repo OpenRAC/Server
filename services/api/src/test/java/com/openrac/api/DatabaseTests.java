@@ -9,6 +9,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
+import com.openrac.fairplay.Evidence;
 import com.openrac.hub.accounts.Account;
 import com.openrac.hub.accounts.PostgresAccountStore;
 import com.openrac.hub.database.Database;
@@ -65,6 +66,20 @@ class DatabaseTests {
                 Router router = new Router(storage, key, new Link(), Clock.systemUTC());
                 router.live.poll();
                 Assertions.assertTrue(router.live.online());
+                // Exercise the Flyway columns, trust aggregation, row lock and review on PostgreSQL.
+                long now = System.currentTimeMillis();
+                byte[] sample = new byte[20];
+                sample[13] = 2;
+                Evidence evidence = new Evidence(2, 0, 44, 2, id, 10, 2, 0, java.util.Base64.getEncoder().encodeToString(sample));
+                Admin.Event claim = new Admin.Event(Admin.Kind.SUSPICIOUS, "ABCDEF", id + 1, 11, "DISPLACEMENT", Evidence.CLAIM, 1, 0, now, null, evidence);
+                new Analytics(storage).sample(new Admin.Snapshot("test", List.of(), List.of(), List.of(new Admin.Entry(1, 3, claim))), now);
+                Router.Response flags = router.handle("GET", "/v1/fairplay/flags?server=3", "127.0.0.1", authorization, false, "");
+                Assertions.assertEquals(200, flags.status());
+                long flag = JsonParser.parseString(flags.body()).getAsJsonObject().getAsJsonArray("items").get(0).getAsJsonObject().get("id").getAsLong();
+                String incident = "/v1/fairplay/flags/" + flag;
+                Assertions.assertEquals(200, router.handle("GET", incident + "/evidence", "127.0.0.1", authorization, false, "").status());
+                Assertions.assertEquals(403, router.handle("POST", incident + "/review", "127.0.0.1", authorization, true,
+                        Router.json.toJson(Map.of("verdict", "CONFIRMED", "reason", "Own report"))).status());
                 post(router, authorization, "players/" + id + "/notes", Map.of("note", "Test"));
                 post(router, authorization, "bans", Map.of("target", "account", "value", Long.toString(id), "duration", 60, "reason", "Test"));
                 for (String path : List.of("auth/me", "players?q=" + username, "players/" + id, "matches?map=44", "admins", "audit",

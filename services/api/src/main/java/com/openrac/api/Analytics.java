@@ -82,7 +82,7 @@ final class Analytics {
                 });
             }
             for (Admin.Entry entry : snapshot.events()) {
-                event(sql, entry.server(), entry.event(), now);
+                event(sql, snapshot.boot() + "/" + entry.server(), entry.server(), entry.event(), now);
                 // Completed games arrive even when both state changes preceded this poll.
                 if (entry.event().match() != null) finish(sql, snapshot, entry, now);
             }
@@ -155,15 +155,16 @@ final class Analytics {
     /**
      * Preserve evidence and accumulate its metric contributions.
      * @param sql Sample transaction.
+     * @param registration Hub boot and server id.
      * @param server Registration id.
      * @param event Region or hub event.
      * @param now Ingestion time in milliseconds.
      */
 
-    private void event(Sql sql, int server, Admin.Event event, long now) {
+    private void event(Sql sql, String registration, int server, Admin.Event event, long now) {
         // A region clock cannot put evidence outside its retention window.
         long time = Math.clamp(event.time(), now - MINUTE, now);
-        persist(sql, server, event, time);
+        persist(sql, registration, server, event, time);
         switch (event.type()) {
             case REFUSAL, MOD_REFUSAL -> {
                 observe("refusals", "reason", event.reason(), event.count(), 1);
@@ -171,11 +172,11 @@ final class Analytics {
                 if (event.account() == 0) return;
 
                 long count = sql.queryOne("""
-                        SELECT COALESCE(SUM(amount), 0) FROM telemetry_events WHERE account_id = ? AND happened >= ? AND event_type = 'REFUSAL'
-                        """, row -> row.getLong(1), event.account(), now - 5 * MINUTE);
+                        SELECT COALESCE(SUM(amount), 0) FROM telemetry_events WHERE registration = ? AND account_id = ? AND happened >= ? AND event_type = 'REFUSAL'
+                        """, row -> row.getLong(1), registration, event.account(), now - 5 * MINUTE);
                 // Emit only on crossing the threshold in a five-minute window.
                 if (count >= 5 && count - event.count() < 5)
-                    persist(sql, server, new Admin.Event(Admin.Kind.SUSPICIOUS, event.room(), event.account(), event.session(), "REPEATED_REFUSALS",
+                    persist(sql, registration, server, new Admin.Event(Admin.Kind.SUSPICIOUS, event.room(), event.account(), event.session(), "REPEATED_REFUSALS",
                             event.channel(), count, 0, time), time);
             }
             case INTEGRITY -> {
@@ -194,16 +195,26 @@ final class Analytics {
     /**
      * Store a single event without message contents.
      * @param sql Sample transaction.
+     * @param registration Hub boot and server id.
      * @param server Registration id.
      * @param event Attributed outcome.
      * @param time Bounded event time in milliseconds.
      */
 
-    private void persist(Sql sql, int server, Admin.Event event, long time) {
+    private void persist(Sql sql, String registration, int server, Admin.Event event, long time) {
+        if (event.match() != null) {
+            event.match().players().stream().map(Admin.Participant::account).filter(id -> id > 0).distinct()
+                    .forEach(id -> sql.update("INSERT INTO fair_matches VALUES (?, ?, ?)", registration, id, time));
+        }
+        var evidence = event.evidence();
         sql.update("""
-                INSERT INTO telemetry_events(happened, server_id, room, account_id, session_id, event_type, reason, channel, amount, round_no)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """, time, server, event.room(), event.account(), event.session(), event.type().name(), event.reason(), event.channel(), event.count(), event.round());
+                INSERT INTO telemetry_events(happened, server_id, room, account_id, session_id, event_type, reason, channel, amount, round_no,
+                    registration, fair_source, fair_evidence, reporter, report_weight, verdict)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, time, server, event.room(), event.account(), event.session(), event.type().name(), event.reason(), event.channel(), event.count(),
+                event.round(), registration, FairPlay.source(event), evidence == null ? null : Router.json.toJson(evidence),
+                evidence == null ? 0 : evidence.reporter(), FairPlay.weight(sql, registration, evidence, time),
+                evidence != null && evidence.mask() != 0 ? "PENDING" : "OBSERVED");
     }
 
     /**
@@ -292,6 +303,7 @@ final class Analytics {
         sql.update("DELETE FROM telemetry_minute WHERE bucket < ?", cutoff);
         sql.update("DELETE FROM telemetry_hour WHERE bucket < ?", cutoff);
         sql.update("DELETE FROM telemetry_events WHERE happened < ?", cutoff);
+        sql.update("DELETE FROM fair_matches WHERE happened < ?", cutoff);
         sql.update("DELETE FROM player_activity WHERE last_seen < ?", cutoff);
     }
 

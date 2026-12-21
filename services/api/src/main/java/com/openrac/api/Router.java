@@ -98,6 +98,10 @@ final class Router {
 
     private String operation(Input input) {
         String path = input.path;
+        if (path.matches("/v1/fairplay/flags/[1-9][0-9]{0,17}/(review|evidence)")) {
+            input.target = input.parts[2];
+            path = "/v1/fairplay/flags/{}/" + input.parts[3];
+        }
         if (input.method.equals("POST") && input.path.matches("/v1/admins/[1-9][0-9]{0,17}/totp/reset")) {
             input.target = input.parts[1];
             return "RESET_TOTP";
@@ -135,6 +139,9 @@ final class Router {
             case "GET /v1/matches/{}" -> "MATCH";
             case "GET /v1/analytics/{}" -> "ANALYTICS";
             case "GET /v1/fairplay/events" -> "FAIRPLAY";
+            case "GET /v1/fairplay/flags" -> "FAIRPLAY_FLAGS";
+            case "GET /v1/fairplay/flags/{}/evidence" -> "FAIRPLAY_EVIDENCE";
+            case "POST /v1/fairplay/flags/{}/review" -> "FAIRPLAY_REVIEW";
             case "GET /v1/audit" -> "AUDIT";
             case "GET /v1/admins" -> "ADMINS";
             case "POST /v1/admins" -> "GRANT";
@@ -153,7 +160,7 @@ final class Router {
      */
 
     private Object dispatch(Input input, Sql sql, Auth.Principal actor) {
-        if (!Set.of("ROOMS", "AUDIT", "PLAYERS", "MATCHES", "FAIRPLAY", "ANALYTICS").contains(input.action)) input.query();
+        if (!Set.of("ROOMS", "AUDIT", "PLAYERS", "MATCHES", "FAIRPLAY", "FAIRPLAY_FLAGS", "ANALYTICS").contains(input.action)) input.query();
 
         return switch (input.action) {
             case "ME" -> actor.me();
@@ -187,6 +194,9 @@ final class Router {
             case "UNBAN" -> Moderation.revoke(input, sql, actor);
             case "AUDIT" -> Moderation.audit(input, sql);
             case "PLAYERS", "PLAYER", "MATCHES", "MATCH", "FAIRPLAY" -> new History(sql, storage.memory(), live).query(input);
+            case "FAIRPLAY_FLAGS" -> FairPlay.flags(input, sql, live);
+            case "FAIRPLAY_EVIDENCE" -> FairPlay.evidence(input, sql, live);
+            case "FAIRPLAY_REVIEW" -> FairPlay.review(input, sql, actor);
             case "ANALYTICS" -> Analytics.query(sql, input);
             case "STREAM" -> Map.of("ready", true);
             case "CATALOG" -> Names.catalog();
