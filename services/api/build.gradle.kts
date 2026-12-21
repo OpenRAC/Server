@@ -19,9 +19,16 @@ dependencies {
     implementation(libs.gson)
     implementation(libs.netty.codec.http)
     testImplementation(testFixtures(project(":common")))
+    testImplementation(project(":server"))
 }
 
 tasks {
+    // MODE and the hub address are process-wide constants.
+    test {
+        forkEvery = 1
+        maxParallelForks = 1
+    }
+
     named<JavaExec>("run") {
         workingDir = rootProject.projectDir
     }

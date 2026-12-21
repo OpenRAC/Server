@@ -1,0 +1,115 @@
+package com.openrac.api;
+
+import at.favre.lib.crypto.bcrypt.BCrypt;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+
+import com.openrac.hub.accounts.Account;
+import com.openrac.hub.accounts.PostgresAccountStore;
+import com.openrac.hub.database.Database;
+import com.openrac.hub.database.Sql;
+import com.openrac.hub.stats.PostgresStatsStore;
+import com.openrac.identity.ServerKey;
+import com.openrac.net.packets.model.Admin;
+import com.openrac.net.packets.model.GameResult;
+
+import java.security.KeyPairGenerator;
+import java.time.Clock;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+/** Exercises the same API SQL against the hub's real Flyway schema. */
+
+@DisplayName("PostgreSQL administration")
+class DatabaseTests {
+    @Nested
+    @DisplayName("PostgreSQL persistence")
+    class PersistenceTests {
+        @Test
+        @DisplayName("Enrollment survives restart, history joins scoreboards, and the audit rejects modification")
+        void testPersistence() throws Exception {
+            String url = System.getenv("TEST_DATABASE_URL");
+            Assumptions.assumeTrue(url != null && !url.isBlank());
+            String user = System.getenv().getOrDefault("TEST_DATABASE_USER", "openrac");
+            String pass = System.getenv().getOrDefault("TEST_DATABASE_PASSWORD", "");
+            ServerKey key = new ServerKey.Jdk(KeyPairGenerator.getInstance("Ed25519").generateKeyPair());
+            String username = UUID.randomUUID().toString().substring(0, 15);
+            String password = Factors.token().substring(0, 28);
+            long id;
+            String authorization;
+            try (Database database = new Database(url, user, pass, 2)) {
+                Sql sql = new Sql(database.getPool());
+                Account account = new PostgresAccountStore(sql).create(username, BCrypt.withDefaults().hashToString(4, password.toCharArray()));
+                id = account.id();
+                Operators.change(sql, null, id, Role.OWNER, null);
+                PostgresStatsStore stats = new PostgresStatsStore(sql);
+                stats.recordGame("LOCAL", "Test", new GameResult("rac3-60-1", "Game", 2, 44, 75, 1,
+                        List.of(new GameResult.Player(id, username, 1, 1, 0, 20, true))));
+                stats.writeLadder(account, "rac3-60-1", 1, new int[]{20});
+            }
+
+            try (Storage storage = new Storage(url, user, pass)) {
+                Router router = new Router(storage, key, new Link(), Clock.systemUTC());
+                JsonObject login = post(router, "", "auth/login", Map.of("username", username, "password", password));
+                JsonObject result = post(router, "", "auth/totp/setup", Map.of("challenge", login.get("challenge").getAsString(),
+                        "code", Factors.code(ApiTests.seed(login), System.currentTimeMillis() / 30_000)));
+                authorization = "Bearer " + result.get("token").getAsString();
+            }
+            try (Storage storage = new Storage(url, user, pass)) {
+                Router router = new Router(storage, key, new Link(), Clock.systemUTC());
+                router.live.poll();
+                Assertions.assertTrue(router.live.online());
+                post(router, authorization, "players/" + id + "/notes", Map.of("note", "Test"));
+                post(router, authorization, "bans", Map.of("target", "account", "value", Long.toString(id), "duration", 60, "reason", "Test"));
+                for (String path : List.of("auth/me", "players?q=" + username, "players/" + id, "matches?map=44", "admins", "audit",
+                        "bans", "settings", "analytics/concurrency", "fairplay/events", "overview")) {
+                    Router.Response response = router.handle("GET", "/v1/" + path, "127.0.0.1", authorization, false, "");
+                    Assertions.assertEquals(200, response.status(), path);
+                }
+                Assertions.assertThrows(IllegalStateException.class, () -> storage.sql.update("UPDATE admin_audit SET result = ? WHERE FALSE", "ALTERED"));
+                Assertions.assertThrows(IllegalStateException.class, () -> storage.sql.update("DELETE FROM admin_audit WHERE FALSE"));
+            }
+        }
+    }
+
+    private JsonObject post(Router router, String auth, String path, Object body) {
+        Router.Response response = router.handle("POST", "/v1/" + path, "127.0.0.1", auth, true, Router.json.toJson(body));
+        Assertions.assertEquals(200, response.status(), path);
+        return JsonParser.parseString(response.body()).getAsJsonObject();
+    }
+
+    /** Empty registration list, with an authenticated link. */
+
+    private static final class Link implements HubLink {
+        /**
+         * @param after Ignored event cursor.
+         * @return An idle hub.
+         */
+
+        @Override
+        public Admin.Snapshot snapshot(long after) {
+            return new Admin.Snapshot("test", List.of(), List.of(), List.of());
+        }
+
+        /**
+         * @param command Policy to apply.
+         * @return Success.
+         */
+
+        @Override
+        public String execute(Admin.Command command) {
+            return "OK";
+        }
+
+        /** No services are held. */
+
+        @Override
+        public void close() {}
+    }
+}

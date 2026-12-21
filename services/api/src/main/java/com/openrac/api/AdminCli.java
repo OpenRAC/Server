@@ -100,7 +100,7 @@ public final class AdminCli {
         return Path.of(Environment.getString("TLS_DIRECTORY", "data/tls"), "api", "local", "roles.sock");
     }
 
-    private static String local(String[] fields) throws IOException {
+    static String local(String[] fields) throws IOException {
         try (SocketChannel channel = SocketChannel.open(UnixDomainSocketAddress.of(path()))) {
             DataOutputStream output = new DataOutputStream(Channels.newOutputStream(channel));
             for (String field : fields) output.writeUTF(field);

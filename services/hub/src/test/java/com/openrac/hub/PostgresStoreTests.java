@@ -1,6 +1,8 @@
 package com.openrac.hub;
 
 import org.flywaydb.core.Flyway;
+import org.flywaydb.core.api.configuration.FluentConfiguration;
+import org.flywaydb.database.postgresql.PostgreSQLConfigurationExtension;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
@@ -111,7 +113,11 @@ public class PostgresStoreTests {
          */
 
         private Flyway migrateTo(String target) {
-            return Flyway.configure().dataSource(database.getPool()).schemas(SCHEMA).locations("classpath:db/migration").target(target).cleanDisabled(false).load();
+            FluentConfiguration config = Flyway.configure().dataSource(database.getPool()).schemas(SCHEMA)
+                    .locations("classpath:db/migration").target(target).cleanDisabled(false);
+            // Embedded PostgreSQL multiplexes sessions over one transaction at a time.
+            config.getConfigurationExtension(PostgreSQLConfigurationExtension.class).setTransactionalLock(false);
+            return config.load();
         }
 
         @Test

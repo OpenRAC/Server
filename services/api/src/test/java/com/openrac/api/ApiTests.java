@@ -1,0 +1,396 @@
+package com.openrac.api;
+
+import at.favre.lib.crypto.bcrypt.BCrypt;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+
+import com.openrac.hub.accounts.Account;
+import com.openrac.hub.accounts.AccountController;
+import com.openrac.hub.accounts.MemoryAccountStore;
+import com.openrac.hub.database.Sql;
+import com.openrac.identity.PlayerKeys;
+import com.openrac.identity.ServerKey;
+import com.openrac.net.packets.DiscRegion;
+import com.openrac.net.packets.MatchState;
+import com.openrac.net.packets.model.Admin;
+
+import java.security.KeyPairGenerator;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/** Exercises every HTTP resource at the routing boundary with an in-process hub double. */
+
+@DisplayName("Operator resources")
+class ApiTests {
+    private static final String PEER = "192.0.2.7";
+    private final String password = Factors.token().substring(0, 24);
+    private final MutableClock clock = new MutableClock();
+    private final FakeHub hub = new FakeHub();
+    private Storage storage;
+    private Router router;
+    private Sql sql;
+    private String auth = "";
+
+    @BeforeEach
+    void prepare() throws Exception {
+        MemoryAccountStore accounts = new MemoryAccountStore();
+        AccountController.setStore(accounts);
+        String hash = BCrypt.withDefaults().hashToString(4, password.toCharArray());
+        accounts.create("Operator", hash);
+        accounts.create("Player", hash);
+        storage = new Storage("", "", "");
+        sql = storage.sql;
+        Operators.change(sql, null, 1, Role.OWNER, null);
+        router = new Router(storage, new ServerKey.Jdk(KeyPairGenerator.getInstance("Ed25519").generateKeyPair()), hub, clock);
+    }
+
+    @AfterEach
+    void release() {
+        storage.close();
+        AccountController.setStore(new MemoryAccountStore());
+    }
+
+    private JsonObject request(int status, String method, String path, Object body) {
+        Router.Response result = router.handle(method, "/v1/" + path, PEER, auth, true, body == null ? "" : Router.json.toJson(body));
+        Assertions.assertEquals(status, result.status(), method + " " + path);
+        return JsonParser.parseString(result.body()).getAsJsonObject();
+    }
+
+    private JsonObject get(String path) {
+        return request(200, "GET", path, null);
+    }
+
+    private JsonObject post(String path, Object body) {
+        return request(200, "POST", path, body);
+    }
+
+    private JsonObject password() {
+        return post("auth/login", Map.of("username", "Operator", "password", password));
+    }
+
+    private JsonObject enroll() {
+        JsonObject first = password();
+        Assertions.assertEquals("totp_setup_required", first.get("status").getAsString());
+        String code = Factors.code(seed(first), clock.millis() / 30_000);
+        JsonObject session = post("auth/totp/setup", Map.of("challenge", first.get("challenge").getAsString(), "code", code));
+        auth = "Bearer " + session.get("token").getAsString();
+        return session;
+    }
+
+    static byte[] seed(JsonObject login) {
+        String secret = login.get("provisioningUri").getAsString().split("secret=")[1].split("&")[0];
+        byte[] decoded = new byte[20];
+        int used = 0;
+        int group = 0;
+        int index = 0;
+        for (char symbol : secret.toCharArray()) {
+            group = group << 5 | "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".indexOf(symbol);
+            used += 5;
+            if (used >= 8) {
+                used -= 8;
+                decoded[index++] = (byte) (group >> used);
+            }
+        }
+        return decoded;
+    }
+
+    private void role(Role role) {
+        sql.update("UPDATE admin_roles SET role_name = ? WHERE account_id = 1", role.name());
+    }
+
+    @Nested
+    @DisplayName("Password, second factor and expiry")
+    class AuthenticationTests {
+        @Test
+        @DisplayName("Public endpoints, missing header, missing bearer, input types and audit failures")
+        void testAccess() {
+            Assertions.assertEquals("MEMORY", get("health").get("db").getAsString());
+            Assertions.assertTrue(get("version").has("api"));
+            request(401, "GET", "auth/me", null);
+            Assertions.assertEquals(403, router.handle("POST", "/v1/auth/login", PEER, "", false, "{}").status());
+            Assertions.assertEquals(422, router.handle("POST", "/v1/auth/login", PEER, "", true, "{\"a\":1,\"a\":2}").status());
+            request(401, "POST", "auth/login", Map.of("username", "Player", "password", password));
+            request(401, "POST", "auth/login", Map.of("username", "Operator", "password", Factors.token()));
+            Assertions.assertEquals(4, sql.queryOne("SELECT count(*) FROM admin_audit", row -> row.getInt(1)).intValue());
+        }
+
+        @Test
+        @DisplayName("Recovery and TOTP are single use and challenge failures consume the challenge")
+        void testFactors() {
+            JsonObject first = password();
+            byte[] seed = seed(first);
+            String code = Factors.code(seed, clock.millis() / 30_000);
+            JsonObject second = post("auth/totp/setup", Map.of("challenge", first.get("challenge").getAsString(), "code", code));
+            String recovery = second.getAsJsonArray("recoveryCodes").get(0).getAsString();
+            Assertions.assertEquals(10, second.getAsJsonArray("recoveryCodes").size());
+            JsonObject login = password();
+            Assertions.assertEquals("totp_required", login.get("status").getAsString());
+            String challenge = login.get("challenge").getAsString();
+            request(401, "POST", "auth/totp", Map.of("challenge", challenge, "code", code));
+            request(401, "POST", "auth/totp", Map.of("challenge", challenge, "code", recovery));
+            post("auth/totp", Map.of("challenge", password().get("challenge").getAsString(), "code", recovery));
+            request(401, "POST", "auth/totp", Map.of("challenge", password().get("challenge").getAsString(), "code", recovery));
+            clock.now += 30_000;
+            post("auth/totp", Map.of("challenge", password().get("challenge").getAsString(), "code", Factors.code(seed, clock.millis() / 30_000)));
+            Assertions.assertFalse(sql.queryOne("SELECT sealed_seed FROM admin_totp", row -> row.getString(1)).contains(Factors.base32(seed)));
+            Assertions.assertEquals(9, sql.queryOne("SELECT count(*) FROM admin_recovery_codes", row -> row.getInt(1)).intValue());
+        }
+
+        @Test
+        @DisplayName("Logout, idle timeout, maximum age and hashed bearer storage")
+        void testSession() {
+            enroll();
+            String stored = sql.queryOne("SELECT token_hash FROM admin_sessions", row -> row.getString(1));
+            Assertions.assertTrue(Factors.equal(PlayerKeys.hash(auth.substring(7)), stored));
+            Assertions.assertEquals("owner", get("auth/me").get("role").getAsString());
+            clock.now += 1_800_000;
+            request(401, "GET", "auth/me", null);
+            sql.update("UPDATE admin_sessions SET issued = ?, touched = ?", clock.now - 43_200_000, clock.now);
+            request(401, "GET", "auth/me", null);
+            sql.update("UPDATE admin_sessions SET issued = ?", clock.now);
+            post("auth/logout", Map.of());
+            request(401, "GET", "auth/me", null);
+        }
+
+        @Test
+        @DisplayName("A password challenge is bound to the peer and expires after five minutes")
+        void testChallenge() {
+            JsonObject login = password();
+            String body = Router.json.toJson(Map.of("challenge", login.get("challenge").getAsString(), "code", Factors.code(seed(login), clock.now / 30_000)));
+            Assertions.assertEquals(401, router.handle("POST", "/v1/auth/totp/setup", "192.0.2.9", "", true, body).status());
+            login = password();
+            clock.now += 300_000;
+            request(401, "POST", "auth/totp/setup", Map.of("challenge", login.get("challenge").getAsString(), "code", Factors.code(seed(login), clock.now / 30_000)));
+        }
+
+        @Test
+        @DisplayName("An account locks across addresses, and one peer cannot spray unrelated names")
+        void testThrottle() {
+            for (int index = 0; index < 5; index++)
+                request(401, "POST", "auth/login", Map.of("username", "Operator", "password", Factors.token()));
+
+            Assertions.assertEquals(429, router.handle("POST", "/v1/auth/login", "192.0.2.9", "", true,
+                    Router.json.toJson(Map.of("username", "operator", "password", password))).status());
+            clock.now += 600_001;
+            enroll();
+            for (int index = 0; index < 30; index++)
+                request(401, "POST", "auth/login", Map.of("username", "Unknown" + index, "password", Factors.token()));
+            request(429, "POST", "auth/login", Map.of("username", "Operator", "password", password));
+        }
+    }
+
+    @Nested
+    @DisplayName("Authorization and live views")
+    class ResourceTests {
+        @BeforeEach
+        void setup() {
+            enroll();
+            router.live.poll();
+            Assertions.assertTrue(router.live.online());
+        }
+
+        @Test
+        @DisplayName("Server, room, session, player, analytics, fair play, audit and settings reads")
+        void testReads() {
+            Assertions.assertEquals(1, get("overview").get("playersOnline").getAsInt());
+            Assertions.assertEquals(1, get("servers").getAsJsonArray("items").size());
+            Assertions.assertTrue(get("servers/1").get("adminActions").getAsBoolean());
+            Assertions.assertEquals(1, get("rooms?server=1&state=STARTED").getAsJsonArray("items").size());
+            Assertions.assertTrue(get("rooms/1-ABCDEF").has("timeline"));
+            Assertions.assertTrue(get("sessions/live").getAsJsonArray("items").size() > 0);
+            Assertions.assertTrue(get("events/stream").get("ready").getAsBoolean());
+            Assertions.assertEquals(1, get("players?q=Play").getAsJsonArray("items").size());
+            Assertions.assertTrue(get("players/2").has("identityLog"));
+            Assertions.assertTrue(get("players?limit=1").has("nextCursor"));
+            Assertions.assertEquals(1, get("players?cursor=1").getAsJsonArray("items").size());
+            Assertions.assertTrue(get("settings").has("limits"));
+            Assertions.assertTrue(get("admins").has("items"));
+            Assertions.assertTrue(get("audit?action=REVEAL").getAsJsonArray("items").size() > 0);
+            Assertions.assertEquals(1, get("fairplay/events?type=SUSPICIOUS").getAsJsonArray("items").size());
+            Assertions.assertEquals(1, get("fairplay/events?type=REFUSAL").getAsJsonArray("items").size());
+            Assertions.assertEquals(5, get("analytics/refusals?bucket=minute&group=channel").getAsJsonArray("items").get(0).getAsJsonObject().get("value").getAsInt());
+            Assertions.assertEquals(1, get("analytics/peak_players?bucket=hour").getAsJsonArray("items").size());
+            Assertions.assertEquals(1, get("analytics/chat?bucket=day").getAsJsonArray("items").size());
+            request(404, "GET", "analytics/other", null);
+            request(422, "GET", "rooms?limit=0", null);
+            request(422, "GET", "matches?from=bad", null);
+            request(404, "GET", "players/999", null);
+            request(404, "GET", "servers/999", null);
+            request(404, "GET", "matches/999", null);
+        }
+
+        @Test
+        @DisplayName("Role hierarchy, session revocation and last owner")
+        void testRoles() {
+            Map<String, Object> grant = Map.of("account", 2, "role", "admin");
+            post("admins", grant);
+            role(Role.ADMIN);
+            request(403, "POST", "admins", grant);
+            request(403, "DELETE", "admins", Map.of("account", 2));
+            role(Role.OWNER);
+            request(403, "DELETE", "admins", Map.of("account", 1));
+            Assertions.assertThrows(Problem.class, () -> Operators.change(sql, null, 1, null, null));
+            sql.update("INSERT INTO admin_sessions VALUES (?, ?, ?, ?)", PlayerKeys.hash(Factors.token()), 2, clock.now, clock.now);
+            request(200, "DELETE", "admins", Map.of("account", 2));
+            Assertions.assertEquals(0, sql.queryOne("SELECT count(*) FROM admin_sessions WHERE account_id = 2", row -> row.getInt(1)).intValue());
+            Operators.change(sql, null, 2, Role.OWNER, null);
+            role(Role.ADMIN);
+            request(403, "POST", "admins", Map.of("account", 2, "role", "viewer"));
+            for (Role role : Role.values()) {
+                role(role);
+                Assertions.assertEquals(role.permissions().size(), get("auth/me").getAsJsonArray("permissions").size());
+                for (Role.Permission permission : Role.Permission.values())
+                    Assertions.assertEquals(role.ordinal() >= permission.minimum.ordinal(), role.allows(permission));
+            }
+        }
+
+        @Test
+        @DisplayName("A viewer never sees peer addresses or IP ban values")
+        void testViewer() {
+            post("bans", Map.of("target", "ip", "value", PEER, "duration", 60, "reason", "Policy"));
+            role(Role.VIEWER);
+            for (String path : List.of("servers", "rooms", "rooms/1-ABCDEF", "sessions/live", "players/2", "audit", "bans"))
+                Assertions.assertFalse(get(path).toString().contains(PEER), path);
+            for (String path : List.of("bans", "players/2/mute", "players/2/notes", "servers/1/drain", "servers/1/notice", "rooms/1-ABCDEF/close",
+                    "rooms/1-ABCDEF/members/2/kick", "admins")) request(403, "POST", path, Map.of());
+
+            request(403, "GET", "admins", null);
+            request(403, "PATCH", "settings", Map.of("maintenance", true));
+        }
+
+        @Test
+        @DisplayName("Moderation requires reasons, enforces seven days and synchronizes policy")
+        void testModeration() {
+            role(Role.MODERATOR);
+            String kick = "rooms/1-ABCDEF/members/2/kick";
+            request(422, "POST", kick, Map.of());
+            post(kick, Map.of("reason", "Flood"));
+            Assertions.assertEquals(9, hub.last.session());
+            post("servers/1/notice", Map.of("message", "Welcome"));
+            post("players/2/notes", Map.of("note", "Review"));
+            post("players/2/mute", Map.of("duration", 60, "voice", false));
+            Assertions.assertTrue(hub.last.policy().limits(2, "", null).chat() > 0);
+            Assertions.assertEquals(1, get("players/2").getAsJsonArray("notes").size());
+            request(422, "POST", "bans", Map.of("target", "account", "value", "2", "duration", 3));
+            request(403, "POST", "bans", Map.of("target", "account", "value", "2", "duration", 604801, "reason", "Flood"));
+            String ban = post("bans", Map.of("target", "account", "value", "2", "duration", 604800, "reason", "Flood")).get("id").getAsString();
+            Assertions.assertTrue(hub.last.policy().limits(2, "", null).banned());
+            request(200, "DELETE", "bans/" + ban, Map.of("reason", "Resolved"));
+            Assertions.assertFalse(hub.last.policy().limits(2, "", null).banned());
+            request(403, "POST", "rooms/1-ABCDEF/close", Map.of("reason", "Maintenance"));
+            request(403, "POST", "servers/1/drain", Map.of());
+            String key = PlayerKeys.hash(Factors.token());
+            Map<String, Object> permanent = Map.of("target", "player_key", "value", key, "permanent", true, "reason", "Review");
+            request(403, "POST", "bans", permanent);
+            role(Role.ADMIN);
+            post("bans", permanent);
+            Assertions.assertTrue(hub.last.policy().limits(0, key, null).banned());
+            post("rooms/1-ABCDEF/close", Map.of("reason", "Maintenance"));
+            post("servers/1/drain", Map.of());
+            request(403, "PATCH", "settings", Map.of("signupsOpen", false));
+            role(Role.OWNER);
+            request(200, "PATCH", "settings", Map.of("signupsOpen", false, "maintenance", true, "maintenanceMessage", "Down",
+                    "limits", Map.of("maxRooms", 5)));
+            Assertions.assertTrue(hub.last.policy().settings().maintenance());
+            Assertions.assertEquals(5, hub.last.policy().settings().maxRooms());
+            Assertions.assertFalse(hub.last.policy().settings().signupsOpen());
+        }
+
+        @Test
+        @DisplayName("A reporting-only server refuses actions, matches and rollups survive a room ending")
+        void testHistory() {
+            hub.active = false;
+            router.live.poll();
+            request(409, "POST", "servers/1/drain", Map.of());
+            JsonObject match = get("matches?game=rac3-60-1&map=44&mode=2").getAsJsonArray("items").get(0).getAsJsonObject();
+            Assertions.assertEquals("FAILED", get("matches/" + match.get("id").getAsString()).get("integrity").getAsString());
+            long later = System.currentTimeMillis() + 92 * Analytics.DAY;
+            Analytics.rollup(sql, later, Analytics.DAY);
+            for (String table : Set.of("telemetry_minute", "telemetry_hour", "telemetry_events", "player_activity"))
+                Assertions.assertEquals(0, sql.queryOne("SELECT count(*) FROM " + table, row -> row.getInt(1)).intValue());
+            Assertions.assertTrue(sql.queryOne("SELECT count(*) FROM admin_audit", row -> row.getInt(1)) > 0);
+        }
+    }
+
+    /** A deterministic session clock leaves TOTP tests independent of wall time. */
+
+    private static final class MutableClock extends Clock {
+        long now = System.currentTimeMillis();
+
+        /** @return UTC for every session. */
+
+        @Override
+        public ZoneId getZone() {
+            return ZoneId.of("UTC");
+        }
+
+        /**
+         * @param zone Ignored for absolute deadlines.
+         * @return This test clock.
+         */
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            return this;
+        }
+
+        /** @return Current simulated time. */
+
+        @Override
+        public Instant instant() {
+            return Instant.ofEpochMilli(now);
+        }
+    }
+
+    /** A server that reports one player, closes its match, then disables actions. */
+
+    private static final class FakeHub implements HubLink {
+        boolean active = true;
+        Admin.Command last;
+
+        /**
+         * @param after Last ingested event sequence.
+         * @return Two events only on the first poll.
+         */
+
+        @Override
+        public Admin.Snapshot snapshot(long after) {
+            long now = System.currentTimeMillis();
+            Admin.Room room = new Admin.Room("ABCDEF", "rac3-60-1", 44, 2, 9, 1, MatchState.STARTED, 8, "", "", now - 5000);
+            Admin.Member player = new Admin.Member(9, 2, "Player", PEER, "", "1", "", DiscRegion.PAL, "NONE", room.code(), now, now, 7, 1, true, 8, 2,
+                    10, 8, Map.of("INVALID", 5L), "MISMATCH", 3, 2, 1, false);
+            Admin.Report report = new Admin.Report(100, 1, false, List.of(player), active ? List.of(room) : List.of(), List.of());
+            Admin.Server server = new Admin.Server(1, "Test", "LOCAL", PEER, 7770, "1", Admin.TELEMETRY_V1 | (active ? Admin.ACTIONS : 0), false, 1, 1, now, report);
+            List<Admin.Entry> events = List.of(
+                    new Admin.Entry(1, 1, new Admin.Event(Admin.Kind.REFUSAL, room.code(), 2, 9, "INVALID", "OTHER", 5, 0, now)),
+                    new Admin.Entry(2, 1, new Admin.Event(Admin.Kind.INTEGRITY, room.code(), 2, 9, "MISMATCH", "", 1, 1, now)));
+            return new Admin.Snapshot("boot", List.of(server), List.of(), after == 0 ? events : List.of());
+        }
+
+        /**
+         * @param command Captured operation.
+         * @return A positive acknowledgement.
+         */
+
+        @Override
+        public String execute(Admin.Command command) {
+            last = command;
+            return "OK";
+        }
+
+        /** No network resources are held. */
+
+        @Override
+        public void close() {}
+    }
+}

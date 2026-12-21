@@ -1,0 +1,208 @@
+package com.openrac.api;
+
+import at.favre.lib.crypto.bcrypt.BCrypt;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.io.TempDir;
+
+import com.openrac.hub.accounts.AccountController;
+import com.openrac.hub.accounts.MemoryAccountStore;
+import com.openrac.identity.PlayerKeys;
+import com.openrac.identity.ServerKey;
+import com.openrac.net.packets.Opcodes;
+import com.openrac.net.packets.Packets;
+import com.openrac.net.packets.model.Admin;
+import com.openrac.net.packets.model.InputBuffer;
+import com.openrac.net.packets.model.OutgoingPacket;
+import com.openrac.net.packets.out.AccountPacket;
+import com.openrac.net.packets.out.AdminPacket;
+import com.openrac.net.packets.out.HelloPacket;
+import com.openrac.net.packets.out.PartyPacket;
+import com.openrac.server.Server;
+import com.openrac.system.Environment;
+
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.InputStream;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.KeyPairGenerator;
+import java.security.KeyStore;
+import java.security.cert.CertificateFactory;
+import java.time.Instant;
+import java.util.Map;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLSocket;
+import javax.net.ssl.TrustManagerFactory;
+
+/** Exercises real TLS handshakes, admission, reports, live reads and enforcement. */
+
+@DisplayName("Full local network")
+class NetworkTests {
+    @TempDir
+    Path root;
+    private int apiPort;
+    private int hubPort;
+    private int gamePort;
+    private String bearer = "";
+
+    @Nested
+    @DisplayName("One hub, region and admin API")
+    class ServiceTests {
+        @Test
+        @Timeout(60)
+        @DisplayName("TLS client appears live, gets kicked, then cannot reuse a banned account")
+        void testNetwork() throws Exception {
+            try (ServerSocket first = new ServerSocket(0); ServerSocket second = new ServerSocket(0); ServerSocket third = new ServerSocket(0)) {
+                apiPort = first.getLocalPort();
+                hubPort = second.getLocalPort();
+                gamePort = third.getLocalPort();
+            }
+            Path directory = Path.of("").toAbsolutePath().relativize(root.toAbsolutePath());
+            Environment.load(new String[]{"--mode", "all", "--api-port", Integer.toString(apiPort), "--hub-port", Integer.toString(hubPort),
+                    "--port", Integer.toString(gamePort), "--region-report-seconds", "1", "--tls-directory", directory.toString(),
+                    "--names-export", directory.resolve("names").toString(), "--database-url", "", "--tls-cert", "", "--tls-key", "", "--allow-plain", "true"});
+            MemoryAccountStore accounts = new MemoryAccountStore();
+            AccountController.setStore(accounts);
+            String password = Factors.token().substring(0, 24);
+            String hash = BCrypt.withDefaults().hashToString(4, password.toCharArray());
+            accounts.create("Operator", hash);
+            accounts.create("Player", hash);
+            String credential = Factors.token();
+            accounts.addSession(PlayerKeys.hash(credential), 2, Instant.now().plusSeconds(120));
+
+            Server server = new Server();
+            try {
+                server.start("127.0.0.1", gamePort);
+                Assertions.assertEquals("OK", AdminCli.local(new String[]{"grant", "Operator", "owner", ""}));
+                Assertions.assertTrue(AdminCli.local(new String[]{"list", "", "", ""}) .contains("Operator"));
+                unauthorized();
+                JsonObject login = https("auth/login", Map.of("username", "Operator", "password", password));
+                JsonObject session = https("auth/totp/setup", Map.of("challenge", login.get("challenge").getAsString(),
+                        "code", Factors.code(ApiTests.seed(login), System.currentTimeMillis() / 30_000)));
+                bearer = session.get("token").getAsString();
+                Assertions.assertEquals("owner", https("auth/me", null).get("role").getAsString());
+
+                try (Socket player = socket("server", gamePort)) {
+                    authenticate(player, credential);
+                    send(player, new PartyPacket(Opcodes.Party.CREATE));
+                    Assertions.assertEquals(Opcodes.Party.INFO.ordinal(), receive(player, Packets.PARTY).readUnsignedByte());
+                    JsonObject room = waitForRoom();
+                    Assertions.assertEquals(2, room.getAsJsonArray("members").get(0).getAsJsonObject().get("account").getAsLong());
+                    Assertions.assertEquals(2, https("sessions/live", null).getAsJsonArray("items").get(0).getAsJsonObject().get("account").getAsLong());
+                    String id = room.get("id").getAsString();
+                    Assertions.assertTrue(https("rooms/" + id + "/members/2/kick", Map.of("reason", "Network test")).get("ok").getAsBoolean());
+                    Assertions.assertEquals(Opcodes.Party.KICKED.ordinal(), receive(player, Packets.PARTY).readUnsignedByte());
+                    send(player, new PartyPacket(Opcodes.Party.CREATE));
+                    receive(player, Packets.PARTY);
+                    https("bans", Map.of("target", "account", "value", "2", "duration", 60, "reason", "Test enforcement"));
+                    Assertions.assertEquals(-1, player.getInputStream().read());
+                }
+                try (Socket denied = socket("server", gamePort)) {
+                    hello(denied);
+                    send(denied, new AccountPacket(Opcodes.Account.TOKEN, credential));
+                    Assertions.assertEquals(Opcodes.Error.SESSION_INVALID.ordinal(), receive(denied, Packets.ERROR).readUnsignedByte());
+                }
+            } finally {
+                server.stop();
+            }
+        }
+    }
+
+    private JsonObject waitForRoom() throws Exception {
+        for (int attempt = 0; attempt < 60; attempt++) {
+            if (https("health", null).get("hub").getAsString().equals("UP")) {
+                JsonArray rooms = https("rooms", null).getAsJsonArray("items");
+                if (!rooms.isEmpty()) return rooms.get(0).getAsJsonObject();
+            }
+            Thread.sleep(200);
+        }
+        throw new AssertionError("No region report reached the API.");
+    }
+
+    private void unauthorized() throws Exception {
+        try (Socket plain = new Socket("127.0.0.1", hubPort)) {
+            plain.setSoTimeout(3000);
+            send(plain, new AdminPacket(Admin.Op.BEGIN));
+            Assertions.assertEquals(-1, plain.getInputStream().read());
+        }
+        try (Socket link = socket("hub", hubPort)) {
+            send(link, new AdminPacket(Admin.Op.BEGIN));
+            InputBuffer challenge = receive(link, Packets.ADMIN);
+            Assertions.assertEquals(Admin.Op.CHALLENGE, AdminPacket.opcode(challenge));
+            ServerKey unknown = new ServerKey.Jdk(KeyPairGenerator.getInstance("Ed25519").generateKeyPair());
+            String proof = unknown.sign((Admin.DOMAIN + challenge.readString()).getBytes(StandardCharsets.UTF_8));
+            send(link, new AdminPacket(Admin.Op.PROOF, unknown.publicKey(), proof));
+            Assertions.assertEquals(-1, link.getInputStream().read());
+        }
+        try (Socket plain = new Socket("127.0.0.1", apiPort)) {
+            plain.setSoTimeout(3000);
+            plain.getOutputStream().write("GET /v1/health HTTP/1.1\r\nHost: localhost\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
+            Assertions.assertTrue(new String(plain.getInputStream().readAllBytes(), StandardCharsets.US_ASCII).startsWith("HTTP/1.1 426"));
+        }
+    }
+
+    private void hello(Socket client) throws Exception {
+        send(client, new HelloPacket("1", "Player"));
+        receive(client, Packets.HELLO);
+        receive(client, Packets.UDP);
+    }
+
+    private void authenticate(Socket client, String token) throws Exception {
+        hello(client);
+        send(client, new AccountPacket(Opcodes.Account.TOKEN, token));
+        Assertions.assertEquals(Opcodes.Account.LOGGED_IN.ordinal(), receive(client, Packets.ACCOUNT).readUnsignedByte());
+    }
+
+    private void send(Socket socket, OutgoingPacket packet) throws Exception {
+        DataOutputStream out = new DataOutputStream(socket.getOutputStream());
+        out.writeInt(packet.size());
+        out.write(packet.toByteArray());
+        out.flush();
+    }
+
+    private InputBuffer receive(Socket socket, Packets expected) throws Exception {
+        DataInputStream in = new DataInputStream(socket.getInputStream());
+        InputBuffer frame = new InputBuffer(in.readNBytes(in.readInt()));
+        Assertions.assertEquals(expected.ordinal(), frame.readUnsignedByte());
+        return frame;
+    }
+
+    private SSLSocket socket(String service, int port) throws Exception {
+        KeyStore pins = KeyStore.getInstance(KeyStore.getDefaultType());
+        pins.load(null, null);
+        try (InputStream input = Files.newInputStream(root.resolve(service + "/public/cert.pem"))) {
+            pins.setCertificateEntry(service, CertificateFactory.getInstance("X.509").generateCertificate(input));
+        }
+        TrustManagerFactory trust = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+        trust.init(pins);
+        SSLContext context = SSLContext.getInstance("TLSv1.3");
+        context.init(null, trust.getTrustManagers(), null);
+        SSLSocket socket = (SSLSocket) context.getSocketFactory().createSocket("127.0.0.1", port);
+        socket.setSoTimeout(6000);
+        socket.startHandshake();
+        return socket;
+    }
+
+    private JsonObject https(String path, Object request) throws Exception {
+        try (Socket socket = socket("api", apiPort)) {
+            String body = request == null ? "" : Router.json.toJson(request);
+            String method = request == null ? "GET" : "POST";
+            String headers = method + " /v1/" + path + " HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer " + bearer
+                    + "\r\nX-OpenRAC-Admin: 1\r\nContent-Type: application/json\r\nContent-Length: " + body.length() + "\r\n\r\n";
+            socket.getOutputStream().write((headers + body).getBytes(StandardCharsets.UTF_8));
+            String response = new String(socket.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            Assertions.assertTrue(response.startsWith("HTTP/1.1 200"), path);
+            return JsonParser.parseString(response.split("\r\n\r\n", 2)[1]).getAsJsonObject();
+        }
+    }
+}
