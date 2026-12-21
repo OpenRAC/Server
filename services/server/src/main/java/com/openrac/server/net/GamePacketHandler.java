@@ -28,6 +28,7 @@ import java.util.concurrent.TimeUnit;
 
 public class GamePacketHandler extends PacketHandler {
     private Connection connection;
+    private boolean discovery;
 
     /**
      * Wraps the connection as soon as the handler joins its pipeline, which can be after it is
@@ -121,6 +122,9 @@ public class GamePacketHandler extends PacketHandler {
 
     @Override
     protected void route(ChannelHandlerContext ctx, Packets packet, InputBuffer payload) {
+        // Ignore pipelined frames while the single status response drains.
+        if (discovery) return;
+        discovery = packet == Packets.STATUS;
         IncomingPacket incoming = PacketRouter.getGame(packet);
 
         // Server-only packets and the hub's have no business on a player's connection.

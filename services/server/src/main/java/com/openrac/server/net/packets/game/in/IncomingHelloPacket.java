@@ -18,6 +18,7 @@ import com.openrac.net.packets.out.UdpPacket;
 import com.openrac.server.Constants;
 import com.openrac.server.Session;
 import com.openrac.server.SessionRegistry;
+import com.openrac.server.discovery.Status;
 import com.openrac.server.net.Connection;
 import com.openrac.server.net.packets.model.IncomingPacket;
 import com.openrac.utils.Utils;
@@ -48,6 +49,12 @@ public class IncomingHelloPacket extends IncomingPacket {
         // One greeting per connection.
         if (connection.getSession() != null) {
             connection.reject("sent a second hello");
+            return;
+        }
+
+        // A lock applies to old clients too.
+        if (Status.settings().locked()) {
+            connection.reject("tried to join a locked server");
             return;
         }
 
@@ -101,10 +108,13 @@ public class IncomingHelloPacket extends IncomingPacket {
 
         // Shipped clients read hello as it was, so UDP comes separately.
         UdpPacket offer = new UdpPacket(session.getToken(), Constants.PORT, Constants.FEATURES | keyFeature, session.getResumeToken());
+        // Clients consume the final chat byte before checking the discovery policy.
+        if ((features & NetworkConstants.CLIENT_POLICY) != 0) offer.writeString(Status.settings().policy());
         if ((features & NetworkConstants.CLIENT_CHAT) != 0) {
             session.enableChat(keyFeature != 0);
             offer.writeUnsignedByte(NetworkConstants.OFFER_CHAT);
         }
+        Log.debug("Game offer session=" + session.getId() + " clientFlags=" + features);
         session.send(offer);
     }
 

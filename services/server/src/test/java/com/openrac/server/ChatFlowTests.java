@@ -1,6 +1,7 @@
 package com.openrac.server;
 
 import com.openrac.net.NetworkConstants;
+import com.openrac.net.packets.DiscRegion;
 import com.openrac.net.packets.Opcodes;
 import com.openrac.net.packets.Packets;
 import com.openrac.net.packets.model.InputBuffer;
@@ -104,6 +105,38 @@ class ChatFlowTests {
         Assertions.assertEquals(123, echo.readInt());
         Assertions.assertArrayEquals(new byte[]{7}, echo.readRemainingBytes());
         first.assertSilent();
+    }
+
+    private Client gameClient(int flags, DiscRegion region) {
+        Client player = new Client();
+        clients.add(player);
+        HelloPacket hello = new HelloPacket("rac3-online-1", "Player", flags, 1, "12345678", region, 8);
+        hello.writeString("none");
+        player.send(hello);
+        player.readGreeting();
+        return player;
+    }
+
+    @Test
+    void onlySubscribedClientsReceiveCityRostersAndChat() {
+        Client both = gameClient(126, DiscRegion.PAL);
+        Client discovery = gameClient(62, DiscRegion.PAL);
+        Client chatOnly = gameClient(94, DiscRegion.NTSC_U);
+        Client legacy = new Client();
+        clients.add(legacy);
+        legacy.hello("Guest");
+
+        both.send(card("FreeBSD", 0));
+        both.receive(Packets.ROSTER);
+        chatOnly.assertSilent();
+        chatOnly.send(card("FreeBSD", 1));
+        both.receive(Packets.ROSTER);
+        chatOnly.receive(Packets.ROSTER);
+        both.send(chat(0, 1, new byte[]{4}));
+        Assertions.assertEquals(both.id, chatOnly.receive(Packets.CHAT2).readInt());
+        Assertions.assertEquals(both.id, both.receive(Packets.CHAT2).readInt());
+        discovery.assertSilent();
+        legacy.assertSilent();
     }
 
     @Test

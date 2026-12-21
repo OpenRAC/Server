@@ -37,7 +37,8 @@ Every packet is a frame: a 4-byte big-endian length, then the packet id byte, th
 for packets that have one, then the payload. Frames are at most 65,536 bytes, length included.
 Integers are big-endian; a string is a 2-byte length then UTF-8 bytes (-1 for empty).
 
-The first packet must be `HELLO` (or `REGISTER`, from a game server to the hub). Anything malformed,
+The first packet is `HELLO`, a game server’s `REGISTER` to the hub or a launcher’s TLS `STATUS`
+request to a game server. Anything malformed,
 unknown or oversized closes the connection. Names and versions are 1 to 32 characters, chat
 messages 1 to 128 encoded bytes.
 
@@ -55,7 +56,7 @@ messages 1 to 128 encoded bytes.
 | 4 | `ERROR` | server or hub → client, hub → game server | reason byte ([reasons](#error-reasons)) |
 | 5 | `TIME` | client → server or hub | client time long (ms) |
 | | | server or hub → client | the client time echoed, server time long (ms since the server started) |
-| 6 | `UDP` | server or hub → client | UDP token long, UDP port int, [feature bits](#feature-bits) byte, resume token long, optional [chat flags](#text-chat-and-player-cards) byte after negotiated extensions |
+| 6 | `UDP` | server or hub → client | UDP token long, UDP port int, [feature bits](#feature-bits) byte, resume token long, optional [policy hash string](#launcher-discovery-version-1), optional [chat flags](#text-chat-and-player-cards) byte. Sent right after the `HELLO` answer |
 | 7 | `RELAY` | client → server | target id int (0 every other member), opaque bytes to the end of the frame |
 | | | server → client | sender id int, opaque bytes |
 | 8 | `REGIONS` | client → hub | the game family string |
@@ -67,12 +68,40 @@ messages 1 to 128 encoded bytes.
 | 13 | `ACCOUNT` | both | opcode byte, then as [below](#account-opcodes): logins at the hub, and proving them to a game server |
 | 14 | `STATS` | both | opcode byte, then as [below](#stats-opcodes): totals and the game's own ladders, at the hub |
 | 15 | `INTEGRITY` | game client and server | opcode byte and [game data check](#game-data-check) |
-| 17–19 | `CHAT2`, `CARD`, `ROSTER` | game link | [text chat and player cards](#text-chat-and-player-cards) |
+| 16 | `STATUS` | launcher and game server | [TLS discovery](#launcher-discovery-version-1) |
+| 17 | `CHAT2` | both | [lobby, party and team messages](#text-chat-and-player-cards) |
+| 18 | `CARD` | both | [player card and visibility](#text-chat-and-player-cards) |
+| 19 | `ROSTER` | game server → client | [audience and validated seats](#text-chat-and-player-cards) |
 | 20–21 | `SECURE_UDP`, `VOICE_ROSTER` | game link | [secure UDP and party voice](#secure-udp-and-party-voice) |
 | 22 | `RELAY_STATE` | both | [RAC3 movement over TCP](#rac3-movement-over-secure-udp) |
 | 23 | `STATE_GENERATION` | server → client | [RAC3 party generation](#rac3-movement-over-secure-udp) |
+| 24 | `PING` | both | [team markers](#reliable-team-pings) |
 
 `DATA`, `RELAY`, `TIME` and `CHAT` routing is in [game-server.md](game-server.md#routing).
+
+## Launcher discovery (version 1)
+
+STATUS is packet 16 on a fresh game connection after TLS 1.3 authentication. The launcher sends
+a normal big-endian frame with body `10 01` (hex, id and version) instead of HELLO. The server
+answers once and closes. No session, player identity, login proof or UDP datagram is involved.
+Plaintext, other versions, extra bytes and requests after HELLO are refused. Older servers may
+close on this separate connection. Their existing login and city-list packets stay usable.
+
+The reply body is `u8 16, u8 1, u8 flags, i32 players, string name, string region, string rules,
+string privacy, u8 count, string[count] recommendations`. Integers are big-endian, strings have
+signed 16-bit UTF-8 byte lengths (-1 for empty). Bit 0 hides a server except by typed address.
+Bit 1 locks admission. Other bits are reserved. The name is printable ASCII up to 32 bytes, the
+region an existing region code. Both policy fields are required, up to 1024 bytes each. At most
+eight endpoints use host:port or [IPv6]:port. Recommendations stop at one hop. Hidden servers
+provide none. A status frame is bounded to 8192 bytes by the browser.
+
+Discovery identifies the peer by lowercase SHA-256 of the leaf TLS SubjectPublicKeyInfo DER
+obtained from the handshake. The separate Ed25519 player-login key and the certificate file
+hash used for private endpoint pins retain their existing purposes. For clients advertising
+HELLO bit 5 (`CLIENT_POLICY = 32`), the game service appends one string to the TCP-carried UDP
+offer after the 8-byte resume token. It contains lowercase hex SHA-256 of UTF-8 rules, a zero
+byte, then UTF-8 privacy. This lets the client reject a policy change before sending ACCOUNT.
+The hub offer is unchanged. Old clients receive the old offer.
 
 ## PARTY opcodes
 
@@ -142,9 +171,9 @@ Between a client and the hub. Behaviour: [hub.md](hub.md#the-server-list).
 ## ACCOUNT opcodes
 
 See [player keys](player-keys.md) for the exact signed strings and [accounts](accounts.md) for legacy tokens.
-A game sends HELLO flags 94 on the hub and 222 on the extended game link (slots, keep-alive, keys, game data checks and chat), then the relay protocol, build, disc
-and width on both links. The launcher can send just flag 8. Older clients can omit the flags
-and trailer. After the offer, each authenticated service runs its own BEGIN and CHALLENGE.
+The game sends [HELLO flags 126 on the hub and 254 on the game link](#discovery-and-chat-negotiation), relay protocol, build,
+disc, width and mod state on both links. The launcher's hub login sends flag 8 and a full
+trailer with mod state `none`. Older clients can omit the flags and trailer. After the offer, each authenticated service runs its own BEGIN and CHALLENGE.
 Both PROOF and GUEST receive LOGGED_IN with an empty token and created byte 0. The game waits
 for admission before sending party requests. A guest has account id 0 and no stats grant.
 
@@ -246,8 +275,34 @@ The optional byte after the name in `HELLO`. What each promise changes is in
 | 2 | 4 | `CLIENT_KEEPS_ALIVE` | sends `TIME` every few seconds |
 | 3 | 8 | `CLIENT_KEYS` | understands signed challenge and guest logins |
 | 4 | 16 | `CLIENT_INTEGRITY` | accepts game data challenges |
+| 5 | 32 | `CLIENT_POLICY` | requests the policy hash in the game offer |
 | 6 | 64 | `CLIENT_CHAT` | accepts chat, cards and roster snapshots |
 | 7 | 128 | `CLIENT_EXTENDED` | appends a u32 after the mod state |
+
+### Discovery and chat negotiation
+
+The game sends HELLO flags 126 to the hub and 254 to the game server.
+Only the game link appends the extension mask (15) after the mod declaration. The hub ends its TCP `UDP` offer at the
+resume token. The game service appends fields for the requested extensions in the order
+below. The base flags are 30 (slots, keep-alive, keys and integrity).
+
+| Client | HELLO flags | Extra HELLO bits | Game offer after the 8-byte resume token | Related packet IDs |
+|---|---|---|---|---|
+| Both | 126 | `CLIENT_POLICY` 32 and `CLIENT_CHAT` 64 | Policy string, then chat byte (67 bytes) | 16 STATUS, 17 CHAT2, 18 CARD, 19 ROSTER |
+| Discovery only | 62 | `CLIENT_POLICY` 32 | Policy string (66 bytes) | 16 STATUS |
+| Chat only | 94 | `CLIENT_CHAT` 64 | Chat byte (1 byte) | 17 CHAT2, 18 CARD, 19 ROSTER |
+| Neither | 30 or omitted on legacy clients | None | No extra bytes | 2 CHAT for party text |
+
+[STATUS](#launcher-discovery-version-1) runs on a separate TLS connection without HELLO.
+Bit 32 requests the commitment to that policy during game login. The string contains
+`00 40` followed by 64 lowercase hex digits. The client consumes the optional final
+chat byte **before** validating the policy against the approved TLS key. A catalog
+login requires a matching policy even when chat is available. A missing or changed
+policy stops that login before ACCOUNT or CARD.
+
+On legacy routes an older server may omit either extension. A missing chat byte or a
+clear bit 0 selects party CHAT only. With bit 0 set (`OFFER_CHAT = 1`), the first
+[CARD](#text-chat-and-player-cards) after login subscribes the session to chat and rosters.
 
 ## HELLO client details
 

@@ -22,7 +22,7 @@ public enum Packets {
     ACCOUNT,
     STATS,
     INTEGRITY,
-    STATUS, // Reserved for server discovery.
+    STATUS,
     CHAT2,
     CARD,
     ROSTER,
