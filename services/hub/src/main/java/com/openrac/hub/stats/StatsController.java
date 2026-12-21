@@ -33,6 +33,12 @@ public class StatsController {
         channel.writeAndFlush(index);
     }
 
+    /**
+     * @param channel Client connection.
+     * @param family Requested game family.
+     * @return The negotiated ranking source, if any.
+     */
+
     public static Rankings.Source index(Channel channel, String family) {
         return SignedResult.FAMILY.equals(family) ? channel.attr(VERIFIED).get() : null;
     }

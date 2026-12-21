@@ -3,15 +3,20 @@ package com.openrac.server.fairplay;
 import com.openrac.fairplay.Evidence;
 import com.openrac.fairplay.Trust;
 import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.nio.ByteBuffer;
 
+/** Checks traffic silence, idle summaries and sample bounds. */
+
+@DisplayName("Traffic Gaps")
 class TrafficGapsTests {
     private static final long SECOND = 1_000_000_000L;
 
     @Test
-    void networkSilenceIsNotIdleAndASeatIsIndependent() {
+    @DisplayName("Network silence is not idle and aSeat is independent")
+    void testNetworkSilenceIsNotIdleAndASeatIsIndependent() {
         TrafficGaps gaps = new TrafficGaps();
         for (int second = 0; second <= 125; second++) {
             // Cross nanoTime's signed wrap.
@@ -33,7 +38,8 @@ class TrafficGapsTests {
     }
 
     @Test
-    void delayedAndLostPacketsOrMissingInputSummariesDoNotTrigger() {
+    @DisplayName("Delayed and lost packets or missing input summaries do not trigger")
+    void testDelayedAndLostPacketsOrMissingInputSummariesDoNotTrigger() {
         TrafficGaps traffic = new TrafficGaps();
         for (int tick = 0; tick < 600; tick++) {
             long now = tick * SECOND / 2;
@@ -45,7 +51,8 @@ class TrafficGapsTests {
     }
 
     @Test
-    void boundedRowsInDescendingAgeWithAnExactTrigger() {
+    @DisplayName("Bounded rows in descending age with an exact trigger")
+    void testBoundedRowsInDescendingAgeWithAnExactTrigger() {
         byte[] bytes = new byte[61 * 20];
         ByteBuffer wire = ByteBuffer.wrap(bytes);
         for (int i = 0; i < 61; i++) wire.putShort(i * 20, (short) (60000 - 1000 * i));
@@ -61,7 +68,8 @@ class TrafficGapsTests {
     }
 
     @Test
-    void unconfirmedFlagsHaveNoEffect() {
+    @DisplayName("Unconfirmed flags have no effect")
+    void testUnconfirmedFlagsHaveNoEffect() {
         Trust noFlags = new Trust(0, 0, 0, 0, 0, 0, 0);
         Assertions.assertEquals(noFlags.score(), new Trust(0, 0, 100, 0, 0, 0, 0).score());
         Assertions.assertTrue(new Trust(0, 0, 10, 1, 0, 0, 0).score() < noFlags.score());

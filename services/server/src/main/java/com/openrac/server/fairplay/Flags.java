@@ -24,6 +24,11 @@ public final class Flags {
     private TrafficGaps traffic = new TrafficGaps();
     private int generation;
 
+    /**
+     * Configures optional idle observations.
+     * @param detectIdle Whether to evaluate neutral input summaries.
+     */
+
     public Flags(boolean detectIdle) {
         this.detectIdle = detectIdle;
     }

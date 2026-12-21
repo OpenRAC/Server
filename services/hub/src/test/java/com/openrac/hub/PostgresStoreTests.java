@@ -51,6 +51,7 @@ import java.util.UUID;
  * TEST_DATABASE_PASSWORD in the environment. Skipped when they are unset or nothing answers.
  */
 
+@DisplayName("Postgres Store")
 public class PostgresStoreTests {
     private static Database database;
     private static PostgresAccountStore store;
@@ -91,7 +92,8 @@ public class PostgresStoreTests {
 
     /** Exercise BYTEA, unique match ids and durable deletion independently of legacy ladder rows. */
     @Test
-    public void signedResultsSurviveRebuildAndDeletion() throws Exception {
+    @DisplayName("Signed results survive rebuild and deletion")
+    public void testSignedResultsSurviveRebuildAndDeletion() throws Exception {
         String schema = "results_" + UUID.randomUUID().toString().replace("-", "");
         String url = System.getenv("TEST_DATABASE_URL");
         Sql main = new Sql(database.getPool());

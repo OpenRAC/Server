@@ -31,13 +31,27 @@ public final class Ingest implements Rankings.Source {
     private final Set<Long> deleted = new HashSet<>();
     private Rankings rankings = new Rankings();
 
+    /** @return The active hub index, if the service has started. */
+
     public static Ingest current() {
         return current;
     }
 
+    /**
+     * Binds the result handlers to the running hub.
+     * @param ingest Active index or null on shutdown.
+     */
+
     public static void install(Ingest ingest) {
         current = ingest;
     }
+
+    /**
+     * Rebuilds the index from accepted results and tombstones.
+     * @param sql Hub store, or null in memory.
+     * @param trust Accepted issuer history.
+     * @param profiles Current verified directory lookup.
+     */
 
     public Ingest(Sql sql, TrustPolicy trust, Function<String, Profile> profiles) {
         this.sql = sql;
@@ -106,6 +120,11 @@ public final class Ingest implements Rankings.Source {
         return Receipt.STORED;
     }
 
+    /**
+     * Removes shared results and records a deletion floor.
+     * @param account Deleted account id.
+     */
+
     public synchronized void delete(long account) {
         if (account <= 0) return;
         deleted.add(account);
@@ -166,17 +185,39 @@ public final class Ingest implements Rankings.Source {
         return records.get(id);
     }
 
+    /** @return A snapshot of the retained signed envelopes. */
+
     public synchronized List<SignedResult> results() {
         return List.copyOf(records.values());
     }
+
+    /**
+     * @param account Hub account id.
+     * @return The verified totals for an account.
+     */
 
     public synchronized Rankings.Rank rank(long account) {
         return rankings.get(account);
     }
 
+    /**
+     * @param index Statistic column.
+     * @param descending Whether larger values rank first.
+     * @param start First requested position.
+     * @param count Maximum rows.
+     * @return One page of the verified ladder.
+     */
+
     public synchronized LadderPage page(int index, boolean descending, int start, int count) {
         return rankings.page(index, descending, start, count, key -> profiles.apply(key).display());
     }
+
+    /**
+     * @param account Hub account id.
+     * @param index Statistic column.
+     * @param descending Whether larger values rank first.
+     * @return The position and population of the verified ladder.
+     */
 
     public synchronized Position position(long account, int index, boolean descending) {
         return rankings.position(account, index, descending);

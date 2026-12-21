@@ -25,20 +25,37 @@ public record SignedResult(Match match, String signature) {
     public static final String FAMILY = "rac3-60-1";
     public static final String GUEST = "0".repeat(64);
 
+    /** One host election in the match timeline. */
+
     public record Host(int epoch, int client) {}
 
     /** The three mode-specific columns are unsigned bytes in both retail and wide messages. */
     public record Score(int kills, int deaths, int suicides, int first, int second, int third) {
         public static final Score ZERO = new Score(0, 0, 0, 0, 0, 0);
 
+        /**
+         * @param buffer Network-order score bytes.
+         * @return One score in canonical field order.
+         */
+
         public static Score read(ByteBuffer buffer) {
             return new Score(u16(buffer), u16(buffer), u16(buffer), u8(buffer), u8(buffer), u8(buffer));
         }
+
+        /**
+         * Writes one score in canonical field order.
+         * @param buffer Destination buffer.
+         */
 
         public void write(ByteBuffer buffer) {
             buffer.putShort((short) kills).putShort((short) deaths).putShort((short) suicides)
                     .put((byte) first).put((byte) second).put((byte) third);
         }
+
+        /**
+         * @param millis Time present in the match.
+         * @return Whether these counters fit the time played.
+         */
 
         public boolean plausible(long millis) {
             long limit = Math.min(32767, 10 + millis / 200);
@@ -46,16 +63,27 @@ public record SignedResult(Match match, String signature) {
                     && (first | second | third) >>> 8 == 0;
         }
 
+        /**
+         * @param prior Previously accepted score.
+         * @return Whether the cumulative counters could follow the checkpoint.
+         */
+
         public boolean follows(Score prior) {
             return kills >= prior.kills && deaths >= prior.deaths && suicides >= prior.suicides;
         }
     }
 
+    /** The immutable starting identity of a local or guest seat. */
+
     public record Seat(int slot, int client, int local, int team, long account, String root) {
+        /** @return The team or individual slot used to determine a winner. */
+
         public int side() {
             return team < 0 ? slot : team;
         }
     }
+
+    /** Final participation and score of one starting seat. */
 
     public record Row(Seat seat, int played, Participation state, Score score) {}
 
@@ -67,9 +95,13 @@ public record SignedResult(Match match, String signature) {
             roster = List.copyOf(roster);
         }
 
+        /** @return Whether a corroborated final ended the match. */
+
         public boolean complete() {
             return reason != 0;
         }
+
+        /** @return The canonical bytes covered by the issuer signature. */
 
         public byte[] body() {
             ByteBuffer out = ByteBuffer.allocate(Opcodes.RESULT_LIMIT - 64);
@@ -173,10 +205,14 @@ public record SignedResult(Match match, String signature) {
         return tied ? -1 : best;
     }
 
+    /** @return The signed envelope for delivery and storage. */
+
     public byte[] bytes() {
         byte[] body = match.body();
         return ByteBuffer.allocate(body.length + 64).put(body).put(HEX.parseHex(signature)).array();
     }
+
+    /** @return Whether the issuer signed this exact match body. */
 
     public boolean verified() {
         return PlayerKeys.verify(match.issuer, match.body(), signature);

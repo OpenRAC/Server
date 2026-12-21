@@ -27,9 +27,20 @@ public final class HomeStorage {
     private final SecureRandom random = new SecureRandom();
     private SecretKeySpec key;
 
+    /**
+     * Opens the social store.
+     * @param sql Hub database, or null for volatile storage.
+     */
+
     public HomeStorage(Sql sql) {
         this.sql = sql;
     }
+
+    /**
+     * Loads the sealed rows under the hub identity.
+     * @param identity Stable signing identity.
+     * @param accept Consumer of each slot and its decrypted contents.
+     */
 
     public void load(ServerKey identity, BiConsumer<String, String> accept) {
         // Deterministic Ed25519, in a private domain never signed on the wire.

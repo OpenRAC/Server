@@ -57,6 +57,7 @@ import javax.net.ssl.TrustManagerFactory;
  * as a region is: registration, heartbeats, closing, and a hub login proven at the game server.
  */
 
+@DisplayName("Network Flow")
 public class NetworkFlowTests {
     private static final String FAMILY = "rac3-pal-1";
     private static final long WAIT_MILLIS = 15_000;
@@ -343,7 +344,8 @@ public class NetworkFlowTests {
         }
 
         @Test
-        void lockedRoomAcceptsOnlyTheRightPasswordOverTls() throws InterruptedException {
+        @DisplayName("Locked room accepts only the right password over tls")
+        void testLockedRoomAcceptsOnlyTheRightPasswordOverTls() throws InterruptedException {
             ByteArrayOutputStream output = new ByteArrayOutputStream();
             PrintStream previous = System.out;
             try (PrintStream stream = new PrintStream(output)) {

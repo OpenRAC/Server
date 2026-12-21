@@ -30,9 +30,18 @@ public final class ResultOutbox implements AutoCloseable {
     private final Map<Long, String> cursor = new HashMap<>();
     private final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor(Thread.ofPlatform().daemon().factory());
 
+    /** @return The active delivery service or null before startup. */
+
     public static ResultOutbox current() {
         return current;
     }
+
+    /**
+     * @param key Region signing identity.
+     * @param path Durable delivery store.
+     * @param directory Replicated account journal.
+     * @return The active delivery service tracking directory deletions.
+     */
 
     public static ResultOutbox open(ServerKey key, Path path, NameLog directory) {
         ResultOutbox service = new ResultOutbox(key, new RankingStore(path));
@@ -55,9 +64,13 @@ public final class ResultOutbox implements AutoCloseable {
         }, 15, 15, TimeUnit.SECONDS);
     }
 
+    /** @return The region's public signing identity. */
+
     public String issuer() {
         return signer.key().publicKey();
     }
+
+    /** @return The local verified ranking store. */
 
     public RankingStore store() {
         return store;
@@ -76,6 +89,12 @@ public final class ResultOutbox implements AutoCloseable {
             });
         });
     }
+
+    /**
+     * Queues signing and delivery to the hub and participants.
+     * @param match Corroborated match.
+     * @param members Starting sessions.
+     */
 
     public void submit(Match match, List<Session> members) {
         worker.execute(() -> {
@@ -122,6 +141,8 @@ public final class ResultOutbox implements AutoCloseable {
             Log.debug("Result receipt account=" + account + " status=" + status + ".");
         });
     }
+
+    /** Stops retries and closes durable storage. */
 
     @Override
     public void close() {

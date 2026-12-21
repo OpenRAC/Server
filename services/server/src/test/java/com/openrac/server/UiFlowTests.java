@@ -27,6 +27,7 @@ import java.util.List;
  * family or a game, the server block that stays on the server, and the notices answering actions.
  */
 
+@DisplayName("Ui Flow")
 public class UiFlowTests {
     private final List<Client> clients = new ArrayList<>();
 
@@ -164,7 +165,7 @@ public class UiFlowTests {
 
         @Test
         @DisplayName("Version 2 orders local controls without exposing notice configuration")
-        void nativeControls() throws IOException {
+        void testNativeControls() throws IOException {
             write("rac3", """
                     {"schema":2,"revision":27,"navigation":{
                       "online_play":[{"kind":"button","key":"find"}],
@@ -186,7 +187,7 @@ public class UiFlowTests {
 
         @Test
         @DisplayName("A malformed family file cannot mask a valid game description")
-        void malformedControls() throws IOException {
+        void testMalformedControls() throws IOException {
             write("rac3", """
                     {"schema":1,"revision":18,"screens":[{"id":"game_list",
                       "columns":[{"field":"name","width":100}],
@@ -235,7 +236,7 @@ public class UiFlowTests {
 
         @Test
         @DisplayName("A command-shaped action can only return its configured notice")
-        void actionIsOnlyANotice() throws IOException {
+        void testActionIsOnlyANotice() throws IOException {
             write("rac3", """
                     {"schema":1,"server":{"notices":{"kick":"Just a notice"}}}
                     """);

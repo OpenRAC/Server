@@ -28,6 +28,11 @@ import java.util.UUID;
 public final class AdminService {
     private static final Map<String, Admin.GameAction> pending = new LinkedHashMap<>();
 
+    /**
+     * @param session Current player.
+     * @return The effective scoped and room role.
+     */
+
     public static Roles role(Session session) {
         Party party = session.getParty();
         return Roles.resolve(RegionAdmin.policy().role(session.getAccountId()), party != null && party.creator() == session.getId(),
@@ -79,6 +84,12 @@ public final class AdminService {
         };
     }
 
+    /**
+     * Validates a moderation request against current membership.
+     * @param actor Requesting player.
+     * @param in Request payload.
+     */
+
     public static void receive(Session actor, InputBuffer in) {
         int op = in.readUnsignedByte();
         if (!actor.filters() || !AdmissionPolicy.secure(actor) || op >= Admin.Operation.values().length) throw new BufferUnderflowException();
@@ -128,11 +139,18 @@ public final class AdminService {
         return true;
     }
 
+    /** Resends outstanding requests with their original audit identifiers. */
+
     public static void retry() {
         synchronized (PartyController.class) {
             pending.values().stream().limit(16).forEach(HubController::submit);
         }
     }
+
+    /**
+     * Applies a committed decision to the original membership.
+     * @param result Authenticated hub response.
+     */
 
     public static void result(Admin.Command result) {
         Admin.GameAction action = pending.remove(result.room());

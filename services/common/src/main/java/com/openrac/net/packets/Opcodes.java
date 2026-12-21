@@ -17,14 +17,23 @@ public final class Opcodes {
     public enum Results {
         START, CHECKPOINT, FINAL, SIGNED_RESULT, ACK, INDEX;
 
+        /**
+         * @param id Wire opcode.
+         * @return The results operation or null for an unknown opcode.
+         */
+
         public static Results get(int id) {
             return Opcodes.get(values(), id);
         }
     }
 
+    /** Delivery outcomes for an exact signed result. */
+
     public enum Receipt {
         STORED, DUPLICATE, REJECTED, CONFLICT, DELETED, UNTRUSTED
     }
+
+    /** A starting seat's status at the last accepted observation. */
 
     public enum Participation {
         PRESENT, LEFT, KICKED, AWAY

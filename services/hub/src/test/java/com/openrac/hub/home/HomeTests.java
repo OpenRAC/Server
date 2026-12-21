@@ -2,6 +2,7 @@ package com.openrac.hub.home;
 
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import com.openrac.TestKeys;
@@ -16,6 +17,9 @@ import com.openrac.identity.ServerKey;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 
+/** Exercises home ordering, sealed replication and recovery across devices. */
+
+@DisplayName("Home")
 class HomeTests {
     private final MemoryAccountStore store = new MemoryAccountStore();
     private Directory directory;
@@ -66,7 +70,8 @@ class HomeTests {
     }
 
     @Test
-    void backupIsRestrictedAndCompletionSurvivesReplayAndSnapshot() {
+    @DisplayName("Backup is restricted and completion survives replay and snapshot")
+    void testBackupIsRestrictedAndCompletionSurvivesReplayAndSnapshot() {
         request(signed(device, "backup", 1, password.publicKey() + PARAMS));
         Assertions.assertThrows(IllegalArgumentException.class, () -> view(password));
         Assertions.assertThrows(IllegalArgumentException.class, () -> request(begin(2) + "0"));
@@ -96,7 +101,8 @@ class HomeTests {
     }
 
     @Test
-    void vetoLocksBothMethodsAndAnOldAuthorizationCannotRestartIt() throws Exception {
+    @DisplayName("Veto locks both methods and an old authorization cannot restart it")
+    void testVetoLocksBothMethodsAndAnOldAuthorizationCannotRestartIt() throws Exception {
         request(signed(device, "backup", 1, password.publicKey() + PARAMS));
         String replay = begin(2);
         request(replay);
@@ -120,7 +126,8 @@ class HomeTests {
     }
 
     @Test
-    void signedPairRevocationSpamAndInvisibleLease() {
+    @DisplayName("Signed pair revocation spam and invisible lease")
+    void testSignedPairRevocationSpamAndInvisibleLease() {
         String invite = signed(device, "invite", 1, friend + ",700");
         request(invite);
         now += 6;
@@ -154,7 +161,8 @@ class HomeTests {
     }
 
     @Test
-    void profilesConcurrentDevicesAndTombstones() throws Exception {
+    @DisplayName("Profiles concurrent devices and tombstones")
+    void testProfilesConcurrentDevicesAndTombstones() throws Exception {
         ServerKey other = TestKeys.create();
         String pair = TestKeys.sign("openrac-pair-v1:" + other.publicKey() + ":" + now, other);
         String code = directory.request("pair:" + pair.substring(16), "", now);
@@ -177,7 +185,8 @@ class HomeTests {
     }
 
     @Test
-    void trustedFriendsRequireAgeAndThreeDifferentCurrentAccounts() throws Exception {
+    @DisplayName("Trusted friends require age and three different current accounts")
+    void testTrustedFriendsRequireAgeAndThreeDifferentCurrentAccounts() throws Exception {
         NameLog log = directory.getLog();
         ProfileStore.State state = new ProfileStore.State();
         List<ServerKey> votes = new ArrayList<>();
@@ -208,7 +217,8 @@ class HomeTests {
     }
 
     @Test
-    void threeApprovedFriendsCanReplaceOnlyAfterTheWait() throws Exception {
+    @DisplayName("Three approved friends can replace only after the wait")
+    void testThreeApprovedFriendsCanReplaceOnlyAfterTheWait() throws Exception {
         NameLog log = directory.getLog();
         List<ServerKey> voters = new ArrayList<>();
         for (int i = 0; i < 5; i++) {
@@ -241,7 +251,8 @@ class HomeTests {
     }
 
     @Test
-    void clanInvitationsBulletinLeadershipAndDeletionAreConsistent() {
+    @DisplayName("Clan invitations bulletin leadership and deletion are consistent")
+    void testClanInvitationsBulletinLeadershipAndDeletionAreConsistent() {
         request(signed(device, "clan", 1, "Bolts"));
         long id = view(device).clan().id();
         Assertions.assertEquals(request("clan:Bolts"), request("clan:#" + id));
@@ -270,7 +281,8 @@ class HomeTests {
     }
 
     @Test
-    void onlyTheChallengedLeaderMayAcceptAndDisbandRemovesBothCopies() {
+    @DisplayName("Only the challenged leader may accept and disband removes both copies")
+    void testOnlyTheChallengedLeaderMayAcceptAndDisbandRemovesBothCopies() {
         request(signed(device, "clan", 1, "Bolts"));
         request(signed(peer, "clan", 1, "Rockets"));
         String opponent = String.valueOf(view(peer).clan().id());
@@ -291,7 +303,8 @@ class HomeTests {
     }
 
     @Test
-    void fullInboxReusesExpiredSlotsOnly() {
+    @DisplayName("Full inbox reuses expired slots only")
+    void testFullInboxReusesExpiredSlotsOnly() {
         Inbox inbox = new Inbox();
         for (int i = 0; i < Inbox.LIMIT; i++)
             inbox.send(new ProfileStore.Command("peer" + i, "", "invite", 1, "", "signed" + i), "", now, now + 60);
@@ -303,7 +316,8 @@ class HomeTests {
     }
 
     @Test
-    void failedMirrorCatchesUpWithVetoMigrationAndDeletion() throws Exception {
+    @DisplayName("Failed mirror catches up with veto migration and deletion")
+    void testFailedMirrorCatchesUpWithVetoMigrationAndDeletion() throws Exception {
         HomeStorage storage = new HomeStorage(null);
         Map<String, String> mirror = new HashMap<String, String>();
         storage.load(TestKeys.create(), mirror::put);

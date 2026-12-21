@@ -34,6 +34,8 @@ public final class AdmissionPolicy {
             .map(String::strip).filter(key -> !key.isEmpty()).collect(Collectors.toUnmodifiableSet());
     private static final Map<String, Long> churn = new HashMap<>();
 
+    /** Lazily derives the verifier for a locked server. */
+
     private static class ServerLock {
         static final Passwords verifier = create();
         private static Passwords create() {
@@ -49,6 +51,11 @@ public final class AdmissionPolicy {
         return "s:" + session.getId();
     }
 
+    /**
+     * @param session Prospective participant.
+     * @return Whether this session meets the current region policy.
+     */
+
     public static boolean admitted(Session session) {
         return (!Status.settings().locked() || session.unlocked)
                 && (allowed.isEmpty() || allowed.contains(session.getPlayerKey()))
@@ -61,9 +68,19 @@ public final class AdmissionPolicy {
         return churn.size() < 8192 && churn.putIfAbsent(identity(session), now + 750) == null;
     }
 
+    /**
+     * @param session Prospective participant.
+     * @return Whether the session completed a TLS handshake.
+     */
+
     public static boolean secure(Session session) {
         return secureChannel(session.getChannel());
     }
+
+    /**
+     * @param channel Client connection.
+     * @return Whether TLS is active and authenticated.
+     */
 
     public static boolean secureChannel(Channel channel) {
         SslHandler tls = channel.pipeline().get(SslHandler.class);

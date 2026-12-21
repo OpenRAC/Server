@@ -12,6 +12,12 @@ public record Observation(int reason, int objective, int blue, int red, List<Sco
         scores = List.copyOf(scores);
     }
 
+    /**
+     * @param body Report body.
+     * @param width Number of score columns.
+     * @return A decoded host observation.
+     */
+
     public static Observation read(ByteBuffer body, int width) {
         if (body.remaining() != 10 + width * 9 || body.get() != width) throw new IllegalArgumentException("width");
         int reason = Byte.toUnsignedInt(body.get()), objective = body.getInt();

@@ -15,9 +15,17 @@ import com.openrac.utils.logger.Log;
 
 /** Only an opted-in console can acknowledge its own copies or report for its current party. */
 public final class ResultPackets extends IncomingPacket {
+    /** Applies the session statistics budget to match reports. */
+
     public ResultPackets() {
         super(true, Connection::getStatsLimit);
     }
+
+    /**
+     * Processes an acknowledgement or host observation.
+     * @param connection Reporting client.
+     * @param payload Result packet body.
+     */
 
     @Override
     public void handle(Connection connection, InputBuffer payload) {
@@ -40,9 +48,17 @@ public final class ResultPackets extends IncomingPacket {
 
     /** Only negotiated reads reach the local ranking. A direct link has no authority to write it. */
     public static final class LocalStats extends IncomingPacket {
+        /** Restricts local ladder reads to active sessions. */
+
         public LocalStats() {
             super(true, Connection::getStatsLimit);
         }
+
+        /**
+         * Serves negotiated read-only ladder operations.
+         * @param connection Requesting client.
+         * @param payload Statistics request.
+         */
 
         @Override
         public void handle(Connection connection, InputBuffer payload) {
@@ -72,9 +88,17 @@ public final class ResultPackets extends IncomingPacket {
 
     /** Receipts on the registered hub connection can retire only the hub destination. */
     public static final class Hub extends com.openrac.net.packets.model.IncomingPacket<ChannelHandlerContext> {
+        /** Accepts receipts on the region's outbound hub link. */
+
         public Hub() {
             super(false);
         }
+
+        /**
+         * Matches the hub receipt against pending deliveries.
+         * @param context Hub channel context.
+         * @param payload Receipt bytes.
+         */
 
         @Override
         public void handle(ChannelHandlerContext context, InputBuffer payload) {

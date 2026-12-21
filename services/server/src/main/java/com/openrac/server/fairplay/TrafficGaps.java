@@ -12,6 +12,8 @@ public final class TrafficGaps {
     private final Map<Integer, Stream> streams = new HashMap<>();
     private final Map<Integer, Idle> seats = new HashMap<>();
 
+    /** One connection's last admitted movement timestamp. */
+
     private static final class Stream {
         long last;
         Long reported;
@@ -20,6 +22,8 @@ public final class TrafficGaps {
             last = now;
         }
     }
+
+    /** Uninterrupted neutral input for one local seat. */
 
     private static final class Idle {
         long start;

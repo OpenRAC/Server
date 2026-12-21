@@ -37,9 +37,19 @@ public final class ProfileStore {
     private final AtomicBoolean sending = new AtomicBoolean();
     private final LinkedHashSet<String> dirty = new LinkedHashSet<>();
 
+    /** The two signed decisions establishing a friendship. */
+
     record Pair(long since, String invite, String accept) {}
+
+    /** Private clan membership and the latest bulletin. */
+
     record Clan(long id, String name, String leader, List<String> members, int messageId, String message) {}
+
+    /** The clan identity visible to other players. */
+
     record PublicClan(long id, String name, long leaderId, String leader) {}
+
+    /** The primary hub's mutable state for one account. */
 
     static final class State {
         long revision;
@@ -60,6 +70,8 @@ public final class ProfileStore {
         Map<String, Clans.Challenge> challenges = new LinkedHashMap<>();
     }
 
+    /** A signed request against an expected social revision. */
+
     record Command(String root, String author, String action, long version, String value, String signed) {
         static Command parse(String text, String[] f) {
             require(f.length == 7 && f[0].equals("openrac-social-v1") && PlayerKeys.valid(f[1]) &&
@@ -68,6 +80,13 @@ public final class ProfileStore {
             return new Command(f[1], f[2], f[3], Long.parseLong(f[4]), f[5], text);
         }
     }
+
+    /**
+     * Loads existing homes and reconciles their identity revisions.
+     * @param key Hub signing identity.
+     * @param log Verified directory journal.
+     * @param storage Sealed social rows.
+     */
 
     public ProfileStore(ServerKey key, NameLog log, HomeStorage storage) {
         this(key, log, storage, Environment.getString("HOME_ADDRESS", ""),
@@ -102,6 +121,8 @@ public final class ProfileStore {
         if (!ok) throw new IllegalArgumentException(code);
     }
 
+    /** Collects all affected accounts for one atomic write. */
+
     final class Transaction {
         final Map<String, State> changes = new LinkedHashMap<>();
 
@@ -131,6 +152,11 @@ public final class ProfileStore {
     private static List<String> secondaries(List<String> homes) {
         return homes.isEmpty() ? List.of() : homes.subList(1, homes.size());
     }
+
+    /**
+     * Replays any outstanding directory changes for a home.
+     * @param root Public account root.
+     */
 
     public synchronized void reconcile(String root) {
         State state = players.get(root);
@@ -408,6 +434,8 @@ public final class ProfileStore {
         }
     }
 
+    /** Public identity and recovery status returned by account lookup. */
+
     record Info(String root, String name, long id, long version, long revision, long policy, String candidate, long ready, long blocked,
                 long recovered, String backup, String hub, long now, String profile) {}
 
@@ -419,11 +447,25 @@ public final class ProfileStore {
                 s.recovery.backup, key.publicKey(), now, s.profile));
     }
 
+    /** A directory entry with visibility filtered for the requester. */
+
     record Person(String root, String name, long id, long since, boolean online) {}
+
+    /** A delivered invitation with its sender and expiry. */
+
     record Note(Person from, String id, String kind, String text, long expires) {}
+
+    /** A challenge and the opposing clan's public details. */
+
     record Match(Clans.Challenge request, PublicClan opponent) {}
+
+    /** Membership and pending invitations visible to a clan member. */
+
     record Roster(long id, String name, String leader, List<Person> members, List<Person> invited,
                   int messageId, String message, List<Match> matches) {}
+
+    /** An account's current private social projection. */
+
     record View(long revision, long blob, String hash, boolean visible, List<Person> friends, List<Person> blocks,
                 List<Note> inbox, List<String> trusted, Roster clan, int unsynced) {}
 

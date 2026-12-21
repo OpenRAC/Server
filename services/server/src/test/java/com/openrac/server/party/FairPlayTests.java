@@ -15,6 +15,7 @@ import com.openrac.server.relay.RelayFrame;
 import io.netty.channel.embedded.EmbeddedChannel;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.nio.ByteBuffer;
@@ -22,7 +23,10 @@ import java.nio.ByteOrder;
 import java.util.List;
 
 /** Real roster, game generation and telemetry. No client gets to choose the reporter. */
+@DisplayName("Fair Play")
 class FairPlayTests {
+    /** A participant that captures outgoing observation challenges. */
+
     private static final class Peer extends Session {
         int generation;
         boolean activity;
@@ -31,6 +35,11 @@ class FairPlayTests {
             super(new EmbeddedChannel(), "Peer", false, true, true);
             setExtensions(NetworkConstants.EXT_FAIRPLAY);
         }
+
+        /**
+         * Collects server packets for inspection.
+         * @param packet Outgoing packet.
+         */
 
         @Override
         public void send(OutgoingPacket packet) {
@@ -80,7 +89,8 @@ class FairPlayTests {
     }
 
     @Test
-    void collusionReplaysAndAuthority() {
+    @DisplayName("Collusion replays and authority")
+    void testCollusionReplaysAndAuthority() {
         start();
         int gen = host.generation;
         Assertions.assertNotEquals(0, gen);
@@ -111,7 +121,8 @@ class FairPlayTests {
     }
 
     @Test
-    void legacyClientAndForgedSource() {
+    @DisplayName("Legacy client and forged source")
+    void testLegacyClientAndForgedSource() {
         b.setExtensions(0);
         start();
         Assertions.assertEquals(0, b.generation);
@@ -123,7 +134,8 @@ class FairPlayTests {
     }
 
     @Test
-    void independentGapAndOptInIdle() {
+    @DisplayName("Independent gap and opt in idle")
+    void testIndependentGapAndOptInIdle() {
         start();
         for (boolean enabled : List.of(false, true)) {
             Flags flags = new Flags(enabled);

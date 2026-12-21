@@ -35,14 +35,27 @@ public final class Admin {
         KICK, CLOSE, NOTICE, DRAIN, POLICY, GAME_RESULT, TRUST
     }
 
+    /** Actions requested by players through a managed region. */
+
     public enum Operation {
         KICK, MUTE_CHAT, MUTE_VOICE, BAN_KEY, BAN_DEVICE, BAN_PREFIX, REPORT, GRANT, REVOKE
     }
 
+    /** An explicit account role on one authenticated region. */
+
     public record Grant(String scope, long account, Roles role) {}
+
+    /** A recipient-bound record retained for a moderation report. */
+
     public record Evidence(long id, long time, String digest, String record) {}
+
+    /** A region decision awaiting authorization and audit. */
+
     public record GameAction(String id, Operation operation, long actor, int session, Roles role, long target, int member,
                              Roles targetRole, String subject, String room, int duration, String reason, List<Evidence> evidence, String decision) {}
+
+    /** An action with the registration and scope assigned by the hub. */
+
     public record Submission(int server, String scope, GameAction action) {}
 
     /** A stable region identity independent of registration order. Only authenticated regions get grants. */
@@ -113,6 +126,8 @@ public final class Admin {
     /** One region heartbeat, with cumulative per-session counters and interval events. */
 
     public record Report(long uptime, double load, boolean draining, List<Member> sessions, List<Room> rooms, List<Event> events, List<Event> flags) {
+        /** Creates a heartbeat from a region without fair-play attachments. */
+
         public Report(long uptime, double load, boolean draining, List<Member> sessions, List<Room> rooms, List<Event> events) {
             this(uptime, load, draining, sessions, rooms, events, List.of());
         }
@@ -135,6 +150,8 @@ public final class Admin {
     /** The cursor belongs to one hub lifetime. */
 
     public record Snapshot(String boot, List<Server> servers, List<Member> logins, List<Entry> events, List<Submission> actions) {
+        /** Creates a snapshot without pending game actions. */
+
         public Snapshot(String boot, List<Server> servers, List<Member> logins, List<Entry> events) {
             this(boot, servers, logins, events, List.of());
         }
@@ -157,6 +174,8 @@ public final class Admin {
     /** Only a digest of the subject crosses the region link. */
 
     public record Rule(String subject, long expires, boolean ban, boolean chat, boolean voice, String scope, int prefix) {
+        /** Creates a hub-wide restriction for an exact subject digest. */
+
         public Rule(String subject, long expires, boolean ban, boolean chat, boolean voice) {
             this(subject, expires, ban, chat, voice, "", 0);
         }
@@ -165,15 +184,27 @@ public final class Admin {
     /** Full replacement permits expiry, revocation and reconnect without replaying commands. */
 
     public record Policy(Settings settings, List<Rule> rules, List<Grant> grants) {
+        /** Creates a policy without scoped roles. */
+
         public Policy(Settings settings, List<Rule> rules) {
             this(settings, rules, List.of());
         }
+
+        /**
+         * @param scope Verified region scope, empty for global rules only.
+         * @return The rules and grants available to one region.
+         */
 
         public Policy forScope(String scope) {
             return new Policy(settings, rules.stream().filter(r -> r.scope == null || r.scope.isEmpty() || scope.equals(r.scope))
                     .map(r -> new Rule(r.subject, r.expires, r.ban, r.chat, r.voice, "", r.prefix)).toList(),
                     grants == null ? List.of() : grants.stream().filter(g -> scope.equals(g.scope)).toList());
         }
+
+        /**
+         * @param account Authenticated hub account.
+         * @return The explicit role or the ordinary player default.
+         */
 
         public Roles role(long account) {
             if (account <= 0 || grants == null) return Roles.PLAYER;
@@ -192,6 +223,14 @@ public final class Admin {
         public Limits limits(long account, String root, SocketAddress peer) {
             return limits(account, root, "", peer);
         }
+
+        /**
+         * @param account Hub account or zero.
+         * @param root Verified public player key.
+         * @param device Installation identifier, if available.
+         * @param peer Client socket.
+         * @return The longest active restriction for each channel.
+         */
 
         public Limits limits(long account, String root, String device, SocketAddress peer) {
             // Most servers never install a restriction.

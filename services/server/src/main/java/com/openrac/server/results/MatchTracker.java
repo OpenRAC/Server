@@ -43,6 +43,8 @@ public final class MatchTracker {
     private long checkpoint = -1;
     private final Score[] scores = new Score[24];
 
+    /** Accumulated play time for one console and its local players. */
+
     private static final class Attendance {
         final Session session;
         final int client;
@@ -59,6 +61,20 @@ public final class MatchTracker {
             return played + (since < 0 ? 0 : (int) Math.max(0, now - since));
         }
     }
+
+    /**
+     * Freezes the starting roster and settings.
+     * @param party Starting room.
+     * @param epoch Current host generation.
+     * @param map Validated level.
+     * @param mode Game mode.
+     * @param rules Settings rule word.
+     * @param limit Score or capture target.
+     * @param individual Whether each player scores separately.
+     * @param issuer Signing identity.
+     * @param now Monotonic start time.
+     * @param save Destination for a corroborated result.
+     */
 
     public MatchTracker(Party party, int epoch, int map, int mode, int rules, int limit, boolean individual,
                         String issuer, long now, Consumer<Match> save) {
@@ -90,6 +106,8 @@ public final class MatchTracker {
         elect(party.getHost(), epoch, now);
     }
 
+    /** @return The match identifier retained across host elections. */
+
     public UUID id() {
         return id;
     }
@@ -98,6 +116,13 @@ public final class MatchTracker {
         for (Attendance player : players.values()) if (player.session == session) return player;
         return null;
     }
+
+    /**
+     * Transfers reporting authority to an elected host.
+     * @param next New host.
+     * @param epoch New host generation.
+     * @param now Monotonic election time.
+     */
 
     public void elect(Session next, int epoch, long now) {
         if (finished) return;
@@ -132,6 +157,12 @@ public final class MatchTracker {
         if (!finished && p != null && p.state == Participation.PRESENT && p.since < 0) p.since = now;
     }
 
+    /**
+     * Restores attendance for a resumed connection.
+     * @param session Returning participant.
+     * @param now Monotonic return time.
+     */
+
     public void resume(Session session, long now) {
         Attendance p = member(session);
         if (!finished && p != null && p.state == Participation.AWAY) {
@@ -140,6 +171,13 @@ public final class MatchTracker {
             announce(p);
         }
     }
+
+    /**
+     * Ends an attendance interval.
+     * @param session Departing participant.
+     * @param reason Participation outcome.
+     * @param now Monotonic departure time.
+     */
 
     public void leave(Session session, Participation reason, long now) {
         Attendance player = member(session);

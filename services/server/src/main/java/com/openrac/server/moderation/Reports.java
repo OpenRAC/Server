@@ -26,7 +26,14 @@ public final class Reports {
     private final ArrayDeque<Entry> ledger = new ArrayDeque<>();
     private int bytes;
 
+    /** One retained recipient record and its memory charge. */
+
     private record Entry(int sender, boolean chat, Admin.Evidence proof, int size) {}
+
+    /**
+     * Retires records past their evidence window.
+     * @param now Current UTC milliseconds.
+     */
 
     public synchronized void expire(long now) {
         while (!ledger.isEmpty() && now - ledger.getFirst().proof.time() >= 120_000) bytes -= ledger.removeFirst().size;
@@ -37,6 +44,13 @@ public final class Reports {
         String body = Base64.getEncoder().encodeToString(packet);
         return new Admin.Evidence(ids.incrementAndGet(), now, PlayerKeys.hash(body), body);
     }
+
+    /**
+     * Retains a delivered record within this recipient's budget.
+     * @param sender Source session.
+     * @param chat Whether this is a displayed message.
+     * @param proof Canonical receipt.
+     */
 
     public synchronized void add(int sender, boolean chat, Admin.Evidence proof) {
         expire(proof.time());
@@ -53,6 +67,14 @@ public final class Reports {
         Admin.Evidence event = record(ByteBuffer.allocate(9).put((byte)op.ordinal()).putInt(session).putInt(value).array(), System.currentTimeMillis());
         for (Session peer : audience) if (peer.filters() && !peer.isAway()) peer.reports.add(session, false, event);
     }
+
+    /**
+     * Sends a chat receipt only to its actual recipient.
+     * @param recipient Destination session.
+     * @param sender Source session id.
+     * @param message Chat message id.
+     * @param proof Canonical receipt.
+     */
 
     public static void forward(Session recipient, int sender, int message, Admin.Evidence proof) {
         if (!recipient.filters() || recipient.isAway()) return;

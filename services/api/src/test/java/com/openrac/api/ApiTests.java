@@ -242,7 +242,8 @@ class ApiTests {
         }
 
         @Test
-        void scopedActionsRecheckRankAndAuditExactlyOnce() throws Exception {
+        @DisplayName("Scoped actions recheck rank and audit exactly once")
+        void testScopedActionsRecheckRankAndAuditExactlyOnce() throws Exception {
             String scope = PlayerKeys.hash("region");
             long now = System.currentTimeMillis();
             Admin.Submission action = game(scope, Admin.Operation.BAN_DEVICE, PlayerKeys.hash("installation"), List.of());
@@ -271,7 +272,8 @@ class ApiTests {
         }
 
         @Test
-        void scopedKickChecksOnlyThatServerAndProtectsWebOperators() {
+        @DisplayName("Scoped kick checks only that server and protects web operators")
+        void testScopedKickChecksOnlyThatServerAndProtectsWebOperators() {
             String first = PlayerKeys.hash("A"), second = PlayerKeys.hash("B");
             Auth.Principal owner = new Auth.Principal(1, "Operator", Role.OWNER, "");
             AdminService.assign(sql, first, 2, Roles.OWNER);
@@ -284,7 +286,8 @@ class ApiTests {
         }
 
         @Test
-        void reportsDeduplicateExpireAndStayRestricted() {
+        @DisplayName("Reports deduplicate expire and stay restricted")
+        void testReportsDeduplicateExpireAndStayRestricted() {
             String scope = PlayerKeys.hash("region");
             long now = System.currentTimeMillis();
             Admin.Evidence proof = new Admin.Evidence(1, now, PlayerKeys.hash("cHJvb2Y="), "cHJvb2Y=");
@@ -310,7 +313,8 @@ class ApiTests {
         }
 
         @Test
-        void appealsUseTheSameBanAndCanOnlyBeDecidedOnce() {
+        @DisplayName("Appeals use the same ban and can only be decided once")
+        void testAppealsUseTheSameBanAndCanOnlyBeDecidedOnce() {
             String id = post("bans", Map.of("target", "ip_prefix", "value", "2001:db8::2/64", "duration", 300, "reason", "Review")).get("id").getAsString();
             String appeal = post("appeals", Map.of("ban", id, "message", "Shared network")).get("id").getAsString();
             Map<String, Object> body = Map.of("id", appeal, "accept", true, "reason", "Verified");
@@ -360,7 +364,7 @@ class ApiTests {
 
         @Test
         @DisplayName("Review is authorized, single use and audited. Reputation stays on the reporting server")
-        void review() {
+        void testReview() {
             long id = claim(1, 3);
             String base = "fairplay/flags/" + id;
             JsonObject detail = get(base + "/evidence");
@@ -395,7 +399,7 @@ class ApiTests {
 
         @Test
         @DisplayName("A region mismatch has a round, no claimant and no player verdict")
-        void integrityEvidence() {
+        void testIntegrityEvidence() {
             JsonObject flag = get("fairplay/flags?source=SERVER_INTEGRITY").getAsJsonArray("items").get(0).getAsJsonObject();
             String base = "fairplay/flags/" + flag.get("id").getAsLong();
             JsonObject detail = get(base + "/evidence");

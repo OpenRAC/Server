@@ -10,6 +10,8 @@ public final class Inbox {
     static final int LIMIT = 16;
     final Map<String, Message> items = new LinkedHashMap<>();
 
+    /** One signed item retained until dismissal, revocation or expiry. */
+
     record Message(String from, String kind, String signed, String text, long expires) {
         String id() {
             return PlayerKeys.hash(signed);

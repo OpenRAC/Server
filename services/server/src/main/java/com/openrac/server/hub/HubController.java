@@ -304,10 +304,17 @@ public class HubController {
         return Constants.MODE == Mode.ALL || RegionAdmin.enabled() && !Environment.getString("OFFICIAL_SERVER_KEY", "").isEmpty();
     }
 
+    /** @return Whether the active hub can authorize in-game operations. */
+
     public static boolean moderates() {
         Channel link = getLink();
         return link != null && (extensions & Admin.GAME_ACTIONS) != 0 && accepts(link);
     }
+
+    /**
+     * Submits an operation over the current authenticated link.
+     * @param action Region decision awaiting audit.
+     */
 
     public static void submit(Admin.GameAction action) {
         Channel link = getLink();

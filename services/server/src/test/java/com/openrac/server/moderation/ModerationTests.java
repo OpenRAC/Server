@@ -1,6 +1,7 @@
 package com.openrac.server.moderation;
 
 import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import com.openrac.identity.PlayerKeys;
@@ -15,9 +16,13 @@ import java.nio.ByteBuffer;
 import java.util.HexFormat;
 import java.util.List;
 
+/** Checks role hierarchy, scoped sanctions and recipient evidence. */
+
+@DisplayName("Moderation")
 class ModerationTests {
     @Test
-    void electionAndDelegationNeverElevateTheTarget() {
+    @DisplayName("Election and delegation never elevate the target")
+    void testElectionAndDelegationNeverElevateTheTarget() {
         for (Roles actor : Roles.values()) {
             for (Roles subject : Roles.values()) {
                 for (Admin.Operation action : Admin.Operation.values()) Assertions.assertFalse(actor.permits(action, subject, true));
@@ -36,7 +41,8 @@ class ModerationTests {
     }
 
     @Test
-    void normalizedPrefixesAndDeviceStayOnTheirOwnServer() {
+    @DisplayName("Normalized prefixes and device stay on their own server")
+    void testNormalizedPrefixesAndDeviceStayOnTheirOwnServer() {
         long until = System.currentTimeMillis() + 60_000;
         String scope = PlayerKeys.hash("A");
         String device = PlayerKeys.hash("install");
@@ -74,7 +80,8 @@ class ModerationTests {
     }
 
     @Test
-    void evidenceIsBoundToRecipientSenderCanonicalBytesAndTime() {
+    @DisplayName("Evidence is bound to recipient sender canonical bytes and time")
+    void testEvidenceIsBoundToRecipientSenderCanonicalBytesAndTime() {
         Reports ledger = new Reports();
         Admin.Evidence line = Reports.record(new byte[]{42, 0, 127}, 50);
         Admin.Evidence event = Reports.record(new byte[]{1, 2, 3}, 51);

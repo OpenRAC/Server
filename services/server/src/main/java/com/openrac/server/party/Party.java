@@ -756,13 +756,27 @@ public class Party {
         return match;
     }
 
+    /**
+     * @param sender Reporting session.
+     * @param terminal Whether the report claims a final score.
+     * @param data Observation bytes.
+     * @return Whether the current host supplied an accepted observation.
+     */
+
     public synchronized boolean observe(Session sender, boolean terminal, ByteBuffer data) {
         return match != null && members.contains(sender) && match.seated(seats()) && match.observe(sender, terminal, data, Clock.now());
     }
 
+    /**
+     * @param card Player declaration.
+     * @return Whether the declared controls satisfy the room policy.
+     */
+
     public boolean matches(PlayerCard card) {
         return policy.matches(card);
     }
+
+    /** @return The original creator session id. */
 
     public int creator() {
         return creator;

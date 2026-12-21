@@ -45,6 +45,8 @@ public class PartyController {
     // Unpredictable codes and per-connection reservation challenges.
     private static final SecureRandom random = new SecureRandom();
 
+    /** A short-lived seat hold bound to one identity and room revision. */
+
     private record Reservation(Party party, int players, int revision, String identity, long token, long until) {}
     private static final Map<Session, Reservation> reservations = new LinkedHashMap<>();
     /* Password derivation can finish after LEAVE or a newer request. Only the original attempt can reserve. */

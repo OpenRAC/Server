@@ -14,9 +14,17 @@ import com.openrac.utils.logger.Log;
 
 /** Receipts identify the exact envelope by its signature, even for a UUID collision. */
 public final class IncomingResultsPacket extends IncomingPacket {
+    /** Restricts uploads to known connections. */
+
     public IncomingResultsPacket() {
         super(true);
     }
+
+    /**
+     * Queues a signed upload and returns its exact receipt.
+     * @param connection Uploader connection.
+     * @param payload Signed result packet.
+     */
 
     @Override
     public void handle(Connection connection, InputBuffer payload) {

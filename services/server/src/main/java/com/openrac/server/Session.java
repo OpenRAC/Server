@@ -39,6 +39,8 @@ public class Session {
     public volatile boolean unlocked;
     public final Reports reports = new Reports();
 
+    /** @return Whether the client negotiated room policies. */
+
     public boolean filters() {
         return (extensions & NetworkConstants.EXT_FILTERS) != 0;
     }

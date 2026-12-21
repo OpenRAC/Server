@@ -34,9 +34,13 @@ import javax.net.ssl.SSLSocketFactory;
 final class Replication {
     private static final Gson json = new Gson();
 
+    /** A signed home revision addressed to one mirror. */
+
     record Image(String target, String root, long revision, long identity, String profile, String blob,
                  String backup, String candidate, long ready, long blocked, long recovered,
                  String decision, boolean removed) {}
+
+    /** An outstanding delivery retained until the destination acknowledges it. */
 
     record Delivery(String root, long revision, String target, String record) {}
 

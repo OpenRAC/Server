@@ -30,10 +30,15 @@ public final class Rankings {
     }
 
     private static final Comparator<Match> ORDER = Comparator.comparingLong(Match::end).thenComparing(Match::id);
+
+    /** An ordered pair used to discount repeated opponents. */
+
     private record Pair(long player, long opponent) {}
     private final Map<Pair, Integer> repeats = new HashMap<>();
     private final Map<Long, Rank> ranks = new HashMap<>();
     private Match last;
+
+    /** Derived ladder totals for one verified account. */
 
     public record Rank(String root, int points, int games, int wins, int kills, int deaths, int suicides, int partials, long played) {
         /** The original Medius Stats array has 100 columns. Unused values remain zero. */
@@ -59,11 +64,21 @@ public final class Rankings {
         }
     }
 
+    /**
+     * @param history Validated results.
+     * @return Rankings rebuilt in deterministic match order.
+     */
+
     public static Rankings rebuild(Collection<Match> history) {
         Rankings result = new Rankings();
         history.stream().sorted(ORDER).forEach(result::append);
         return result;
     }
+
+    /**
+     * @param match Candidate match.
+     * @return Whether this result can be appended without replaying history.
+     */
 
     public boolean ordered(Match match) {
         return last == null || ORDER.compare(last, match) < 0;
@@ -107,9 +122,16 @@ public final class Rankings {
         return changed;
     }
 
+    /** @return A snapshot of derived totals by account. */
+
     public Map<Long, Rank> snapshot() {
         return Map.copyOf(ranks);
     }
+
+    /**
+     * @param id Hub account id.
+     * @return Verified totals for this account.
+     */
 
     public Rank get(long id) {
         return ranks.get(id);
@@ -130,6 +152,13 @@ public final class Rankings {
         }
         return new LadderPage(ids.size(), page);
     }
+
+    /**
+     * @param account Hub account id.
+     * @param index Statistic column.
+     * @param descending Whether larger values rank first.
+     * @return The position and population of the verified ladder.
+     */
 
     public Position position(long account, int index, boolean descending) {
         Rank rank = ranks.get(account);

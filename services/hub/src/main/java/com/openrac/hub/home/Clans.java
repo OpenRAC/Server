@@ -15,6 +15,8 @@ import java.util.Map;
 
 /** One roster per player, published to every member in the same transaction. */
 final class Clans {
+    /** One challenge shared by the two current clan leaders. */
+
     record Challenge(int id, long from, long to, boolean accepted, long expires) {}
 
     static void apply(Command c, Profile account, State state, Transaction tx, Map<String, State> players, long now) {

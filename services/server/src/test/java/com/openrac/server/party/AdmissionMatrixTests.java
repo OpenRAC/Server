@@ -3,6 +3,7 @@ package com.openrac.server.party;
 import io.netty.channel.embedded.EmbeddedChannel;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import com.openrac.net.NetworkConstants;
@@ -21,6 +22,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
+/** Checks uniform room policy across all admission routes. */
+
+@DisplayName("Admission Matrix")
 class AdmissionMatrixTests {
     private static final String FAMILY = "rac3-60-1";
     private final String password = java.util.UUID.randomUUID().toString().substring(0, 24);
@@ -53,7 +57,8 @@ class AdmissionMatrixTests {
     }
 
     @Test
-    void passwordsShareNatBudgetAndExpire() {
+    @DisplayName("Passwords share nat budget and expire")
+    void testPasswordsShareNatBudgetAndExpire() {
         Passwords lock = new Passwords(password);
         for (int i = 0; i < 20; i++) {
             String key = "k" + (i / 5);
@@ -68,7 +73,8 @@ class AdmissionMatrixTests {
     }
 
     @Test
-    void lockedListingAndFind() {
+    @DisplayName("Locked listing and find")
+    void testLockedListingAndFind() {
         Session host = user(), viewer = user();
         PartyController.create2(host, "private", FAMILY, 1, 2, PartyPolicy.OPEN.lock(password));
         Party party = host.getParty();
@@ -91,7 +97,8 @@ class AdmissionMatrixTests {
     }
 
     @Test
-    void splitReservationsExpireAndRecheckPhase() {
+    @DisplayName("Split reservations expire and recheck phase")
+    void testSplitReservationsExpireAndRecheckPhase() {
         Session host = user(), viewer = user(), late = user();
         PartyController.create2(host, "", FAMILY, 1, 3, PartyPolicy.OPEN);
         Party party = host.getParty();
@@ -114,7 +121,8 @@ class AdmissionMatrixTests {
     }
 
     @Test
-    void directInviteFindAndResumeRespectBlocksAndCards() {
+    @DisplayName("Direct invite find and resume respect blocks and cards")
+    void testDirectInviteFindAndResumeRespectBlocksAndCards() {
         Session host = user();
         String key = "a".repeat(64);
         host.identify("host", "b".repeat(64), "device", 1);
@@ -152,7 +160,8 @@ class AdmissionMatrixTests {
     }
 
     @Test
-    void actualReservationConfirmsOneSeatRevalidatesCardAndRejectsStaleListings() {
+    @DisplayName("Actual reservation confirms one seat revalidates card and rejects stale listings")
+    void testActualReservationConfirmsOneSeatRevalidatesCardAndRejectsStaleListings() {
         Session host = user(), invitee = user(), other = user();
         PlayerCard pad = new PlayerCard(0, "", 0, "1", "1", false, "none", false);
         host.setCard(pad);
@@ -180,7 +189,8 @@ class AdmissionMatrixTests {
     }
 
     @Test
-    void hiddenAllowListAndVerifiedCreatorResume() {
+    @DisplayName("Hidden allow list and verified creator resume")
+    void testHiddenAllowListAndVerifiedCreatorResume() {
         String ownerKey = "a".repeat(64), accepted = "b".repeat(64);
         Session creator = user(), viewer = user(), stranger = user();
         creator.identify("host", ownerKey, "device", 1);
@@ -215,7 +225,8 @@ class AdmissionMatrixTests {
     }
 
     @Test
-    void awayRoomExpiresAfterTwoMinutesAndPlaintextSubmissionFailsClosed() {
+    @DisplayName("Away room expires after two minutes and plaintext submission fails closed")
+    void testAwayRoomExpiresAfterTwoMinutesAndPlaintextSubmissionFailsClosed() {
         Session host = user();
         PartyController.create2(host, "", FAMILY, 1, 4, PartyPolicy.OPEN);
         String code = host.getParty().getCode();
@@ -238,7 +249,8 @@ class AdmissionMatrixTests {
     }
 
     @Test
-    void cancellingReleasesBothSeatsAndOldTokensCannotCancelNewHolds() {
+    @DisplayName("Cancelling releases both seats and old tokens cannot cancel new holds")
+    void testCancellingReleasesBothSeatsAndOldTokensCannotCancelNewHolds() {
         Session host = user(), viewer = user(), late = user();
         PartyController.create2(host, "", FAMILY, 1, 3, PartyPolicy.OPEN);
         Party party = host.getParty();
@@ -257,7 +269,8 @@ class AdmissionMatrixTests {
     }
 
     @Test
-    void leaveCancelsPendingPrivateCreateBeforePublication() {
+    @DisplayName("Leave cancels pending private create before publication")
+    void testLeaveCancelsPendingPrivateCreateBeforePublication() {
         Session host = user();
         synchronized (PartyController.class) {
             // Even a fast worker cannot finish publishing until this command sequence completes.
@@ -269,7 +282,8 @@ class AdmissionMatrixTests {
     }
 
     @Test
-    void legacyCodesCannotBypassPolicyAndNewClientsCanJoinLegacyRooms() {
+    @DisplayName("Legacy codes cannot bypass policy and new clients can join legacy rooms")
+    void testLegacyCodesCannotBypassPolicyAndNewClientsCanJoinLegacyRooms() {
         Session host = user(), legacy = user(), viewer = user();
         legacy.setExtensions(0);
         PartyController.create2(host, "", FAMILY, 1, 4, PartyPolicy.OPEN.lock(password));
@@ -286,7 +300,8 @@ class AdmissionMatrixTests {
     }
 
     @Test
-    void nonceIsSingleUse() {
+    @DisplayName("Nonce is single use")
+    void testNonceIsSingleUse() {
         Latency latency = new Latency();
         long nonce = latency.challenge(50);
         latency.echo(nonce + 1, 51);

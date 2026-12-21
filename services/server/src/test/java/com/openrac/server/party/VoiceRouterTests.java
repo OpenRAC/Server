@@ -473,8 +473,8 @@ class VoiceRouterTests {
             int gen = start(host, sender);
             sender.bind(1);
 
-            // The directed send has no recipient.
-            // A delayed broadcast still reaches the host.
+            /* The directed send has no recipient.
+             * A delayed broadcast still reaches the host. */
             sender.fallback(movement(gen, 20, outside.id));
             sender.send(sender.seal(2, 1, movement(gen, 19, 0)));
             Assertions.assertArrayEquals(movement(gen, 19, sender.id), host.packet(Packets.RELAY_STATE));

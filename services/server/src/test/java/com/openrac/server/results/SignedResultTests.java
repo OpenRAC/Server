@@ -3,6 +3,7 @@ package com.openrac.server.results;
 import io.netty.channel.embedded.EmbeddedChannel;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -38,6 +39,7 @@ import java.util.Set;
 import java.util.UUID;
 
 /** Tests real Ed25519 envelopes, projection and crash recovery with no running service. */
+@DisplayName("Signed Result")
 class SignedResultTests {
     private static final long NOW = 1_760_000_000_000L;
     private static final String A = "12".repeat(32), B = "34".repeat(32);
@@ -65,7 +67,8 @@ class SignedResultTests {
     }
 
     @Test
-    void resubmissionAndConflictingUploads() {
+    @DisplayName("Resubmission and conflicting uploads")
+    void testResubmissionAndConflictingUploads() {
         UUID id = UUID.randomUUID();
         SignedResult signed = result(id, NOW, 8, 1);
         byte[] bytes = signed.bytes();
@@ -96,7 +99,8 @@ class SignedResultTests {
     }
 
     @Test
-    void verifiedMediusReadsIgnoreClientWrittenLadders() {
+    @DisplayName("Verified medius reads ignore client written ladders")
+    void testVerifiedMediusReadsIgnoreClientWrittenLadders() {
         Background.setExecutor(Runnable::run);
         EmbeddedChannel modern = new EmbeddedChannel(), legacy = new EmbeddedChannel();
         String family = SignedResult.FAMILY;
@@ -134,7 +138,8 @@ class SignedResultTests {
     }
 
     @Test
-    void forgeryBadShapeIdentityPlausibilityAndKeyHistory() {
+    @DisplayName("Forgery bad shape identity plausibility and key history")
+    void testForgeryBadShapeIdentityPlausibilityAndKeyHistory() {
         SignedResult valid = result(UUID.randomUUID(), NOW, 8, 1);
         byte[] bytes = valid.bytes();
         for (int n = 0; n < bytes.length; n++) Assertions.assertEquals(Receipt.REJECTED, index.accept(Arrays.copyOf(bytes, n), 0, NOW));
@@ -155,7 +160,8 @@ class SignedResultTests {
     }
 
     @Test
-    void modeSpecificTargetsAndWinnerAreRequired() {
+    @DisplayName("Mode specific targets and winner are required")
+    void testModeSpecificTargetsAndWinnerAreRequired() {
         List<Row> seats = List.of(new Row(new Seat(1, 0, 0, 0, 10, A), 45_000, Participation.PRESENT, new Score(6, 2, 1, 0, 0, 0)),
                 new Row(new Seat(2, 1, 0, 1, 20, B), 45_000, Participation.PRESENT, new Score(2, 6, 0, 0, 0, 0)));
         for (int mode = 0; mode < 3; mode++) {
@@ -171,7 +177,8 @@ class SignedResultTests {
     }
 
     @Test
-    void repeatsLateArrivalRebuildAndErasure(@TempDir Path folder) {
+    @DisplayName("Repeats late arrival rebuild and erasure")
+    void testRepeatsLateArrivalRebuildAndErasure(@TempDir Path folder) {
         SignedResult last = result(UUID.randomUUID(), NOW, 8, 1);
         Assertions.assertEquals(Receipt.STORED, index.accept(last.bytes(), 0, NOW));
         for (int offset = 1; offset <= 2; offset++)
@@ -200,7 +207,8 @@ class SignedResultTests {
     }
 
     @Test
-    void restartBetweenHubCommitAndReceipt(@TempDir Path folder) {
+    @DisplayName("Restart between hub commit and receipt")
+    void testRestartBetweenHubCommitAndReceipt(@TempDir Path folder) {
         Path file = folder.resolve("results.mv");
         SignedResult signed = result(UUID.randomUUID(), NOW, 8, 1);
         try (RankingStore store = new RankingStore(file)) {

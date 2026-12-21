@@ -20,6 +20,8 @@ public class PostgresAccountStore implements AccountStore {
 
     private final Sql sql;
 
+    /** @return The social store paired with this account directory. */
+
     @Override
     public HomeStorage homes() {
         return new HomeStorage(sql);

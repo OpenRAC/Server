@@ -34,6 +34,11 @@ public final class RankingStore implements AutoCloseable, Rankings.Source {
     private final MVMap<String, Boolean> removed;
     private Rankings projection;
 
+    /**
+     * Opens the durable ranking and pending delivery queue.
+     * @param path Local store path.
+     */
+
     public RankingStore(Path path) {
         try {
             Files.createDirectories(path.toAbsolutePath().getParent());
@@ -50,14 +55,32 @@ public final class RankingStore implements AutoCloseable, Rankings.Source {
         commit();
     }
 
+    /**
+     * @param id Match UUID.
+     * @return The retained envelope, if present.
+     */
+
     public synchronized SignedResult result(UUID id) {
         byte[] bytes = matches.get(id.toString());
         return bytes == null ? null : SignedResult.read(bytes);
     }
 
+    /**
+     * @param account Hub account id.
+     * @return The verified totals for an account.
+     */
+
     public synchronized Rankings.Rank rank(long account) {
         return JSON.fromJson(ranks.get(account), Rankings.Rank.class);
     }
+
+    /**
+     * @param index Statistic column.
+     * @param descending Whether larger values rank first.
+     * @param start First requested position.
+     * @param count Maximum rows.
+     * @return One page of the verified ladder.
+     */
 
     public synchronized LadderPage page(int index, boolean descending, int start, int count) {
         return projection.page(index, descending, start, count, root -> {
@@ -65,6 +88,13 @@ public final class RankingStore implements AutoCloseable, Rankings.Source {
             return profile == null ? "Player" : profile.display();
         });
     }
+
+    /**
+     * @param account Hub account id.
+     * @param index Statistic column.
+     * @param descending Whether larger values rank first.
+     * @return The position and population of the verified ladder.
+     */
 
     public synchronized Position position(long account, int index, boolean descending) {
         return projection.position(account, index, descending);
@@ -86,6 +116,11 @@ public final class RankingStore implements AutoCloseable, Rankings.Source {
         ranks.clear();
         projection.snapshot().forEach((account, rank) -> ranks.put(account, JSON.toJson(rank)));
     }
+
+    /**
+     * @param result Signed match envelope.
+     * @return Whether a new result entered the durable queue.
+     */
 
     public synchronized boolean save(SignedResult result) {
         Match match = result.match();
@@ -123,6 +158,12 @@ public final class RankingStore implements AutoCloseable, Rankings.Source {
         return batch;
     }
 
+    /**
+     * Retires the acknowledged delivery for one destination.
+     * @param account Destination account or zero for the hub.
+     * @param signature Exact envelope signature.
+     */
+
     public synchronized void acknowledge(long account, String signature) {
         if (pending.remove(account + "/" + signature) != null) commit();
     }
@@ -141,6 +182,8 @@ public final class RankingStore implements AutoCloseable, Rankings.Source {
         rebuild();
         commit();
     }
+
+    /** Closes the local ranking and delivery store. */
 
     @Override
     public synchronized void close() {

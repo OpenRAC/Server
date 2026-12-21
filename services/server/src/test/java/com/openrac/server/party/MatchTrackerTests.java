@@ -4,6 +4,7 @@ import io.netty.channel.embedded.EmbeddedChannel;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -33,6 +34,9 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
+/** Checks signed attendance and score reconciliation across host changes. */
+
+@DisplayName("Match Tracker")
 class MatchTrackerTests {
     private final Session host = member("Host", 1), next = member("Next", 2), third = member("Third", 3);
     private final Party party = new Party("ROOM", host, "", SignedResult.FAMILY, 8);
@@ -85,7 +89,8 @@ class MatchTrackerTests {
     }
 
     @Test
-    void takeoverKeepsStartingSlotsAndRejectsStaleFrames() {
+    @DisplayName("Takeover keeps starting slots and rejects stale frames")
+    void testTakeoverKeepsStartingSlotsAndRejectsStaleFrames() {
         UUID id = tracker.id();
         Observation checkpoint = scores(0, 3, 2, 0);
         Assertions.assertTrue(tracker.observe(host, false, report(id, 0, 1, checkpoint), 20_000));
@@ -115,7 +120,8 @@ class MatchTrackerTests {
     }
 
     @Test
-    void departureCostsOnlyTheVoluntaryHost() {
+    @DisplayName("Departure costs only the voluntary host")
+    void testDepartureCostsOnlyTheVoluntaryHost() {
         Observation first = scores(1, 6, 2, 0);
         tracker.corroborate(first);
         Assertions.assertTrue(tracker.observe(host, true, report(tracker.id(), 0, 1, first), 60_000));
@@ -135,7 +141,8 @@ class MatchTrackerTests {
     }
 
     @Test
-    void kickAndConflictingFinalKeepOnlyTheCheckpoint() {
+    @DisplayName("Kick and conflicting final keep only the checkpoint")
+    void testKickAndConflictingFinalKeepOnlyTheCheckpoint() {
         Assertions.assertTrue(tracker.observe(host, false, report(tracker.id(), 0, 1, scores(0, 1, 2, 3)), 20_000));
         tracker.leave(third, Participation.KICKED, 21_000);
         tracker.corroborate(scores(1, 6, 2, 0));
@@ -153,13 +160,15 @@ class MatchTrackerTests {
     }
 
     @Test
-    void noFinalOrCheckpointCannotInventAResult() {
+    @DisplayName("No final or checkpoint cannot invent aResult")
+    void testNoFinalOrCheckpointCannotInventAResult() {
         tracker.partial(45_000);
         Assertions.assertTrue(saved.isEmpty());
     }
 
     @Test
-    void fullRelayAndObservationPublishOneSignedMatch(@TempDir Path folder) {
+    @DisplayName("Full relay and observation publish one signed match")
+    void testFullRelayAndObservationPublishOneSignedMatch(@TempDir Path folder) {
         Path file = folder.resolve("test.mv");
         UUID id;
         try (NameLog names = new NameLog(key.publicKey(), Set.of(), null);
@@ -184,7 +193,8 @@ class MatchTrackerTests {
     }
 
     @Test
-    void channelFiveWideColumnsAndCaptureWinner() {
+    @DisplayName("Channel five wide columns and capture winner")
+    void testChannelFiveWideColumnsAndCaptureWinner() {
         ByteBuffer frame = ByteBuffer.allocate(106).order(ByteOrder.LITTLE_ENDIAN);
         frame.put(2, (byte) 5).putShort(16, (short) 3).putShort(18, (short) 4).putShort(34, (short) 0x123);
         ByteBuffer wide = ByteBuffer.allocate(145).order(ByteOrder.LITTLE_ENDIAN);

@@ -51,8 +51,8 @@ public class IncomingAccountPacket extends IncomingPacket {
     private void handleToken(Connection connection, InputBuffer payload) {
         String token = payload.readString();
 
-        // A token past the limit is no token the hub gave out.
-        // A session that already holds a player key never needs one.
+        /* A token past the limit is no token the hub gave out.
+         * A session that already holds a player key never needs one. */
         if (!Utils.isValid(token, Constants.MAX_TOKEN_LENGTH) || !connection.getSession().getPlayerKey().isEmpty()) {
             connection.reject("sent an invalid token");
             return;

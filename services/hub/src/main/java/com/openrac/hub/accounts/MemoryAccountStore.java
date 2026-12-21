@@ -29,6 +29,8 @@ public class MemoryAccountStore implements AccountStore {
 
     private final HomeStorage homes = new HomeStorage(null);
 
+    /** @return The social store paired with this account directory. */
+
     @Override
     public HomeStorage homes() {
         return homes;

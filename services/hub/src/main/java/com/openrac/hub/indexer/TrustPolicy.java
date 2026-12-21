@@ -8,6 +8,8 @@ import java.util.List;
 
 /** Operator pins, independent of registration, directory membership and uploader identity. */
 public final class TrustPolicy {
+    /** The interval during which an issuer was trusted. */
+
     private record Window(String issuer, long from, long until) {}
     private final List<Window> windows = new ArrayList<>();
 
@@ -24,6 +26,11 @@ public final class TrustPolicy {
             windows.add(new Window(fields[0], from, until));
         }
     }
+
+    /**
+     * @param match Signed match metadata.
+     * @return Whether the signing key was trusted for this match.
+     */
 
     public boolean permits(Match match) {
         return windows.stream().anyMatch(w -> w.issuer.equals(match.issuer()) && w.from <= match.start() && match.end() < w.until);

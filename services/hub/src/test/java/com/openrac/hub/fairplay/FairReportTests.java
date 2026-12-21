@@ -8,6 +8,7 @@ import com.openrac.net.packets.model.InputBuffer;
 import com.openrac.net.packets.out.AdminPacket;
 import io.netty.channel.embedded.EmbeddedChannel;
 import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.nio.BufferUnderflowException;
@@ -17,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 
 /** The region and hub may be upgraded independently. */
+@DisplayName("Fair Report")
 class FairReportTests {
     private final EmbeddedChannel channel = new EmbeddedChannel();
     private final GameServer server = new GameServer(55, channel, "US", "Test", "", 1, 0, 0);
@@ -36,7 +38,8 @@ class FairReportTests {
     }
 
     @Test
-    void optionalListAndAttributionSurviveCompression() {
+    @DisplayName("Optional list and attribution survive compression")
+    void testOptionalListAndAttributionSurviveCompression() {
         Admin.Report legacy = roundTrip(Map.of("uptime", 1, "rooms", List.of(), "sessions", List.of(), "events", List.of()));
         Assertions.assertTrue(legacy.flags().isEmpty());
         AdminController.accept(server, legacy);
@@ -54,7 +57,8 @@ class FairReportTests {
     }
 
     @Test
-    void claimsCannotBeRelabelledAsServerObservations() {
+    @DisplayName("Claims cannot be relabelled as server observations")
+    void testClaimsCannotBeRelabelledAsServerObservations() {
         Evidence forged = new Evidence(1, 0, 45, 1, 7, 9, 8, 4000, "");
         Admin.Event gap = new Admin.Event(Admin.Kind.SUSPICIOUS, "ABC123", 5, 6, "TRAFFIC_GAP", Evidence.GAP, 1, 0, 1, null, forged);
         Assertions.assertThrows(BufferUnderflowException.class, () -> AdminController.accept(server, report(gap)));
