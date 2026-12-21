@@ -4,6 +4,9 @@ import io.netty.buffer.Unpooled;
 import io.netty.channel.Channel;
 import io.netty.channel.socket.DatagramPacket;
 
+import com.openrac.net.packets.model.Admin;
+import com.openrac.server.hub.RegionAdmin;
+import com.openrac.server.hub.Telemetry;
 import com.openrac.net.limits.RateLimit;
 import com.openrac.net.packets.DiscRegion;
 import com.openrac.net.packets.model.OutgoingPacket;
@@ -34,6 +37,8 @@ public class Session {
     // The token is all that ties a datagram to its session.
     private static final SecureRandom random = new SecureRandom();
 
+    public final Telemetry metrics = new Telemetry();
+    private volatile Admin.Limits limits = Admin.Limits.none;
     private final int id;
     private volatile String name;
     private int extensions;
@@ -175,10 +180,12 @@ public class Session {
 
         // Blocked UDP never binds, and a quiet one may have broken.
         if (address == null || System.nanoTime() - udpHeard > Constants.UDP_TIMEOUT_SECONDS * 1_000_000_000L) {
+            metrics.fallback.increment();
             send(fallback);
             return;
         }
 
+        metrics.udp.increment();
         udp.writeAndFlush(new DatagramPacket(Unpooled.wrappedBuffer(datagram), address));
     }
 
@@ -195,6 +202,7 @@ public class Session {
         this.playerKey = playerKey;
         this.installId = installId;
         this.accountId = accountId;
+        if (!refreshLimits()) close();
     }
 
     /**
@@ -240,6 +248,32 @@ public class Session {
 
     public void close() {
         channel.close();
+    }
+
+    /** @return Whether this session may remain after a policy change. */
+
+    public boolean refreshLimits() {
+        limits = RegionAdmin.policy().limits(accountId, playerKey, channel.remoteAddress());
+        return !limits.banned();
+    }
+
+    /** @return Whether the current mute covers both chat formats. */
+
+    public boolean chatMuted() {
+        return limits.chat() > System.currentTimeMillis();
+    }
+
+    /** @return A point-in-time projection without resume or datagram credentials. */
+
+    public Admin.Member snapshot() {
+        Party room = party;
+        SecureDatagram secure = datagrams;
+        long now = System.nanoTime();
+        boolean udp = secure != null && secure.confirmed(now) || udpAddress != null && now - udpHeard < Constants.UDP_TIMEOUT_SECONDS * 1_000_000_000L;
+        return new Admin.Member(id, accountId, name, Admin.address(channel.remoteAddress()), playerKey, metrics.version, build, region, metrics.mods,
+                room == null ? "" : room.getCode(), metrics.since, metrics.roomSince, metrics.rtt, metrics.jitter, udp, metrics.udp.sum(),
+                metrics.fallback.sum(), stats.totalIn.sum(), stats.totalOut.sum(), stats.losses(), metrics.integrity, metrics.voice.sum(), metrics.chat.sum(),
+                metrics.pings.sum(), away);
     }
 
     /**
@@ -353,7 +387,7 @@ public class Session {
      */
 
     public boolean voiceMuted() {
-        return voiceMuted;
+        return voiceMuted || limits.voice() > System.currentTimeMillis();
     }
 
     /**
@@ -514,7 +548,12 @@ public class Session {
      */
 
     public void setParty(Party party) {
+        // Retain the departing room until its leave has been recorded.
+        if (this.party != null) Telemetry.event(Admin.Kind.LEAVE, this, this.party, "LEFT", 0);
+
         this.party = party;
+        metrics.roomSince = System.currentTimeMillis();
+        if (party != null) Telemetry.event(Admin.Kind.JOIN, this, party, "JOINED", 0);
     }
 
     /**

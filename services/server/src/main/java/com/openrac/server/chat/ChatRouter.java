@@ -130,6 +130,10 @@ public final class ChatRouter {
                     return;
                 }
 
+                // One moderation decision covers legacy, quick and extended chat.
+                if (sender.chatMuted()) return;
+
+                sender.metrics.chat.increment();
                 OutgoingPacket packet = new OutgoingPacket(Packets.CHAT2.ordinal());
                 packet.writeInt(sender.getId());
                 packet.writeUnsignedByte(channel);

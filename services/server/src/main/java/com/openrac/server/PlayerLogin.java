@@ -1,5 +1,6 @@
 package com.openrac.server;
 
+import com.openrac.server.hub.RegionAdmin;
 import com.openrac.hub.accounts.identity.Profile;
 import com.openrac.identity.Login;
 import com.openrac.identity.PlayerKeys;
@@ -37,7 +38,7 @@ public final class PlayerLogin {
             Profile profile = NameReplica.current().authorize(proof);
 
             // A fresh signature from a cancelled device is still refused.
-            if (profile == null) {
+            if (profile == null || RegionAdmin.policy().limits(profile.id(), proof.root(), session.getChannel().remoteAddress()).banned()) {
                 Login.refuse(session.getChannel());
                 return;
             }

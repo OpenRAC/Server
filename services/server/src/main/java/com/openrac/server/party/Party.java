@@ -1,5 +1,6 @@
 package com.openrac.server.party;
 
+import com.openrac.net.packets.model.Admin;
 import com.openrac.net.NetworkConstants;
 import com.openrac.net.packets.MatchState;
 import com.openrac.net.packets.Opcodes;
@@ -44,6 +45,7 @@ public class Party {
     private int stateGeneration; // Zero disables the extension in staging.
     private final PingRouter.Markers pings = new PingRouter.Markers();
     private final VoiceRouter voice = new VoiceRouter();
+    private final long created = System.currentTimeMillis();
     private final String code;
     private volatile Session host; // Read from other members' threads, written under the party lock.
     private final String description;
@@ -472,6 +474,16 @@ public class Party {
 
     boolean isWaiting() {
         return host.isAway();
+    }
+
+    /** @return Validated settings and the opaque advert, under the relay lock. */
+
+    public synchronized Admin.Room snapshot() {
+        // Only RAC3 currently decodes world settings.
+        int map = gameRelay == null ? 0 : gameRelay.map;
+        int mode = gameRelay == null ? 0 : gameRelay.mode;
+        return new Admin.Room(code, family, map, mode, host.getId(), stateGeneration, state, size, description,
+                java.util.Base64.getEncoder().encodeToString(advert), created);
     }
 
     /**

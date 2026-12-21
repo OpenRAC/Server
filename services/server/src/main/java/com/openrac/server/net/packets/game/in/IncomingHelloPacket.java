@@ -2,6 +2,10 @@ package com.openrac.server.net.packets.game.in;
 
 import io.netty.channel.ChannelFutureListener;
 
+import com.openrac.net.packets.out.UiPacket;
+import com.openrac.net.packets.model.Admin;
+import com.openrac.server.hub.RegionAdmin;
+import com.openrac.server.hub.Telemetry;
 import com.openrac.hub.accounts.identity.Names;
 import com.openrac.identity.Login;
 import com.openrac.identity.ServerKey;
@@ -63,7 +67,13 @@ public class IncomingHelloPacket extends IncomingPacket {
         HelloDetails details = HelloDetails.read(payload);
 
         // Admission policy may refuse the connection before any session exists.
-        if (!AdmissionPolicy.admit(connection.getChannel(), payload)) return;
+        if (!RegionAdmin.admit(connection.getChannel())) return;
+
+        boolean declared = payload.size() > 0;
+        if (!AdmissionPolicy.admit(connection.getChannel(), payload)) {
+            Telemetry.event(Admin.Kind.MOD_REFUSAL, null, null, "MODS", 0);
+            return;
+        }
         int features = details.features();
 
         // Only clients that set the flag send an extension word.
@@ -98,6 +108,8 @@ public class IncomingHelloPacket extends IncomingPacket {
                 (features & NetworkConstants.CLIENT_SLOTS) != 0, (features & NetworkConstants.CLIENT_KEEPS_ALIVE) != 0);
 
         session.setClient(protocol, build, region, width);
+        session.metrics.version = version;
+        session.metrics.mods = declared ? "NONE" : "UNKNOWN";
 
         // Clients that opt in get their data checked.
         if ((features & NetworkConstants.CLIENT_INTEGRITY) != 0) session.enableDataChecks();
@@ -126,6 +138,8 @@ public class IncomingHelloPacket extends IncomingPacket {
         }
         Log.debug("Game offer session=" + session.getId() + " clientFlags=" + features + ".");
         session.send(offer);
+        String motd = RegionAdmin.policy().settings().motd();
+        if (!motd.isEmpty()) session.send(new UiPacket(Opcodes.Ui.NOTICE, motd));
     }
 
     /**

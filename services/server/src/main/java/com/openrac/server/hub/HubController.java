@@ -12,6 +12,9 @@ import io.netty.channel.socket.nio.NioSocketChannel;
 import io.netty.handler.ssl.SslContext;
 import io.netty.handler.ssl.SslHandler;
 
+import com.openrac.net.packets.model.Admin;
+import com.openrac.net.packets.out.AdminPacket;
+import com.openrac.system.Environment;
 import com.openrac.net.netty.PacketChannelInitializer;
 import com.openrac.net.netty.handlers.PacketHandler;
 import com.openrac.net.packets.Opcodes;
@@ -47,6 +50,8 @@ public class HubController {
     private static final Map<Integer, Session> pending = new ConcurrentHashMap<>();
     private static final AtomicInteger nextRequest = new AtomicInteger(1);
 
+    private static volatile int extensions;
+    private static String localCredential = "";
     private static EventLoopGroup group;
     private static SslContext tls;
     private static String host;
@@ -98,6 +103,7 @@ public class HubController {
      */
 
     public static void attach(Channel link) {
+        extensions = 0;
         channel = link;
         warned = false;
 
@@ -202,6 +208,7 @@ public class HubController {
         }
 
         link.writeAndFlush(getStatus());
+        if ((extensions & Admin.TELEMETRY_V1) != 0 && link.isWritable()) AdminPacket.send(link, Admin.Op.REPORT, Telemetry.report());
     }
 
     /**
@@ -226,6 +233,10 @@ public class HubController {
         // A delayed legacy token cannot replace an authenticated key.
         if (!session.getPlayerKey().isEmpty()) return;
 
+        if (RegionAdmin.policy().limits(accountId, "", session.getChannel().remoteAddress()).banned()) {
+            session.close();
+            return;
+        }
         session.identify(name, "", session.getInstallId(), accountId);
         session.send(new AccountPacket(accountId, name, "", false));
 
@@ -272,6 +283,33 @@ public class HubController {
     }
 
     /**
+     * @param credential In-process region credential for MODE=all.
+     */
+
+    public static void setLocalCredential(String credential) {
+        localCredential = credential;
+    }
+
+    /**
+     * @param link Registration connection.
+     * @param bits Accepted server extensions.
+     */
+
+    public static void negotiate(Channel link, int bits) {
+        if (link == channel) extensions = bits;
+    }
+
+    /**
+     * @param link Channel that delivered an operation.
+     * @return Whether the active authenticated hub negotiated administrative actions.
+     */
+
+    public static boolean accepts(Channel link) {
+        SslHandler tls = link.pipeline().get(SslHandler.class);
+        return link == getLink() && tls != null && tls.handshakeFuture().isSuccess() && RegionAdmin.enabled() && (extensions & Admin.ACTIONS) != 0;
+    }
+
+    /**
      * @param mode What this process runs.
      * @return The hub to register with: this process's own, or HUB_ADDRESS.
      */
@@ -304,8 +342,12 @@ public class HubController {
      */
 
     public static OutgoingPacket getRegistration() {
-        return new RegisterPacket(Constants.REGION_KEY, Constants.REGION.name(), Constants.REGION_HOST, Constants.PORT, SessionRegistry.getCount(),
-                Constants.SERVER_NAME);
+        RegisterPacket registration = new RegisterPacket(Constants.REGION_KEY, Constants.REGION.name(), Constants.REGION_HOST, Constants.PORT,
+                SessionRegistry.getCount(), Constants.SERVER_NAME);
+        registration.writeInt(Admin.TELEMETRY_V1 | (RegionAdmin.enabled() ? Admin.ACTIONS : 0));
+        registration.writeString(Constants.VERSION);
+        registration.writeString(Constants.MODE == Mode.ALL ? localCredential : Environment.getString("OFFICIAL_SERVER_KEY", ""));
+        return registration;
     }
 
     /**

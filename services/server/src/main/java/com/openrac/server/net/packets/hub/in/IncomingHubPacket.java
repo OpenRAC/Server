@@ -36,6 +36,8 @@ public class IncomingHubPacket extends IncomingPacket<ChannelHandlerContext> {
             // Name replication starts once the hub has listed this server.
             case REGISTERED -> {
                 handleRegistered(payload);
+                // An older hub returns only the registration id.
+                if (payload.size() >= Integer.BYTES) HubController.negotiate(connection.channel(), payload.readInt());
                 NameReplica.subscribe(connection.channel());
             }
             case VERIFIED -> handleVerified(payload);

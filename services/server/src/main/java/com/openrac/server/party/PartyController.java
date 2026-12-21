@@ -1,5 +1,8 @@
 package com.openrac.server.party;
 
+import com.openrac.net.packets.model.Admin;
+import com.openrac.server.hub.RegionAdmin;
+import com.openrac.server.hub.Telemetry;
 import com.openrac.net.NetworkConstants;
 import com.openrac.net.packets.MatchState;
 import com.openrac.net.packets.Opcodes;
@@ -233,6 +236,12 @@ public class PartyController {
      */
 
     private static void host(Session session, String description, String family, int asked) {
+        // CREATE and the hosting branch of FIND share this gate.
+        if (!RegionAdmin.canHost()) {
+            session.send(new ErrorPacket(Opcodes.Error.TRY_LATER));
+            return;
+        }
+
         int size = Constants.getPartySize(family);
 
         // A host may ask for fewer slots than its family, never more.
@@ -244,6 +253,7 @@ public class PartyController {
         Party party = new Party(generateCode(), session, description, family, Math.max(size, session.getPlayers()));
 
         parties.put(party.getCode(), party);
+        Telemetry.event(Admin.Kind.ROOM, session, party, "CREATED", 0);
         LobbyRooms.leave(session);
         session.setParty(party);
 
@@ -395,6 +405,7 @@ public class PartyController {
 
         if (next != null) {
             int epoch = party.changeHost(next);
+            Telemetry.event(Admin.Kind.HOST_MIGRATION, next, party, "SUCCESSOR", 0);
 
             party.broadcast(new PartyPacket(next.getId(), epoch));
             party.publishRoster();
@@ -403,6 +414,10 @@ public class PartyController {
             return true;
         }
 
+        if (party.getState() == MatchState.STARTED && !party.getMembers().isEmpty())
+            Telemetry.event(Admin.Kind.OFFLINE_CONVERSION, party.getHost(), party, "NO_SUCCESSOR", 0);
+
+        Telemetry.event(Admin.Kind.ROOM, party.getHost(), party, "ENDED", 0);
         parties.remove(party.getCode());
 
         // Without a host there is no game left to link to.
@@ -472,6 +487,8 @@ public class PartyController {
         // A repeated state changes nothing worth a line.
         if (changed)
             Log.info("Party " + party.getCode() + " is " + state.name().toLowerCase(Locale.ROOT) + (admitsJoins ? ", taking newcomers." : "."));
+
+        if (changed) Telemetry.event(Admin.Kind.ROOM, session, party, state.name(), 0);
 
         party.setState(state, admitsJoins);
 
@@ -591,8 +608,12 @@ public class PartyController {
 
         if (held == null || !MessageDigest.isEqual(asked, ByteBuffer.allocate(Long.BYTES).putLong(held.getResumeToken()).array())) return null;
 
+        // Held slots retain the original account and player key.
+        if (RegionAdmin.policy().limits(held.getAccountId(), held.getPlayerKey(), fresh.getChannel().remoteAddress()).banned()) return null;
+
         // Back before the drop was noticed, so the old connection is stale.
         Channel stale = held.rebind(fresh.getChannel());
+        held.refreshLimits();
 
         stale.close();
 
@@ -743,6 +764,43 @@ public class PartyController {
 
     public static synchronized boolean exists(String code) {
         return parties.containsKey(code);
+    }
+
+    /** @return Parties in creation order, including those awaiting resume. */
+
+    public static synchronized List<Party> parties() {
+        return List.copyOf(parties.values());
+    }
+
+    /**
+     * @param command Hub action for an exact session within one party.
+     * @return Acknowledgement after mutation under the membership lock.
+     */
+
+    public static synchronized String moderate(Admin.Command command) {
+        Party party = parties.get(command.room());
+        if (party == null) return "ROOM_NOT_FOUND";
+
+        if (command.action() == Admin.Action.CLOSE) {
+            parties.remove(party.getCode());
+            Telemetry.event(Admin.Kind.ROOM, party.getHost(), party, "CLOSED", 0);
+            party.broadcast(new PartyPacket(Opcodes.Party.END));
+            for (Session member : party.getMembers()) {
+                member.setParty(null);
+                LobbyRooms.enter(member);
+            }
+            return "OK";
+        }
+        for (Session member : party.getMembers()) {
+            if (member.getId() != command.session()) continue;
+
+            // Administrative kicks can also remove the host.
+            party.markKicked(member);
+            member.send(new PartyPacket(Opcodes.Party.KICKED));
+            leave(member);
+            return "OK";
+        }
+        return "MEMBER_NOT_FOUND";
     }
 
     /**

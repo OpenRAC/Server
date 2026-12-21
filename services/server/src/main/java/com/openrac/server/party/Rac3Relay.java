@@ -22,8 +22,8 @@ final class Rac3Relay {
     private final int[] teams;
     private int settings;
     private long revision;
-    private int map;
-    private int mode;
+    int map;
+    int mode;
     private boolean started;
     private boolean individual;
     private int generation;

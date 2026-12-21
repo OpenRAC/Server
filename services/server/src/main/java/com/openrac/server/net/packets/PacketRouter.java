@@ -2,6 +2,7 @@ package com.openrac.server.net.packets;
 
 import io.netty.channel.ChannelHandlerContext;
 
+import com.openrac.server.net.packets.hub.in.IncomingAdminPacket;
 import com.openrac.net.packets.Packets;
 import com.openrac.server.discovery.Status;
 import com.openrac.server.net.packets.game.in.IncomingAccountPacket;
@@ -47,6 +48,7 @@ public class PacketRouter {
         game.put(Packets.TIME, new IncomingTimePacket());
         game.put(Packets.UI, new IncomingUiPacket());
 
+        hub.put(Packets.ADMIN, new IncomingAdminPacket());
         hub.put(Packets.HUB, new IncomingHubPacket());
         hub.put(Packets.ERROR, new IncomingErrorPacket());
     }

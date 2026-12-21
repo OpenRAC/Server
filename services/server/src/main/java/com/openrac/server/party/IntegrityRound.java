@@ -1,5 +1,7 @@
 package com.openrac.server.party;
 
+import com.openrac.net.packets.model.Admin;
+import com.openrac.server.hub.Telemetry;
 import com.openrac.net.packets.DiscRegion;
 import com.openrac.net.packets.Opcodes;
 import com.openrac.net.packets.Packets;
@@ -121,6 +123,12 @@ final class IntegrityRound {
             }
         }
 
+        for (Session voter : voters) {
+            // Missing votes and split votes must remain distinguishable from mismatches.
+            String outcome = missing.contains(voter) ? "MISSING" : bad.contains(voter) ? "MISMATCH" : tie ? "TIE" : "PASS";
+            voter.metrics.integrity = outcome;
+            Telemetry.event(Admin.Kind.INTEGRITY, voter, party, outcome, round);
+        }
         Log.info("Integrity result party=" + party.getCode() + " match=" + generation + " round=" + round + " replies=" + answers.size()
                 + " missing=" + missing.size() + " mismatches=" + bad.size() + " tie=" + tie + ".");
         // A long first round must not eat into the period.

@@ -118,6 +118,7 @@ public final class VoiceRouter {
             return;
         }
 
+        sender.metrics.voice.increment();
         byte[] message = ByteBuffer.allocate(4 + body.length).putInt(sender.getId()).put(body).array();
         for (Member listener : audience.members) {
             // Only listeners on the speaker's side hear it.

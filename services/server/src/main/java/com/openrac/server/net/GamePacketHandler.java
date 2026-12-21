@@ -3,6 +3,8 @@ package com.openrac.server.net;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.WriteBufferWaterMark;
 
+import com.openrac.net.packets.model.Admin;
+import com.openrac.server.hub.Telemetry;
 import com.openrac.net.limits.ConnectionLimit;
 import com.openrac.net.limits.RateLimit;
 import com.openrac.net.netty.handlers.PacketHandler;
@@ -100,6 +102,7 @@ public class GamePacketHandler extends PacketHandler {
         // A session that moved to a newer connection has not gone anywhere.
         if (session != null && session.isOn(ctx.channel())) {
             // Datagrams naming a closed session are dropped until it comes back.
+            Telemetry.event(Admin.Kind.DISCONNECT, session, session.getParty(), session.resumes() ? "RESUMABLE" : "CONNECTION_CLOSED", 0);
             SessionRegistry.remove(session);
 
             PartyController.dropped(session, Clock.now());

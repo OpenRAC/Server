@@ -25,7 +25,7 @@ import java.util.Set;
 public class PacketRouterTests {
     private static final Set<Packets> FROM_PLAYERS = EnumSet.of(Packets.HELLO, Packets.PARTY, Packets.CHAT, Packets.DATA, Packets.RELAY,
             Packets.ACCOUNT, Packets.TIME, Packets.UI, Packets.INTEGRITY, Packets.STATUS, Packets.CHAT2, Packets.CARD, Packets.RELAY_STATE, Packets.PING);
-    private static final Set<Packets> FROM_HUB = EnumSet.of(Packets.HUB, Packets.ERROR);
+    private static final Set<Packets> FROM_HUB = EnumSet.of(Packets.HUB, Packets.ERROR, Packets.ADMIN);
 
     @Nested
     @DisplayName("Registration Tests")
