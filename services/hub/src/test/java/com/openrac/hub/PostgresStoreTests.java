@@ -14,7 +14,10 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 import com.openrac.TestKeys;
+import com.openrac.hub.accounts.identity.Change;
+import com.openrac.hub.accounts.identity.Directory;
 import com.openrac.hub.accounts.identity.Profile;
+import com.openrac.identity.ServerKey;
 import com.openrac.hub.accounts.identity.RecoveryWait;
 import com.openrac.hub.indexer.Ingest;
 import com.openrac.hub.indexer.TrustPolicy;
@@ -41,6 +44,7 @@ import com.openrac.net.packets.out.AccountPacket;
 import com.openrac.net.packets.out.HubPacket;
 import com.openrac.net.packets.out.StatsPacket;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -183,6 +187,39 @@ public class PostgresStoreTests {
             Assertions.assertEquals(key, sql.queryOne("SELECT player_key FROM shared_family.accounts WHERE name = ?", row -> row.getString(1), "Returning"));
             Assertions.assertThrows(IllegalStateException.class, () -> sql.update("DELETE FROM shared_family.admin_audit WHERE FALSE"));
             latest.clean();
+        }
+
+        @Test
+        @DisplayName("Sealed social state reopens against the same PostgreSQL identity journal")
+        public void testSocialHomeRestart() throws Exception {
+            Flyway isolated = migrateTo("latest");
+            isolated.clean();
+            isolated.migrate();
+            String url = System.getenv("TEST_DATABASE_URL");
+            // Keep the fixture journal independent of real store contract accounts.
+            String separator = url.contains("?") ? "&" : "?";
+            try (Database connection = new Database(url + separator + "currentSchema=" + SCHEMA, System.getenv().getOrDefault("TEST_DATABASE_USER", "openrac"),
+                    System.getenv().getOrDefault("TEST_DATABASE_PASSWORD", ""), 2, false)) {
+                Sql sql = new Sql(connection.getPool());
+                PostgresAccountStore accounts = new PostgresAccountStore(sql);
+                TestKeys authority = TestKeys.create();
+                Directory directory = new Directory(accounts, authority);
+                List<String> records = new String(getClass().getResourceAsStream("/public-records.txt").readAllBytes(), StandardCharsets.UTF_8).lines().toList();
+                Change start = Change.read(records.getFirst());
+                ServerKey device = TestKeys.fixture(11, start.value());
+                directory.request("apply:" + records.getFirst(), "", 100);
+                directory.request("apply:" + records.get(1), "", 100);
+                String body = "openrac-social-v1|" + start.root() + "|" + device.publicKey() + "|visible|1|1";
+                String update = "home:" + body + "|" + device.sign(body.getBytes(StandardCharsets.UTF_8));
+                directory.request(update, "", 100);
+
+                Directory restarted = new Directory(accounts, authority);
+                Assertions.assertThrows(IllegalArgumentException.class, () -> restarted.request(update, "", 101));
+                Assertions.assertEquals(1, sql.queryOne("SELECT COUNT(*) FROM social_home", row -> row.getInt(1)).intValue());
+                Assertions.assertThrows(IllegalStateException.class, () -> new Directory(accounts, TestKeys.create()));
+            } finally {
+                isolated.clean();
+            }
         }
 
         @Test

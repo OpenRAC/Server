@@ -343,6 +343,28 @@ class ApiTests {
         }
 
         @Test
+        @DisplayName("Scoped grants do not promote panel users or bypass the audit")
+        void testScopedPanelPermissions() {
+            String scope = Admin.scope(hub.snapshot(0).servers().getFirst());
+            Map<String, Object> grant = Map.of("account", 2, "scope", scope, "role", "admin");
+            for (Role role : List.of(Role.VIEWER, Role.MODERATOR, Role.ADMIN)) {
+                role(role);
+                request(403, "POST", "server-roles", grant);
+                request(403, "GET", "server-roles", null);
+                request(403, "POST", "ban-lists", Map.of());
+            }
+            role(Role.VIEWER);
+            request(403, "GET", "appeals", null);
+            request(403, "POST", "appeals", Map.of());
+            request(403, "GET", "reports", null);
+            role(Role.OWNER);
+            post("server-roles", grant);
+            Assertions.assertEquals(1, get("server-roles").getAsJsonArray("items").size());
+            Assertions.assertEquals(1, get("admins").getAsJsonArray("items").size());
+            Assertions.assertEquals(4, get("audit?action=SERVER_ROLE").getAsJsonArray("items").size());
+        }
+
+        @Test
         @DisplayName("Only live, in-scope accounts with a fresh qualifying score can use trusted admission")
         void testTrustProjection() {
             long now = System.currentTimeMillis();
