@@ -13,6 +13,7 @@ import com.openrac.hub.accounts.identity.NameLog;
 import com.openrac.hub.accounts.identity.Profile;
 import com.openrac.identity.PlayerKeys;
 import com.openrac.identity.ServerKey;
+import com.openrac.net.packets.model.Admin;
 
 import java.nio.charset.StandardCharsets;
 import java.util.*;
@@ -98,6 +99,51 @@ class HomeTests {
             Assertions.assertEquals(log.certificate(next.publicKey()), replica.certificate(next.publicKey()));
         }
         Assertions.assertEquals(log.profile(root), new Directory(store, hub).getLog().profile(root));
+    }
+
+    @Test
+    @DisplayName("Administrative cancellation is ordered, sealed and replayable")
+    void testAdministrativeVeto() {
+        request(signed(device, "backup", 1, password.publicKey() + PARAMS));
+        request(begin(2));
+        long id = directory.getLog().profile(root).id();
+        Admin.SocialRequest query = new Admin.SocialRequest(Admin.SocialOp.RECOVERY, id, 0, 0, 0, 1);
+        Admin.Recovery wait = directory.administer(query, now).recoveries().getFirst();
+        Assertions.assertEquals("WAITING", wait.state());
+        Assertions.assertEquals("PASSWORD", wait.method());
+        Assertions.assertFalse(wait.toString().contains(password.publicKey()));
+        Admin.SocialRequest cancel = new Admin.SocialRequest(Admin.SocialOp.CANCEL_RECOVERY, id, wait.revision(), 0, 0, 1);
+        Assertions.assertEquals("OK", directory.administer(cancel, now).result());
+        Assertions.assertEquals("STALE_REVISION", directory.administer(cancel, now).result());
+        Directory restarted = new Directory(store, hub);
+        Assertions.assertEquals("VETOED", restarted.administer(query, now).recoveries().getFirst().state());
+        now += 72 * 3600;
+        Assertions.assertThrows(IllegalArgumentException.class, () -> request(complete(4)));
+    }
+
+    @Test
+    @DisplayName("Clan changes affect every member and stale commands cannot disband")
+    void testAdministrativeClan() {
+        request(signed(device, "clan", 1, "Bolts"));
+        request(signed(device, "clanInvite", 2, friend + ",700"));
+        request(signed(peer, "accept", 2, view(peer).inbox().getFirst().id()));
+        request(signed(device, "notice", 4, "0,4869"));
+        Admin.SocialRequest query = new Admin.SocialRequest(Admin.SocialOp.CLANS, 0, 0, 0, 0, 10);
+        Admin.Clan clan = directory.administer(query, now).clans().getFirst();
+        Assertions.assertEquals("Hi", clan.notice());
+        Assertions.assertFalse(clan.toString().contains(friend));
+        long id = clan.id();
+        Admin.SocialRequest clear = new Admin.SocialRequest(Admin.SocialOp.CLEAR_NOTICE, id, clan.revision(), 0, 0, 1);
+        Assertions.assertEquals("OK", directory.administer(clear, now).result());
+        Assertions.assertTrue(view(peer).clan().message().isEmpty());
+        Assertions.assertEquals("STALE_REVISION", directory.administer(clear, now).result());
+        long member = directory.getLog().profile(friend).id();
+        Admin.SocialRequest remove = new Admin.SocialRequest(Admin.SocialOp.REMOVE_MEMBER, id, view(device).revision(), member, 0, 1);
+        Assertions.assertEquals("OK", directory.administer(remove, now).result());
+        Assertions.assertNull(view(peer).clan());
+        Admin.SocialRequest disband = new Admin.SocialRequest(Admin.SocialOp.DISBAND, id, view(device).revision(), 0, 0, 1);
+        Assertions.assertEquals("OK", directory.administer(disband, now).result());
+        Assertions.assertNull(view(device).clan());
     }
 
     @Test
@@ -240,6 +286,10 @@ class HomeTests {
         String body = "openrac-recovery-v1|" + root + "|2|11|" + next.publicKey() + "|" + (now + 600) + "|friends";
         String approvals = String.join(",", voters.stream().limit(3).map(v -> v.publicKey() + sign(v, body)).toList());
         request(body + "|" + sign(next, body) + "|" + approvals);
+        Admin.SocialRequest waits = new Admin.SocialRequest(Admin.SocialOp.RECOVERIES, 0, 0, 0, 0, 10);
+        Admin.Recovery wait = directory.administer(waits, now).recoveries().getFirst();
+        Assertions.assertEquals(3, wait.approvals());
+        Assertions.assertFalse(wait.toString().contains(voters.getFirst().publicKey()));
         long ready = now + 72 * 3600;
         Assertions.assertTrue(directory.request("status:" + root, "", now).endsWith(":" + ready + ":0"));
         Assertions.assertThrows(IllegalArgumentException.class, () -> request(complete(3)));

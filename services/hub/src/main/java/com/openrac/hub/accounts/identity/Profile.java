@@ -59,6 +59,10 @@ public record Profile(String root, long version, long id, Set<String> devices, S
                 pending = RecoveryWait.empty;
                 lastRecovery = now;
             }
+        } else if (change.action().equals("cancel") && change.author().equals(hub)) {
+            // The ordering hub can veto but cannot nominate a replacement.
+            Change.require(value.isEmpty(), "invalid");
+            pending = pending.cancel(now);
         } else if (change.action().equals("recover")) {
             Change.require(recovery && PlayerKeys.valid(value) && !root.equals(value), "owner");
             keys = Set.of(value);

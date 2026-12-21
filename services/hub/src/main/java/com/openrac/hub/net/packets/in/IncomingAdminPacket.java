@@ -3,6 +3,8 @@ package com.openrac.hub.net.packets.in;
 import io.netty.channel.Channel;
 import io.netty.handler.ssl.SslHandler;
 
+import com.openrac.hub.Background;
+import com.openrac.hub.accounts.AccountController;
 import com.openrac.hub.admin.AdminController;
 import com.openrac.hub.net.Connection;
 import com.openrac.hub.net.packets.model.IncomingPacket;
@@ -67,6 +69,14 @@ public final class IncomingAdminPacket extends IncomingPacket {
 
     private void request(Connection connection, InputBuffer payload, Admin.Op op) {
         switch (op) {
+            case SOCIAL -> {
+                Admin.SocialRequest query = connection.adminReader.read(payload, Admin.SocialRequest.class, 1024);
+                // Directory writes can touch several sealed homes and PostgreSQL.
+                if (query != null) Background.run(connection.getChannel(), () -> {
+                    Admin.SocialReply result = AccountController.directory().administer(query, System.currentTimeMillis() / 1000);
+                    AdminPacket.send(connection.getChannel(), Admin.Op.RESPONSE, result);
+                });
+            }
             case DIRECTORY -> {
                 if (payload.size() != 0) throw new BufferUnderflowException();
 

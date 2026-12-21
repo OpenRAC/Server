@@ -33,8 +33,7 @@ final class Clans {
         switch (c.action()) {
             case "challenge", "agree", "decline", "cancelMatch" -> challenge(c, state, tx, players, now);
             case "disband" -> {
-                cancelInvites(tx, clan.leader());
-                clan.members().forEach(member -> tx.edit(member).clan = null);
+                disband(tx, clan);
             }
             case "withdraw" -> {
                 ProfileStore.require(state.invited.remove(c.value()) != null, "missing");
@@ -48,8 +47,7 @@ final class Clans {
                         && parts[1].matches("([0-9a-f]{2}){0,199}"), "stale");
                 String text = new String(HexFormat.of().parseHex(parts[1]), StandardCharsets.US_ASCII);
                 ProfileStore.require(text.matches("[ -~]*"), "invalid");
-                publish(tx, new Clan(clan.id(), clan.name(), clan.leader(), clan.members(),
-                        Math.incrementExact(clan.messageId()), text));
+                notice(tx, clan, text);
             }
             case "kick" -> leave(tx, c.value(), clan);
             case "leader" -> {
@@ -122,6 +120,26 @@ final class Clans {
         if (next.isEmpty()) return;
         String leader = root.equals(clan.leader()) ? next.getFirst() : clan.leader();
         publish(tx, new Clan(clan.id(), clan.name(), leader, next, clan.messageId(), clan.message()));
+    }
+
+    /**
+     * @param tx Atomic home changes.
+     * @param clan Current clan.
+     */
+
+    static void disband(Transaction tx, Clan clan) {
+        cancelInvites(tx, clan.leader());
+        clan.members().forEach(member -> tx.edit(member).clan = null);
+    }
+
+    /**
+     * @param tx Atomic home changes.
+     * @param clan Current clan.
+     * @param text Replacement bulletin.
+     */
+
+    static void notice(Transaction tx, Clan clan, String text) {
+        publish(tx, new Clan(clan.id(), clan.name(), clan.leader(), clan.members(), Math.incrementExact(clan.messageId()), text));
     }
 
     private static void cancelInvites(Transaction tx, String leader) {

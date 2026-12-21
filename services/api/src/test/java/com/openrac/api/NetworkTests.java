@@ -48,6 +48,7 @@ import java.security.KeyPairGenerator;
 import java.security.KeyStore;
 import java.security.cert.CertificateFactory;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLSocket;
@@ -103,6 +104,8 @@ class NetworkTests {
                         "code", Factors.code(ApiTests.seed(login), System.currentTimeMillis() / 30_000)));
                 bearer = session.get("token").getAsString();
                 Assertions.assertEquals("owner", https("auth/me", null).get("role").getAsString());
+                for (String resource : List.of("clans", "recoveries", "mirrors"))
+                    Assertions.assertTrue(https(resource, null).has("items"));
 
                 try (Socket events = socket("api", apiPort); Socket player = socket("server", gamePort)) {
                     events.getOutputStream().write(("GET /v1/events/stream HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer "

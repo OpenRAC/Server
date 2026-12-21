@@ -145,6 +145,43 @@ class ApiTests {
         sql.update("UPDATE admin_roles SET role_name = ? WHERE account_id = 1", role.name());
     }
 
+    /** Exercises hub-wide authorization without exposing any home material. */
+
+    @Nested
+    @DisplayName("Social resources")
+    class SocialTests {
+        @Test
+        @DisplayName("Home reads and revision-bound moderation enforce permission and audit")
+        void testSocialResources() {
+            enroll();
+            role(Role.VIEWER);
+            for (String path : List.of("clans", "recoveries", "mirrors"))
+                Assertions.assertEquals(1, get(path).getAsJsonArray("items").size());
+            Assertions.assertEquals("Bolts", get("clans/2").get("name").getAsString());
+            Assertions.assertEquals(3, get("recoveries/2").get("approvals").getAsInt());
+            String clan = "clans/2/moderate";
+            String cancel = "recoveries/2/cancel";
+            Map<String, Object> clear = Map.of("action", "CLEAR_NOTICE", "revision", 1, "reason", "Abuse");
+            Map<String, Object> veto = Map.of("revision", 1, "reason", "Disputed");
+            role(Role.MODERATOR);
+            request(403, "POST", clan, clear);
+            role(Role.ADMIN);
+            request(403, "POST", cancel, veto);
+            request(422, "POST", clan, Map.of("action", "DISBAND", "revision", 1));
+            request(422, "POST", clan, Map.of("action", "REMOVE_MEMBER", "revision", 1, "reason", "Abuse"));
+            request(403, "POST", clan, Map.of("action", "REMOVE_MEMBER", "account", 1, "revision", 1, "reason", "Abuse"));
+            post(clan, clear);
+            post(clan, Map.of("action", "REMOVE_MEMBER", "account", 2, "revision", 1, "reason", "Spam"));
+            post(clan, Map.of("action", "DISBAND", "revision", 1, "reason", "Abuse"));
+            role(Role.OWNER);
+            request(409, "POST", cancel, Map.of("revision", 2, "reason", "Disputed"));
+            request(422, "POST", cancel, Map.of("revision", 1, "reason", " "));
+            post(cancel, veto);
+            Assertions.assertEquals(4, get("audit?action=CANCEL_RECOVERY").getAsJsonArray("items").size());
+            Assertions.assertEquals(1, get("audit?action=CLAN_CLEAR_NOTICE").getAsJsonArray("items").size());
+        }
+    }
+
     /** Verifies the signed index independently from the legacy endpoints. */
 
     @Nested
@@ -699,6 +736,21 @@ class ApiTests {
         boolean active = true;
         long after;
         Admin.Command last;
+
+        /**
+         * @param request Simulated primary operation.
+         * @return Metadata or a stale revision refusal.
+         */
+
+        @Override
+        public Admin.SocialReply social(Admin.SocialRequest request) {
+            // Revision two belongs to a different candidate.
+            if (request.revision() > 1) return new Admin.SocialReply("STALE_REVISION");
+
+            return new Admin.SocialReply("OK", List.of(new Admin.Clan(2, "Bolts", 1, 2, List.of(2L), 0, "")),
+                    List.of(new Admin.Recovery(2, 1, "WAITING", "TRUSTEES", 3, Instant.now().toString(), null, null)),
+                    List.of(new Admin.Mirror(PlayerKeys.hash("mirror"), "UNKNOWN", 0, null, null, 0)));
+        }
 
         /**
          * @param after Last ingested event sequence.

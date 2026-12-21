@@ -76,6 +76,19 @@ final class AdminClient implements HubLink {
 
     /** A broken link is replaced on the next poll, never mid-command. */
 
+    /**
+     * @param request Public social query or revision-bound write.
+     * @return Primary hub response.
+     */
+
+    @Override
+    public synchronized Admin.SocialReply social(Admin.SocialRequest request) {
+        connect();
+        handler.expected = Admin.SocialReply.class;
+        AdminPacket.send(channel, Admin.Op.SOCIAL, request);
+        return receive(Admin.SocialReply.class);
+    }
+
     @Override
     public synchronized void close() {
         if (channel != null) channel.close();

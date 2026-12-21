@@ -19,6 +19,15 @@ interface HubLink extends AutoCloseable {
 
     String execute(Admin.Command command);
 
+    /**
+     * @param request Home operation for the primary hub.
+     * @return Safe projection or refusal.
+     */
+
+    default Admin.SocialReply social(Admin.SocialRequest request) {
+        throw Problem.unavailable();
+    }
+
     /** Disconnect on API shutdown. */
 
     @Override

@@ -6,21 +6,24 @@ import com.google.gson.GsonBuilder;
 import com.openrac.hub.accounts.identity.Change;
 import com.openrac.hub.accounts.identity.NameLog;
 import com.openrac.hub.accounts.identity.Profile;
+import com.openrac.hub.accounts.identity.RecoveryWait;
 import com.openrac.identity.PlayerKeys;
 import com.openrac.identity.ServerKey;
+import com.openrac.net.packets.model.Admin;
 import com.openrac.net.packets.model.Invitation;
 import com.openrac.system.Environment;
 import com.openrac.utils.logger.Log;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BiConsumer;
 
 /**
- * Runs under the Directory writer lock. Only an active device may change a row,
- * and only at its next revision. A transaction copies just the affected accounts.
+ * Runs under the Directory writer lock. Device edits and administrative decisions
+ * check the revision. A transaction copies just the affected accounts.
  * Mirrors cannot issue identity changes.
  */
 public final class ProfileStore {
@@ -32,6 +35,7 @@ public final class ProfileStore {
     private final Set<String> destinations;
     private final Set<String> authorities;
     private final Map<String, State> players = new LinkedHashMap<>();
+    private final Map<String, MirrorHealth> health = new HashMap<>();
     private final Map<String, String> mirrors = new HashMap<>();
     private final Presence presence = new Presence();
     private final AtomicBoolean sending = new AtomicBoolean();
@@ -55,6 +59,7 @@ public final class ProfileStore {
         long revision;
         long identity;
         String decision = "";
+        String recoveryMethod = "UNKNOWN";
         String profile = "";
         List<String> homes = List.of();
         Set<String> pending = new LinkedHashSet<>();
@@ -169,7 +174,7 @@ public final class ProfileStore {
             String signed = line.split(":", 6)[5];
             Change change = Change.read(signed.substring(0, signed.lastIndexOf(':')));
             if (change.root().equals(root) && change.version() > state.identity) {
-                identity(account, change);
+                identity(account, change, "");
                 return;
             }
         }
@@ -177,7 +182,7 @@ public final class ProfileStore {
     }
 
     /** Called only after the authenticated name journal is durable. */
-    public synchronized void identity(Profile account, Change change) {
+    public synchronized void identity(Profile account, Change change, String method) {
         String root = account.root();
         if (!players.containsKey(root)) return;
         Transaction tx = new Transaction();
@@ -202,6 +207,13 @@ public final class ProfileStore {
             presence.poll(root, false, 0);
         } else if (Set.of("recover", "replace", "cancel", "pending").contains(action)) {
             state.decision = change.signed();
+            // Only successful quorum verification reaches a pending decision.
+            if (action.equals("pending")) state.recoveryMethod = switch (method) {
+                case "friends" -> "TRUSTEES";
+                case "password" -> "PASSWORD";
+                default -> "UNKNOWN";
+            };
+
             if (action.equals("recover") || action.equals("replace")) {
                 state.recovery = new Recovery();
                 state.visible = false;
@@ -211,6 +223,145 @@ public final class ProfileStore {
         tx.commit();
         if (account.deleted() || Set.of("pending", "replace", "cancel", "recover").contains(action))
             Log.debug("home identity action=" + action + " account=" + account.id() + " version=" + account.version());
+    }
+
+    /**
+     * @param request Bounded, authenticated administrative request.
+     * @param now Epoch second at the primary.
+     * @return Only clan metadata, recovery decisions or replication health.
+     */
+
+    public synchronized Admin.SocialReply administer(Admin.SocialRequest request, long now) {
+        require(request.offset() >= 0 && request.limit() >= 1 && request.limit() <= 101, "invalid");
+        return switch (request.operation()) {
+            case CLANS -> new Admin.SocialReply("OK", players.entrySet().stream()
+                    .filter(e -> e.getValue().clan != null && e.getKey().equals(e.getValue().clan.leader))
+                    .map(e -> e.getValue().clan).sorted(Comparator.comparingLong(Clan::id))
+                    .skip(request.offset()).limit(request.limit()).map(this::describe).toList(), List.of(), List.of());
+            case CLAN -> new Admin.SocialReply("OK", List.of(describe(clan(request.id()))), List.of(), List.of());
+            case CLEAR_NOTICE, REMOVE_MEMBER, DISBAND -> moderate(request);
+            case RECOVERIES -> new Admin.SocialReply("OK", List.of(), players.entrySet().stream()
+                    .filter(e -> !e.getValue().decision.isEmpty()).map(e -> recovery(log.profile(e.getKey()), now))
+                    .filter(Objects::nonNull).sorted(Comparator.comparingLong(Admin.Recovery::account))
+                    .skip(request.offset()).limit(request.limit()).toList(), List.of());
+            case RECOVERY -> {
+                Admin.Recovery wait = recovery(log.lookup("#" + request.id()), now);
+                require(wait != null, "missing");
+                yield new Admin.SocialReply("OK", List.of(), List.of(wait), List.of());
+            }
+            case MIRRORS -> new Admin.SocialReply("OK", List.of(), List.of(), mirrors(request));
+            // Cancellation requires an ordered identity change in Directory.
+            case CANCEL_RECOVERY -> throw new IllegalArgumentException("invalid");
+        };
+    }
+
+    /**
+     * @param id Stable clan id, independent of leadership.
+     * @return Current clan.
+     */
+
+    private Clan clan(long id) {
+        return players.values().stream().map(s -> s.clan).filter(c -> c != null && c.id == id).findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("missing"));
+    }
+
+    /**
+     * @param clan Active clan.
+     * @return Public account ids without home keys, invitations or contact lists.
+     */
+
+    private Admin.Clan describe(Clan clan) {
+        return new Admin.Clan(clan.id, clan.name, players.get(clan.leader).revision, log.lookup(clan.leader).id(),
+                clan.members.stream().map(root -> log.lookup(root).id()).toList(), clan.messageId, clan.message);
+    }
+
+    /**
+     * @param request Reviewed clan revision and selected action.
+     * @return Success after updating every affected home.
+     */
+
+    private Admin.SocialReply moderate(Admin.SocialRequest request) {
+        Clan clan = clan(request.id());
+        require(players.get(clan.leader).revision == request.revision(), "stale");
+        Transaction tx = new Transaction();
+        switch (request.operation()) {
+            case CLEAR_NOTICE -> Clans.notice(tx, clan, "");
+            case DISBAND -> Clans.disband(tx, clan);
+            case REMOVE_MEMBER -> {
+                // Disbanding a one-member clan requires the explicit operation.
+                require(clan.members.size() > 1, "stale");
+                Clans.leave(tx, log.lookup("#" + request.member()).root(), clan);
+            }
+            default -> throw new IllegalArgumentException("invalid");
+        }
+        tx.commit();
+        return new Admin.SocialReply("OK");
+    }
+
+    /**
+     * @param account Directory entry.
+     * @param now Authoritative epoch second.
+     * @return Current pending request or most recent veto.
+     */
+
+    private Admin.Recovery recovery(Profile account, long now) {
+        long ready = account.waitState().ready();
+        long blocked = account.waitState().blocked();
+        // Neither deleted profiles nor completed waits belong here.
+        if (account.deleted() || account.id() <= 0 || ready == 0 && blocked == 0) return null;
+
+        State state = players.get(account.root());
+        // An older journal may lack private method metadata.
+        String method = state == null ? "UNKNOWN" : state.recoveryMethod;
+        int approvals = switch (method) {
+            case "TRUSTEES" -> 3;
+            case "PASSWORD" -> 0;
+            default -> -1;
+        };
+        // The veto remains inspectable after its protection window expires.
+        String status = ready > 0 ? (now >= ready ? "READY" : "WAITING") : "VETOED";
+        return new Admin.Recovery(account.id(), account.version(), status, method, approvals,
+                ready == 0 ? null : Instant.ofEpochSecond(ready).toString(),
+                blocked == 0 ? null : Instant.ofEpochSecond(blocked - RecoveryWait.BLOCK_SECONDS).toString(),
+                blocked == 0 ? null : Instant.ofEpochSecond(blocked).toString());
+    }
+
+    /**
+     * @param request Mirror pagination.
+     * @return Counts per destination without addresses or account assignments.
+     */
+
+    private List<Admin.Mirror> mirrors(Admin.SocialRequest request) {
+        Map<String, Integer> backlog = new TreeMap<>();
+        destinations.forEach(endpoint -> backlog.put(endpoint, 0));
+        players.values().forEach(state -> state.pending.forEach(endpoint -> backlog.merge(endpoint, 1, Integer::sum)));
+        return backlog.entrySet().stream().skip(request.offset()).limit(request.limit()).map(entry -> {
+            String endpoint = entry.getKey();
+            MirrorHealth stats = health.getOrDefault(endpoint, new MirrorHealth());
+            // A retired mirror may still owe deletion acknowledgements.
+            String state = !destinations.contains(endpoint) ? "DISABLED" : stats.failures > 0 ? "FAILING"
+                    : entry.getValue() > 0 ? "PENDING" : stats.success == null ? "UNKNOWN" : "HEALTHY";
+            return new Admin.Mirror(PlayerKeys.hash(endpoint), state, entry.getValue(), stats.attempt, stats.success, stats.failures);
+        }).toList();
+    }
+
+    /** Process-local outcomes supplement the persistent replication queue. */
+
+    private static final class MirrorHealth {
+        String attempt;
+        String success;
+        int failures;
+
+        /** @param delivered Whether the mirror acknowledged this revision. */
+
+        void record(boolean delivered) {
+            attempt = Instant.now().toString();
+            // A successful retry clears only this destination's failure streak.
+            if (delivered) {
+                failures = 0;
+                success = attempt;
+            } else failures++;
+        }
     }
 
     /** A delivery in flight never holds up a login or a veto. */
@@ -238,6 +389,7 @@ public final class ProfileStore {
                     try {
                         Replication.deliver(job);
                         synchronized (this) {
+                            health.computeIfAbsent(job.target(), ignored -> new MirrorHealth()).record(true);
                             State latest = players.get(root);
                             if (latest.revision != job.revision()) continue;
                             State ack = json.fromJson(json.toJson(latest), State.class);
@@ -247,6 +399,9 @@ public final class ProfileStore {
                             if (ack.pending.isEmpty()) dirty.remove(root);
                         }
                     } catch (IOException | RuntimeException e) {
+                        synchronized (this) {
+                            health.computeIfAbsent(job.target(), ignored -> new MirrorHealth()).record(false);
+                        }
                         Log.debug("home mirror retry revision=" + job.revision());
                     }
                 }

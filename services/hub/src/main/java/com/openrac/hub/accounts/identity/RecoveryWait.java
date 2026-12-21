@@ -9,6 +9,7 @@ import java.time.Duration;
  */
 
 public record RecoveryWait(String candidate, long ready, long blocked) {
+    public static final long BLOCK_SECONDS = 7L * 86400;
     public static final RecoveryWait empty = new RecoveryWait("", 0, 0);
 
     /**
@@ -31,7 +32,7 @@ public record RecoveryWait(String candidate, long ready, long blocked) {
     public RecoveryWait cancel(long now) {
         Change.require(!candidate.isEmpty(), "missing");
 
-        return new RecoveryWait("", 0, Math.addExact(now, Duration.ofDays(7).toSeconds()));
+        return new RecoveryWait("", 0, Math.addExact(now, BLOCK_SECONDS));
     }
 
     /**

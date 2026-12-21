@@ -26,7 +26,39 @@ public final class Admin {
     /** The ordinal is the ADMIN opcode. */
 
     public enum Op {
-        BEGIN, CHALLENGE, PROOF, READY, SNAPSHOT, COMMAND, RESPONSE, REPORT, APPLY, ACK, DIRECTORY, GAME
+        BEGIN, CHALLENGE, PROOF, READY, SNAPSHOT, COMMAND, RESPONSE, REPORT, APPLY, ACK, DIRECTORY, GAME, SOCIAL
+    }
+
+    /** Social requests are available only to an authenticated API. */
+
+    public enum SocialOp {
+        CLANS, CLAN, CLEAR_NOTICE, REMOVE_MEMBER, DISBAND, RECOVERIES, RECOVERY, CANCEL_RECOVERY, MIRRORS
+    }
+
+    /** Each write names the exact revision reviewed by the operator. */
+
+    public record SocialRequest(SocialOp operation, long id, long revision, long member, int offset, int limit) {}
+
+    /** Public account numbers only. Private invitations stay at the home. */
+
+    public record Clan(long id, String name, long revision, long leader, List<Long> members, int noticeRevision, String notice) {}
+
+    /** An approval count never reveals which friends are trustees. */
+
+    public record Recovery(long account, long revision, String state, String method, int approvals, String readyAt, String vetoedAt, String blockedUntil) {}
+
+    /** Mirror identifiers are stable digests of configured destinations. */
+
+    public record Mirror(String id, String state, int pending, String lastAttempt, String lastSuccess, int failures) {}
+
+    /** Exactly one collection is populated for a successful read. */
+
+    public record SocialReply(String result, List<Clan> clans, List<Recovery> recoveries, List<Mirror> mirrors) {
+        /** @param result Mutation outcome or safe error code. */
+
+        public SocialReply(String result) {
+            this(result, List.of(), List.of(), List.of());
+        }
     }
 
     /** Operations the hub can forward to a participating server. */

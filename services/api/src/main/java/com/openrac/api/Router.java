@@ -19,10 +19,12 @@ final class Router {
     static final Gson json = new Gson();
     private final Storage storage;
     private final Auth auth;
+    private final HubLink hub;
     final Dashboard live;
 
     Router(Storage storage, ServerKey identity, HubLink hub, Clock clock) {
         this.storage = storage;
+        this.hub = hub;
         auth = new Auth(identity, clock);
         live = new Dashboard(hub, storage);
     }
@@ -109,7 +111,7 @@ final class Router {
             input.target = input.parts[1];
             return "RESET_TOTP";
         }
-        if (input.parts.length > 1 && Set.of("servers", "rooms", "players", "matches", "analytics", "bans", "ban-lists", "signed-results", "verified-rankings").contains(input.parts[0])) {
+        if (input.parts.length > 1 && Set.of("servers", "rooms", "players", "matches", "analytics", "bans", "ban-lists", "signed-results", "verified-rankings", "clans", "recoveries").contains(input.parts[0])) {
             input.target = input.parts[1];
             path = "/v1/" + input.parts[0] + "/{}";
             if (input.parts.length > 2) path += "/" + input.parts[2];
@@ -153,6 +155,13 @@ final class Router {
             case "GET /v1/bans" -> "BANS";
             case "POST /v1/bans" -> "BAN";
             case "DELETE /v1/bans/{}" -> "UNBAN";
+            case "GET /v1/clans" -> "CLANS";
+            case "GET /v1/clans/{}" -> "CLAN";
+            case "POST /v1/clans/{}/moderate" -> "MODERATE_CLAN";
+            case "GET /v1/recoveries" -> "RECOVERIES";
+            case "GET /v1/recoveries/{}" -> "RECOVERY";
+            case "POST /v1/recoveries/{}/cancel" -> "CANCEL_RECOVERY";
+            case "GET /v1/mirrors" -> "MIRRORS";
             case "GET /v1/signed-results" -> "SIGNED_RESULTS";
             case "GET /v1/signed-results/{}" -> "SIGNED_RESULT";
             case "GET /v1/signed-results/{}/receipts" -> "RESULT_RECEIPTS";
@@ -220,6 +229,8 @@ final class Router {
                     input.limit() + 1, input.offset()));
             case "UNBAN" -> Moderation.revoke(input, sql, actor);
             case "AUDIT" -> Moderation.audit(input, sql);
+            case "CLANS", "CLAN", "MODERATE_CLAN", "RECOVERIES", "RECOVERY", "CANCEL_RECOVERY", "MIRRORS" ->
+                    Social.dispatch(input, sql, actor, hub);
             case "SIGNED_RESULTS", "SIGNED_RESULT", "RESULT_RECEIPTS", "VERIFIED_RANKING" ->
                     Results.read(input, sql, actor.role(), storage.memory());
             case "PLAYERS", "PLAYER", "MATCHES", "MATCH", "FAIRPLAY" -> new History(sql, storage.memory(), live).query(input);

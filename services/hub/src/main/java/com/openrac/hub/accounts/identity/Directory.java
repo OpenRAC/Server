@@ -11,6 +11,7 @@ import com.openrac.hub.home.ProfileStore;
 import com.openrac.hub.indexer.Ingest;
 import com.openrac.identity.PlayerKeys;
 import com.openrac.identity.ServerKey;
+import com.openrac.net.packets.model.Admin;
 import com.openrac.system.Environment;
 
 import java.io.IOException;
@@ -110,9 +111,9 @@ public final class Directory {
             try {
                 return homes.request(request.substring(5), now, (action, candidate) -> {
                     String root = request.split("\\|", 3)[1];
-                    String body = "openrac-id-v1:" + root + ":" + (log.profile(root).version() + 1)
-                            + ":" + action + ":" + key.publicKey() + ":" + candidate + ":0";
-                    apply(Change.read(body + ":" + key.sign(body.getBytes(StandardCharsets.UTF_8))), "", now);
+                    // Only verified recovery requests reach this callback.
+                    String method = action.equals("pending") ? request.split("\\|", 8)[6] : "";
+                    journal(root, action, candidate, method, now);
                 });
             } catch (IllegalArgumentException e) {
                 com.openrac.utils.logger.Log.debug("home drop");
@@ -192,6 +193,58 @@ public final class Directory {
      */
 
     private Profile apply(Change change, String password, long now) {
+        return apply(change, password, now, "");
+    }
+
+    /**
+     * @param request Operation on a public clan or recovery revision.
+     * @param now Authoritative epoch second.
+     * @return A bounded projection without private home data.
+     */
+
+    public synchronized Admin.SocialReply administer(Admin.SocialRequest request, long now) {
+        try {
+            // Serialize cancellation with completion and paper recovery.
+            if (request.operation() == Admin.SocialOp.CANCEL_RECOVERY) {
+                Profile account = log.lookup("#" + request.id());
+                Change.require(account.version() == request.revision() && !account.waitState().candidate().isEmpty(), "stale");
+                journal(account.root(), "cancel", "", "", now);
+                return new Admin.SocialReply("OK");
+            }
+
+            return homes.administer(request, now);
+        } catch (IllegalArgumentException refused) {
+            return new Admin.SocialReply(switch (refused.getMessage()) {
+                case "missing" -> "NOT_FOUND";
+                case "stale" -> "STALE_REVISION";
+                default -> "INVALID_INPUT";
+            });
+        }
+    }
+
+    /**
+     * @param root Affected home.
+     * @param action Ordered recovery decision.
+     * @param candidate Verified replacement or empty for a veto.
+     * @param method Private authorization method.
+     * @param now Authoritative epoch second.
+     */
+
+    private void journal(String root, String action, String candidate, String method, long now) {
+        String body = "openrac-id-v1:" + root + ":" + (log.profile(root).version() + 1)
+                + ":" + action + ":" + key.publicKey() + ":" + candidate + ":0";
+        apply(Change.read(body + ":" + key.sign(body.getBytes(StandardCharsets.UTF_8))), "", now, method);
+    }
+
+    /**
+     * @param change Verified public instruction.
+     * @param password Legacy migration credential.
+     * @param now Authoritative epoch second.
+     * @param method Verified method kept only in the sealed home.
+     * @return Committed profile.
+     */
+
+    private Profile apply(Change change, String password, long now, String method) {
         Profile before = log.profile(change.root());
         /* Complete an interrupted home transaction before the next identity
          * event can supersede the corresponding policy change or veto. */
@@ -244,7 +297,7 @@ public final class Directory {
         Ingest index = Ingest.current();
         if (after.deleted() && index != null) index.delete(after.id());
         NameFeed.changed();
-        homes.identity(after, change);
+        homes.identity(after, change, method);
         return after;
     }
 
