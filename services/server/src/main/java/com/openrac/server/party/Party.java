@@ -145,6 +145,21 @@ public class Party {
     }
 
     /**
+     * @param sender The member sending.
+     * @param target A member's session id, or the broadcast target.
+     * @return Whether relay() would hand the frame to anybody.
+     */
+
+    synchronized boolean reaches(Session sender, int target) {
+        for (Session member : members) {
+            if (member != sender && !joining.contains(member)
+                    && (target == NetworkConstants.BROADCAST || member.getId() == target)) return true;
+        }
+
+        return false;
+    }
+
+    /**
      * Says whether a session may join, and why not. Called under the controller's lock.
      * @param session The session asking, with its players set.
      * @return The refusal to send, or null when it may join.

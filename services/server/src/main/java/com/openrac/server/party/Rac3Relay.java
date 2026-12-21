@@ -5,8 +5,7 @@ import com.openrac.server.Session;
 import com.openrac.utils.logger.Log;
 
 import java.util.Arrays;
-import java.util.HashMap;
-import java.util.Map;
+import java.util.HexFormat;
 
 /**
  * Up Your Arsenal's authoritative settings slots and publishers. Owned by one party and used
@@ -18,7 +17,6 @@ final class Rac3Relay {
     private final Party party;
     private final Session[] slots;
     private final int[] players;
-    private final Map<Integer, Integer> units = new HashMap<>();
     private int settings;
     private long revision;
     private int map;
@@ -58,12 +56,17 @@ final class Rac3Relay {
         started = false;
         wide = null;
         scores = -1;
-        units.clear();
         Arrays.fill(players, 0);
     }
 
     private Session client(int index) {
         for (Session member : party.getMembers()) if (party.getSlot(member) == index && !member.isAway()) return member;
+
+        return null;
+    }
+
+    private Session holder(int index) {
+        for (Session member : party.getMembers()) if (party.getSlot(member) == index) return member;
 
         return null;
     }
@@ -81,6 +84,19 @@ final class Rac3Relay {
     }
 
     boolean accept(Session sender, int target, byte[] data) {
+        // A frame nobody receives changes no game: the creation snapshot of a host still alone
+        // carries an unset map, and a send can name a member who has just left.
+        boolean ok = check(sender, target, data) || party.getSlot(sender) >= 0 && target != sender.getId() && !party.reaches(sender, target);
+
+        // The bytes let a refusal be told from legitimate traffic the rules miss.
+        if (!ok && Log.isVerbose()) Log.verbose("Relay refused party=" + party.getCode() + " session=" + sender.getId()
+                + " client=" + party.getSlot(sender) + " host=" + (sender == party.getHost()) + " target=" + target
+                + " map=" + map + " state=" + party.getState() + " data=" + HexFormat.of().formatHex(data, 0, Math.min(data.length, data.length > 0 && data[0] != 1 && data[0] != 10 ? 768 : 64)));
+
+        return ok;
+    }
+
+    private boolean check(Session sender, int target, byte[] data) {
         int index = party.getSlot(sender);
         boolean host = sender == party.getHost();
         Rac3Message m = Rac3Message.decode(data, slots.length);
@@ -93,7 +109,7 @@ final class Rac3Relay {
             wide = null;
         }
 
-        if (index < 0 || sender.isAway() || m == null || target == sender.getId() || target != 0 && recipient(target) == null) return false;
+        if (index < 0 || sender.isAway() || m == null || target == sender.getId()) return false;
 
         return switch (m.kind()) {
             case 1 -> application(m, sender, index, host, target, endTarget);
@@ -130,7 +146,7 @@ final class Rac3Relay {
             case 0, 10 -> slots[m.u(2)] == sender;
             case 4 -> slots[m.u(4)] == sender;
             case 5 -> m.u(14) == 0x80 || m.u(14) == 0x81 || host && (m.u(14) != 0x82 || slots.length <= 8 || target == endTarget);
-            case 7 -> m.word(6) == index && unit(m, index);
+            case 7 -> m.word(6) == index && unit(m);
             case 9 -> owns(sender, m.u(25) >> 1 & 1);
             case 11 -> map == 41 || map == 42 || map == 45 || map == 51 || map == 52 || map == 55;
             case 12 -> (m.word(2) >> 10 & 7) == (index & 7);
@@ -138,7 +154,7 @@ final class Rac3Relay {
             case 16 -> m.word(2) == sender.getPlayers();
             case 17 -> {
                 int state = m.u(8);
-                if (state >= 2 && state <= 4) yield host && target != 0 && m.word(2) < recipient(target).getPlayers();
+                if (state >= 2 && state <= 4) yield host && target != 0 && recipient(target) != null && m.word(2) < recipient(target).getPlayers();
 
                 yield owns(sender, m.word(2)) && target == party.getHost().getId()
                         && (state != 8 || started || party.getState() == MatchState.STARTED);
@@ -149,38 +165,22 @@ final class Rac3Relay {
         };
     }
 
-    private boolean unit(Rac3Message m, int index) {
+    /**
+     * The sender, its client index in the header and the UID's creator nibble are already one
+     * client for a create or group. Every other op comes from whichever console believes it
+     * should send it: any console destroys a unit it sees die or leave the map, an attack
+     * message hands a Shock Droid to its target's console, and a handoff or claim takes effect
+     * only when it falls due on each console. No relay-side owner can follow that.
+     */
+    private boolean unit(Rac3Message m) {
         int op = m.word(10);
-        int uid = m.word(14);
         int arg = m.word(22);
-        Integer owner = units.get(uid);
         boolean group = map == 41 || map == 42 || map == 44 || map == 51 || map == 52 || map == 54;
 
         if (op == 3) return group;
+        if (op != 0) return true;
 
-        if (op == 0) {
-            if (owner != null || units.size() >= 128) return false;
-            if (arg == 0x109D && !group || map >= 46 && map <= 49 && arg != 0x109F) return false;
-
-            units.put(uid, index);
-            return true;
-        }
-
-        // Updates may precede a create in the original send queue.
-        if (op == 4) return true;
-        if (op == 1) return owner == null ? uid >>> 28 == index : owner == index;
-        if (op == 2) {
-            if (owner == null ? uid >>> 28 != index : owner != index) return false;
-
-            units.remove(uid);
-            return true;
-        }
-
-        if (owner == null || op == 5 && (owner != index || client(arg) == null)) return false;
-        if (op == 6 && owner != index && client(owner) != null) return false;
-
-        units.put(uid, arg);
-        return true;
+        return !(arg == 0x109D && !group || map >= 46 && map <= 49 && arg != 0x109F);
     }
 
     private boolean roster(Rac3Message m) {
@@ -227,9 +227,15 @@ final class Rac3Relay {
             if (client == 65535) continue;
             if (client >= slots.length || slot >= slots.length) return false;
 
-            Session member = client(client);
+            Session member = holder(client);
 
-            if (member == null || ++count[client] > member.getPlayers() || locked && slots[slot] != null && slots[slot] != member) return false;
+            // An inherited snapshot still names the host that has just left. Its slot is empty.
+            if (member == null) {
+                if (locked && slots[slot] != null) return false;
+
+                continue;
+            }
+            if (++count[client] > member.getPlayers() || locked && slots[slot] != null && slots[slot] != member) return false;
             if (source.half(at + 30 * stride + 2 * i) > 8 || source.half(at + 24 * stride + 2 * i) >= 22
                     || source.half(at + 26 * stride + 2 * i) >= 24 || !source.terminated(at + 16 * i, 16)
                     || !source.terminated(at + 16 * stride + 8 * i, 5)) return false;

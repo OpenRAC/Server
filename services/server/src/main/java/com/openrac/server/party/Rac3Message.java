@@ -121,7 +121,8 @@ record Rac3Message(int kind, ByteBuffer body) {
             case 1 -> n == 32 && finite(2, 3);
             case 2 -> n == 3 && u(3) >= 1 && u(3) <= 4;
             case 3 -> n == 36 && (u(33) & 15) == 3 && finite(2, 6);
-            case 4 -> n == 12 && (u(2) == 255 || u(2) < width) && u(4) < width && u(6) < 16;
+            // The killer is a player, -1, or -10..-7 for a unit class (func_L39_0066F558).
+            case 4 -> n == 12 && (u(2) < width || u(2) == 255 || u(2) >= 0xF6 && u(2) <= 0xF9) && u(4) < width && u(6) < 16;
             case 5 -> n == 104 && (u(14) < 8 || u(14) >= 128 && u(14) <= 130);
             case 7 -> unit(n, width);
             case 9 -> pad(n);

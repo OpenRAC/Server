@@ -67,9 +67,9 @@ class Rac3RelayTests {
             }
         }
 
-        Assertions.assertEquals(142, seeds);
-        Assertions.assertEquals(235899, total);
-        Assertions.assertEquals(188008, accepted);
+        Assertions.assertEquals(144, seeds);
+        Assertions.assertEquals(236169, total);
+        Assertions.assertEquals(188090, accepted);
     }
 
     private Party room(int width) {
@@ -162,28 +162,110 @@ class Rac3RelayTests {
         Assertions.assertTrue(guard.accept(pair, 0, base));
     }
 
+    private static byte[] unit(int length, int client, int op, int uid, int arg) {
+        ByteBuffer unit = ByteBuffer.allocate(3 + length).order(ByteOrder.LITTLE_ENDIAN);
+        unit.put((byte) 1).put((byte) 2).put((byte) 7).putInt(length).putInt(client).putInt(op).putInt(uid).putInt(0).putInt(arg);
+        return unit.array();
+    }
+
     @Test
     void mapAndUnitAuthority() {
         Party party = room(8);
         Rac3Relay guard = new Rac3Relay(party);
+        byte[] create = unit(52, 1, 0, 0x12000001, 0x109A);
+        ByteBuffer.wrap(create).order(ByteOrder.LITTLE_ENDIAN).putInt(51, -1);
+
+        Assertions.assertFalse(guard.accept(pair, 0, create));
+        byte[] crater = snapshot(1);
+        crater[397] = 40;
+        Assertions.assertTrue(guard.accept(host, 0, crater));
+        party.setState(MatchState.STARTED, false);
+        Assertions.assertFalse(guard.accept(host, 0, snapshot(2)));
+
+        // A create names its sender in the header and in the UID.
+        Assertions.assertFalse(guard.accept(host, 0, create));
+        Assertions.assertTrue(guard.accept(pair, 0, create));
+        Assertions.assertFalse(guard.accept(pair, 0, unit(52, 1, 0, 0x02000001, 0x109A)));
+        // Map 40 is not a group map: no Shock Droid creates and no groups.
+        Assertions.assertFalse(guard.accept(pair, 0, unit(68, 1, 0, 0x12000002, 0x109D)));
+        Assertions.assertFalse(guard.accept(pair, 0, unit(24, 1, 3, 0x12000002, 0)));
+
+        // Every console destroys a unit it sees die, the creator's or not, once or twice.
+        Assertions.assertTrue(guard.accept(host, 0, unit(24, 0, 2, 0x12000001, 0x12000001)));
+        Assertions.assertTrue(guard.accept(pair, 0, unit(24, 1, 2, 0x12000001, 0x12000001)));
+        Assertions.assertTrue(guard.accept(host, 0, unit(24, 0, 2, 0x12000001, 0x12000001)));
+
+        // A Shock Droid's target console sends its updates without a handoff.
+        Assertions.assertTrue(guard.accept(host, 0, unit(40, 0, 1, 0x12000003, 7)));
+        // A handoff, a request and a claim name their sender or its successor.
+        Assertions.assertTrue(guard.accept(host, 0, unit(28, 0, 5, 0x12000003, 1)));
+        Assertions.assertTrue(guard.accept(pair, 0, unit(28, 1, 4, 0x02000004, 1)));
+        Assertions.assertFalse(guard.accept(pair, 0, unit(28, 1, 4, 0x02000004, 0)));
+        Assertions.assertTrue(guard.accept(pair, 0, unit(24, 1, 6, 0x02000004, 1)));
+        Assertions.assertFalse(guard.accept(pair, 0, unit(24, 0, 6, 0x02000004, 0)));
+    }
+
+    @Test
+    void electedHostInheritsDeparted() {
+        Party party = room(8);
+        Session third = new Session(new EmbeddedChannel(), "third", false, true, true);
+        third.setPlayers(1);
+        party.add(third);
+        party.admit(third);
+        Rac3Relay guard = new Rac3Relay(party);
         Assertions.assertTrue(guard.accept(host, 0, snapshot(1)));
         party.setState(MatchState.STARTED, false);
-        byte[] changed = snapshot(2);
-        changed[397] = 40;
-        Assertions.assertFalse(guard.accept(host, 0, changed));
 
-        ByteBuffer unit = ByteBuffer.allocate(55).order(ByteOrder.LITTLE_ENDIAN);
-        unit.put((byte) 1).put((byte) 2).put((byte) 7).putInt(52).putInt(1).putInt(0).putInt(0x12000001).putInt(0).putInt(0x109A);
-        Assertions.assertFalse(guard.accept(host, 0, unit.array()));
-        Assertions.assertTrue(guard.accept(pair, 0, unit.array()));
-        Assertions.assertFalse(guard.accept(pair, 0, unit.array()));
-        unit.putInt(3, 28).putInt(7, 0).putInt(11, 5).putInt(23, 0);
-        Assertions.assertFalse(guard.accept(host, 0, Arrays.copyOf(unit.array(), 31)));
-        unit.putInt(7, 1);
-        Assertions.assertTrue(guard.accept(pair, 0, Arrays.copyOf(unit.array(), 31)));
-        unit.putInt(3, 24).putInt(11, 2).putInt(23, 0x12000001);
-        Assertions.assertFalse(guard.accept(pair, 0, Arrays.copyOf(unit.array(), 27)));
-        unit.putInt(7, 0);
-        Assertions.assertTrue(guard.accept(host, 0, Arrays.copyOf(unit.array(), 27)));
+        // The successor republishes its copy before it has removed the host that left.
+        party.remove(host);
+        guard.leave(host);
+        party.changeHost(pair);
+        guard.elect();
+        byte[] inherited = snapshot(1);
+        inherited[16] = 1;
+        Assertions.assertTrue(guard.accept(pair, 0, inherited));
+        // A running match still keeps a present member's slot from another.
+        byte[] taken = snapshot(2);
+        taken[16] = 1;
+        ByteBuffer.wrap(taken).order(ByteOrder.LITTLE_ENDIAN).putShort(245, (short) 2);
+        Assertions.assertFalse(guard.accept(pair, 0, taken));
+        ((EmbeddedChannel) third.getChannel()).finishAndReleaseAll();
+    }
+
+    @Test
+    void killsAndUnsetMap() {
+        Party party = room(8);
+        Rac3Relay guard = new Rac3Relay(party);
+        Assertions.assertTrue(guard.accept(host, 0, snapshot(1)));
+        party.setState(MatchState.STARTED, false);
+
+        // A player killed by a unit names its class as -10..-7 (func_L39_0066F558).
+        for (int killer : new int[] {0xF6, 0xF9, 0xFF, 0}) {
+            Assertions.assertTrue(guard.accept(pair, 0, new byte[] {1, 2, 4, (byte) killer, 0, 2, 0, 5, 0, 0, 0, 1, 0, 0, 0x12}), "killer " + killer);
+        }
+        Assertions.assertFalse(guard.accept(pair, 0, new byte[] {1, 2, 4, (byte) 0xF5, 0, 2, 0, 5, 0, 0, 0, 1, 0, 0, 0x12}));
+        Assertions.assertFalse(guard.accept(pair, 0, new byte[] {1, 2, 4, (byte) 0xF6, 0, 0, 0, 5, 0, 0, 0, 1, 0, 0, 0x12}));
+
+        // A new host's first snapshot carries no map yet, and nobody else is there to receive it.
+        Party alone = new Party("DEF", host, "", "rac3-60-1", 8);
+        Rac3Relay first = new Rac3Relay(alone);
+        byte[] unset = snapshot(0);
+        ByteBuffer.wrap(unset).order(ByteOrder.LITTLE_ENDIAN).putShort(397, (short) 0x7F9);
+        Assertions.assertTrue(first.accept(host, 0, unset));
+        Assertions.assertFalse(guard.accept(host, 0, unset));
+    }
+
+    @Test
+    void departedTarget() {
+        Party party = room(8);
+        Rac3Relay guard = new Rac3Relay(party);
+        Assertions.assertTrue(guard.accept(host, 0, snapshot(1)));
+        party.setState(MatchState.STARTED, false);
+        byte[] talking = {1, 2, 19, 1, 0, 0, 0};
+
+        Assertions.assertTrue(guard.accept(pair, host.getId(), talking));
+        // Sent to a host that has just left: nobody receives it, and it is not malformed.
+        Assertions.assertTrue(guard.accept(pair, 9999, talking));
+        Assertions.assertFalse(guard.accept(pair, pair.getId(), talking));
     }
 }

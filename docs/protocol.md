@@ -329,12 +329,14 @@ One item per send. Integers in the relay envelope are big endian. Console fields
 endian. Only class 2 is relayed. Typed flags may use bits 0xD0. Lengths below exclude the
 class, channel and optional send flags. Empty, truncated, trailing and unregistered
 application messages are discarded. `INVALID` counts malformed and unauthorized sends
-unless the generic check has already counted `AUTHORITY` for that frame.
+unless the generic check has already counted `AUTHORITY` for that frame. A send that
+reaches nobody is accepted unchecked: a host still alone publishes its first settings
+before the map is set, and a send can name a member who has just left.
 
 | Channels | Bytes | Checks |
 |---|---|---|
 | 0, 10 | 28, 32 | Sender owns slot at byte 0, finite vectors |
-| 1, 2, 3, 4 | 32, 3, 36, 12 | Damage vector, trigger command 1–4, vehicle UID type 3, killer in range or −1 and sender owns victim |
+| 1, 2, 3, 4 | 32, 3, 36, 12 | Damage vector, trigger command 1–4, vehicle UID type 3, killer in range, −1, or −10 to −7 for a unit class (func_L39_0066F558), and sender owns victim |
 | 5 | 104 | Command at 12. Probes 128 and 129, host state 0–7, host scores 130 |
 | 7 | 24–128 | Internal byte count, client, op, UID, time, argument, then class data |
 | 9 | 32–59 | 24-byte header, eight input bytes, packed changes, optional 17-byte extension |
@@ -349,8 +351,12 @@ Channel 7 creates (op 0) have total lengths 52, 68, 32, 28, 40 and 28 for classe
 0x109A, 0x109D, 0x109F, 0x19F6, 0x1A1B and 0x1A91 respectively. Updates (1) carry a
 target in the header or a 4, 8, 12, 16 or 52 byte variant selected by the argument.
 Destroy (2) repeats the UID, group (3) appends up to ten unit IDs, request and handoff
-(4 and 5) add a word, claim (6) names the successor. Creators, current owners and
-successors are checked separately. Channel 9 uses bit 25 of word +20 for the sender's
+(4 and 5) add a word, claim (6) names the successor. Every op names the sender's own
+client in its header, and a create or group also in the UID's creator nibble. Groups are
+for maps 41, 42, 44, 51, 52 and 54 only; class 0x109D spawns only there, and maps 46-49
+spawn only 0x109F. Ownership is not checked: any console destroys a unit it sees die, a
+Shock Droid's attack message hands it to its target's console without a handoff, and a
+handoff or claim takes effect only when it falls due on each console. Channel 9 uses bit 25 of word +20 for the sender's
 local ordinal. Its high nibble selects four changes of 5, 10, 15 or 19 bits each, packed
 MSB first and rounded up once. Bit 24 adds the extension.
 
@@ -361,6 +367,7 @@ followed by revision and then clock epoch (four bytes each). Released settings h
 revision. Both halves must match target, publisher, id and revision within a party generation.
 Kind 5 carries width then nine bytes per slot over eight, immediately before host scores.
 Host change cancels partial pairs and permits the new host to publish shared settings.
+Its first copy can still name the host that left; a departed client's slot counts as empty.
 
 Kind 6 begins with version 1, width, count. Each 30-byte record holds client with sibling
 in bit 7, ready byte, team and skin words (16-bit), eight-byte clan and 16-byte name.
