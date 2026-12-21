@@ -207,7 +207,10 @@ public final class Opcodes {
         FIRST_CHALLENGE, // Server asks for digests once maps have loaded.
         CHALLENGE, // Server asks for digests again during a match.
         ANSWER, // Client sends its digest.
-        RELEASE; // Server lets the members start after the first round passed.
+        RELEASE, // Server lets the members start after the first round passed.
+        OBSERVE, // Server announces the fair-play generation to opted-in members.
+        CLAIM, // A client submits a compact observation for review.
+        ACTIVITY; // Its own recent input, summarized to one bit per seat.
 
         /**
          * Resolves an integrity opcode from its byte.

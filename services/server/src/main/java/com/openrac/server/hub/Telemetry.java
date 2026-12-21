@@ -1,10 +1,12 @@
 package com.openrac.server.hub;
 
+import com.openrac.fairplay.Evidence;
 import com.openrac.net.packets.model.Admin;
 import com.openrac.server.Session;
 import com.openrac.server.SessionRegistry;
 import com.openrac.server.party.Party;
 import com.openrac.server.party.PartyController;
+import com.openrac.utils.logger.Log;
 
 import java.lang.management.ManagementFactory;
 import java.util.ArrayList;
@@ -17,6 +19,7 @@ import java.util.concurrent.atomic.LongAdder;
 
 public final class Telemetry {
     private static final long started = System.nanoTime();
+    private static final List<Admin.Event> flags = new ArrayList<>();
     private static final List<Admin.Event> events = new ArrayList<>();
     private static final Map<Refusal, Long> refusals = new HashMap<>();
 
@@ -83,6 +86,22 @@ public final class Telemetry {
                 System.currentTimeMillis(), match));
     }
 
+    /** Bound attachments separately so an unavailable hub cannot displace lifecycle events. */
+    public static synchronized void flag(Session target, Party room, String source, String reason, Evidence evidence) {
+        if (flags.size() >= 64) {
+            Admin.Event discarded = flags.removeFirst();
+            Log.debug("Fair drop session=" + discarded.session() + " slot=" + discarded.evidence().slot() + " reason=backlog.");
+        }
+        flags.add(new Admin.Event(Admin.Kind.SUSPICIOUS, room.getCode(), target.getAccountId(), target.getId(), reason, source,
+                1, 0, System.currentTimeMillis(), null, evidence));
+    }
+
+    private static synchronized List<Admin.Event> drainFlags() {
+        List<Admin.Event> batch = List.copyOf(flags);
+        flags.clear();
+        return batch;
+    }
+
     /** A missing hub must not build an unlimited backlog. */
 
     private static void append(Admin.Event event) {
@@ -98,7 +117,7 @@ public final class Telemetry {
             List<Admin.Room> rooms = parties.stream().map(Party::snapshot).toList();
             List<Admin.Member> members = SessionRegistry.members().stream().map(Session::snapshot).toList();
             double load = Math.max(0, ManagementFactory.getOperatingSystemMXBean().getSystemLoadAverage());
-            return new Admin.Report((System.nanoTime() - started) / 1_000_000_000L, load, RegionAdmin.draining, members, rooms, drain());
+            return new Admin.Report((System.nanoTime() - started) / 1_000_000_000L, load, RegionAdmin.draining, members, rooms, drain(), drainFlags());
         }
     }
 

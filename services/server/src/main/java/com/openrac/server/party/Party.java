@@ -1,12 +1,12 @@
 package com.openrac.server.party;
 
-import com.openrac.server.hub.Telemetry;
-import com.openrac.net.packets.model.Admin;
 import com.openrac.net.NetworkConstants;
 import com.openrac.net.packets.MatchState;
 import com.openrac.net.packets.Opcodes;
 import com.openrac.net.packets.Packets;
 import com.openrac.net.packets.RelayKind;
+import com.openrac.net.packets.RoomChannel;
+import com.openrac.net.packets.model.Admin;
 import com.openrac.net.packets.model.InputBuffer;
 import com.openrac.net.packets.model.OutgoingPacket;
 import com.openrac.net.packets.model.OutputBuffer;
@@ -14,11 +14,14 @@ import com.openrac.net.packets.out.ErrorPacket;
 import com.openrac.server.Constants;
 import com.openrac.server.Session;
 import com.openrac.server.chat.ChatRouter;
+import com.openrac.server.fairplay.Flags;
+import com.openrac.server.hub.Telemetry;
 import com.openrac.server.net.SecureDatagram;
 import com.openrac.server.net.VoiceRouter;
 import com.openrac.server.relay.DropReason;
 import com.openrac.server.relay.RelayFrame;
 import com.openrac.server.relay.RelayState;
+import com.openrac.system.Environment;
 import com.openrac.utils.logger.Log;
 
 import java.util.HashMap;
@@ -45,6 +48,7 @@ public class Party {
     private final Set<Session> typed = new HashSet<>();
     private int stateGeneration; // Zero disables the extension in staging.
     private final PingRouter.Markers pings = new PingRouter.Markers();
+    private final Flags flags = new Flags(Environment.getBoolean("FAIRPLAY_AFK", false));
     private final VoiceRouter voice = new VoiceRouter();
     private final Map<Integer, Admin.Participant> participants = new HashMap<>();
     private long started;
@@ -93,6 +97,20 @@ public class Party {
 
         members.add(host);
         slots.put(host, 0);
+    }
+
+    /** Serialize observations with departures, migration and validated seat assignments. */
+    public synchronized void observe(Session sender, int op, InputBuffer body) {
+        if (gameRelay != null && !joining.contains(sender)) {
+            flags.receive(this, sender, gameRelay.map, gameRelay.mode, op, body, System.nanoTime());
+        }
+    }
+
+    /** Only the continuous four-pad stream measures silence, never a sparse command or a replay. */
+    private void observeMovement(Session sender, RelayFrame frame) {
+        if (gameRelay != null && frame.getChannel() == RoomChannel.PLAYER_STATE_STREAM) {
+            flags.movement(this, sender, gameRelay.map, gameRelay.mode, System.nanoTime());
+        }
     }
 
     /**
@@ -190,6 +208,7 @@ public class Party {
         // The game relay vets each frame before anybody receives it.
         if (gameRelay != null && !gameRelay.accept(sender, target, data)) return false;
 
+        observeMovement(sender, frame);
         // A kinds frame marks its sender as speaking typed frames.
         if (gameRelay != null && frame.getKind() == RelayKind.KINDS) typed.add(sender);
 
@@ -240,6 +259,7 @@ public class Party {
         // Replayed or reordered movement is dropped.
         if (!window.accept(state.sequence(), (int) (frame.getKey() & 1))) return DropReason.STALE;
 
+        observeMovement(sender, frame);
         RelayState.Delivery delivery = state.new Delivery(frame, data);
         boolean paired = sender == host && gameRelay.pendingPair();
         recipients(sender, target, member -> delivery.send(member, typed.contains(member), paired));
@@ -286,6 +306,7 @@ public class Party {
 
         // Only a started match gets a generation, and zero never wraps in.
         stateGeneration = state == MatchState.STARTED ? nextGeneration.updateAndGet(n -> n == -1 ? 1 : n + 1) : 0;
+        flags.reset(stateGeneration, members);
         OutgoingPacket generation = new OutgoingPacket(Packets.STATE_GENERATION.ordinal());
         generation.writeInt(stateGeneration);
         for (Session member : members) {
@@ -390,7 +411,7 @@ public class Party {
      */
 
     void markKicked(Session session) {
-        kicked.add(session.getId());
+        if (kicked.add(session.getId())) Telemetry.event(Admin.Kind.ROOM, session, this, "KICK", 0);
     }
 
     /**

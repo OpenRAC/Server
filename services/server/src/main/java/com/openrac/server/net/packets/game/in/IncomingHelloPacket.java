@@ -114,8 +114,8 @@ public class IncomingHelloPacket extends IncomingPacket {
         // Clients that opt in get their data checked.
         if ((features & NetworkConstants.CLIENT_INTEGRITY) != 0) session.enableDataChecks();
 
-        // Servers without key login only honour the ping extension.
-        session.setExtensions(keyFeature != 0 ? extensions : extensions & NetworkConstants.EXT_PING);
+        // Servers without key login allow the non-UDP extensions.
+        session.setExtensions(keyFeature != 0 ? extensions : extensions & (NetworkConstants.EXT_PING | NetworkConstants.EXT_FAIRPLAY));
         connection.setSession(session);
 
         Log.info("Session " + session.getId() + " (" + name + ", version " + version + ", protocol " + protocol + ", " + region + ", width " + width

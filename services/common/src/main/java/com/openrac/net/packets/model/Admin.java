@@ -1,5 +1,6 @@
 package com.openrac.net.packets.model;
 
+import com.openrac.fairplay.Evidence;
 import com.openrac.identity.PlayerKeys;
 import com.openrac.net.packets.DiscRegion;
 import com.openrac.net.packets.MatchState;
@@ -58,7 +59,11 @@ public final class Admin {
     /** A reason count, never a chat body, voice frame or client credential. */
 
     public record Event(Kind type, String room, long account, int session, String reason, String channel, long count, int round,
-                        long time, Completed match) {
+                        long time, Completed match, Evidence evidence) {
+        public Event(Kind type, String room, long account, int session, String reason, String channel, long count, int round, long time, Completed match) {
+            this(type, room, account, session, reason, channel, count, round, time, match, null);
+        }
+
         /**
          * @param type Event category.
          * @param room Local party code.
@@ -78,7 +83,16 @@ public final class Admin {
 
     /** One region heartbeat, with cumulative per-session counters and interval events. */
 
-    public record Report(long uptime, double load, boolean draining, List<Member> sessions, List<Room> rooms, List<Event> events) {}
+    public record Report(long uptime, double load, boolean draining, List<Member> sessions, List<Room> rooms, List<Event> events, List<Event> flags) {
+        public Report(long uptime, double load, boolean draining, List<Member> sessions, List<Room> rooms, List<Event> events) {
+            this(uptime, load, draining, sessions, rooms, events, List.of());
+        }
+
+        // V1 peers omit the separate list and ignore it on receipt.
+        public Report {
+            if (flags == null) flags = List.of();
+        }
+    }
 
     /** Registration data comes from the hub, independent of self-reported traffic. */
 

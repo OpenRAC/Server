@@ -37,6 +37,7 @@ public class NetworkConstants {
     public static final int EXT_VOICE = 2;
     public static final int EXT_RELAY_STATE = 4;
     public static final int EXT_PING = 8;
+    public static final int EXT_FAIRPLAY = 0x400;
     public static final int CLIENT_POLICY = 32; // Receives a game server policy digest after the resume token.
     public static final int CLIENT_CHAT = 64; // Appended offer byte, chat, cards and session roster.
     public static final int OFFER_CHAT = 1; // First bit of the optional final offer byte.
