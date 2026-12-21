@@ -77,6 +77,9 @@ public class Session {
     private volatile int players = 1; // Game slots its console fills, as its last party request said.
     private volatile long loadingUntil; // Clock.now() until which silence is a map load, not a drop.
 
+    private final RateLimit relayLimit = new RateLimit(Constants.RELAY_BURST, Constants.RELAY_PER_SECOND);
+    private final RateLimit relayFloodLimit = new RateLimit(Constants.RELAY_FLOOD_BURST, Constants.RELAY_FLOOD_PER_SECOND);
+    private final RateLimit relayBytesLimit = new RateLimit(Constants.RELAY_BYTES_BURST, Constants.RELAY_BYTES_PER_SECOND);
     private final RelayStats stats = new RelayStats();
     private volatile Outbox outbox; // Replaced with the channel.
 
@@ -97,6 +100,18 @@ public class Session {
         this.readsSlots = readsSlots;
         this.keepsAlive = keepsAlive;
         this.outbox = new Outbox(channel, this);
+    }
+
+    /**
+     * Spend the same movement and aggregate budgets on the TCP and authenticated UDP loops.
+     * @param frame One relay, before the party checks its contents.
+     * @return The reason to refuse it, or null when within budget.
+     */
+    public synchronized DropReason limitRelay(RelayFrame frame) {
+        if (!relayFloodLimit.take() || !relayBytesLimit.take(frame.getLength())) return DropReason.FLOOD;
+        if (frame.isReplaceable() && !relayLimit.take()) return DropReason.RATE;
+
+        return null;
     }
 
     /** @param bits Client capabilities offered on a TLS login. */

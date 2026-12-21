@@ -27,7 +27,9 @@ public enum Packets {
     CARD,
     ROSTER,
     SECURE_UDP,
-    VOICE_ROSTER;
+    VOICE_ROSTER,
+    RELAY_STATE,
+    STATE_GENERATION;
 
     /**
      * Resolves a packet from its id.

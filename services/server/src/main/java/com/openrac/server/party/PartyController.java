@@ -589,6 +589,7 @@ public class PartyController {
                 && fresh.getInstallId().equals(held.getInstallId())) SecureDatagram.offer(held);
         held.send(new PartyPacket(Opcodes.Party.INFO, party.serialize()));
         sendSlots(party);
+        party.resumed(held);
         party.publishRoster();
 
         for (Session member : party.getMembers()) if (member != held) member.send(new PartyPacket(held.getId(), true));

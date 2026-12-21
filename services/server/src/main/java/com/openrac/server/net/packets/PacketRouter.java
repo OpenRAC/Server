@@ -36,7 +36,8 @@ public class PacketRouter {
         game.put(Packets.CHAT2, new IncomingChatPacket(true));
         game.put(Packets.CARD, new IncomingCardPacket());
         game.put(Packets.DATA, new IncomingDataPacket());
-        game.put(Packets.RELAY, new IncomingRelayPacket());
+        game.put(Packets.RELAY, new IncomingRelayPacket(false));
+        game.put(Packets.RELAY_STATE, new IncomingRelayPacket(true));
         game.put(Packets.ACCOUNT, new IncomingAccountPacket());
         game.put(Packets.INTEGRITY, new IncomingIntegrityPacket());
         game.put(Packets.TIME, new IncomingTimePacket());

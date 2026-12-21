@@ -8,6 +8,7 @@ import com.openrac.net.packets.model.OutgoingPacket;
 import com.openrac.server.Constants;
 import com.openrac.server.Session;
 import com.openrac.server.SessionRegistry;
+import com.openrac.server.net.packets.game.in.IncomingRelayPacket;
 import com.openrac.utils.logger.Log;
 
 import io.netty.buffer.Unpooled;
@@ -24,22 +25,29 @@ import java.security.SecureRandom;
 import java.util.Arrays;
 
 /**
- * A TLS connection owns two independent traffic keys. After publication only the UDP event loop
- * touches addresses, replay windows, send counters and rate budgets. Legacy STATE cannot bind here.
+ * The UDP loop owns replay windows, endpoint changes and probes. State sends can also come from
+ * TCP, so they share the bind lock and the same outgoing nonce counter with the UDP loop.
  */
 public final class SecureDatagram {
     static final int MAGIC = 0xd5524143;
     static final int VERSION = 1;
     static final int BIND = 0;
     static final int VOICE = 1;
-    static final int STATE = 2; // Reserved, no state traffic negotiated yet.
+    static final int STATE = 2;
     static final int STATUS = 3;
     static final int HEADER = 22;
     static final int OVERHEAD = HEADER + 16;
+    public static final int MAX_STATE_PAYLOAD = NetworkConstants.MAX_DATAGRAM_LENGTH - OVERHEAD - 12;
+    private static final long PATH_TIMEOUT = 2_000_000_000L;
     private static final SecureRandom random = new SecureRandom();
     private final int session;
     private final int generation = random.nextInt();
     private final boolean voice;
+    private final boolean state;
+    private Channel path;
+    private int challenge;
+    private long issued;
+    private long confirmed;
     private final SecretKeySpec incoming = key();
     private final SecretKeySpec outgoing = key();
     private final long[] sent = new long[4];
@@ -52,9 +60,10 @@ public final class SecureDatagram {
     private long feedback;
     private boolean listening;
 
-    private SecureDatagram(int session, boolean voice) {
+    private SecureDatagram(int session, boolean voice, boolean state) {
         this.session = session;
         this.voice = voice;
+        this.state = state;
     }
 
     private static SecretKeySpec key() {
@@ -72,10 +81,12 @@ public final class SecureDatagram {
         if (key == null || !key.secure(client.getChannel())) return;
 
         boolean voice = client.canChat() && (client.extensions() & NetworkConstants.EXT_VOICE) != 0;
-        SecureDatagram link = new SecureDatagram(client.getId(), voice);
+        boolean state = (client.extensions() & NetworkConstants.EXT_RELAY_STATE) != 0;
+        SecureDatagram link = new SecureDatagram(client.getId(), voice, state);
         OutgoingPacket packet = new OutgoingPacket(Packets.SECURE_UDP.ordinal());
         packet.writeUnsignedByte(VERSION);
-        packet.writeInt(NetworkConstants.EXT_SECURE_UDP | (voice ? NetworkConstants.EXT_VOICE : 0));
+        packet.writeInt(NetworkConstants.EXT_SECURE_UDP | (voice ? NetworkConstants.EXT_VOICE : 0)
+                | (state ? NetworkConstants.EXT_RELAY_STATE : 0));
         packet.writeInt(link.session);
         packet.writeInt(Constants.PORT);
         packet.writeInt(link.generation);
@@ -129,8 +140,12 @@ public final class SecureDatagram {
         Session sender = SessionRegistry.get(id);
         SecureDatagram link = sender == null ? null : sender.datagrams();
         if (link == null || sender.isAway() || generation != link.generation || sequence <= 0) return;
-        boolean valid = kind == BIND ? wire.length == OVERHEAD + 1
-                : kind == VOICE && link.voice && wire.length <= 400 - Integer.BYTES && wire.length > OVERHEAD + 8;
+        boolean valid = switch (kind) {
+            case BIND -> wire.length == OVERHEAD + 1;
+            case VOICE -> link.voice && wire.length <= 400 - Integer.BYTES && wire.length > OVERHEAD + 8;
+            case STATE -> link.state && (wire.length == OVERHEAD + 8 || wire.length >= OVERHEAD + 16);
+            default -> false;
+        };
         if (!valid) {
             drop(id, "format");
             return;
@@ -150,20 +165,58 @@ public final class SecureDatagram {
             return;
         }
         if (link != sender.datagrams()) return;
-        if (kind == BIND) {
-            if ((body[0] & ~1) != 0 || (link.address != null && now - link.bound < 100_000_000L && (body[0] != 0 || !link.listening))) return;
-            if (!from.equals(link.address)) Log.debug("Secure UDP bind session=" + id + " moved=" + (link.address != null));
-            link.address = from;
-            link.bound = now;
-            link.listening = body[0] == 1 && link.voice;
-            link.send(udp, BIND, ByteBuffer.allocate(8).putLong(sequence).array());
-            return;
+        if (kind == BIND) link.bind(udp, from, sequence, body[0], now);
+        else if (!from.equals(link.address) || now - link.bound >= 6_000_000_000L) drop(id, "binding");
+        else if (kind == STATE) {
+            if (body.length == 8) link.probe(udp, body, now);
+            else IncomingRelayPacket.datagram(sender, link, body, now);
+        } else if (link.listening(now) && link.allow(now)) VoiceRouter.route(udp, sender, link, body, now);
+        else drop(id, "voice-or-rate");
+    }
+
+    private synchronized void bind(Channel udp, InetSocketAddress from, long sequence, int listen, long now) {
+        if ((listen & ~1) != 0 || (address != null && now - bound < 100_000_000L && (listen != 0 || !listening))) return;
+        if (!from.equals(address)) {
+            Log.debug("Secure UDP bind session=" + session + " moved=" + (address != null));
+            path = null;
+            challenge = 0;
+            address = from;
         }
-        if (!from.equals(link.address) || !link.listening(now) || !link.allow(now)) {
-            drop(id, "binding-or-rate");
-            return;
+        bound = now;
+        listening = listen == 1 && voice;
+        send(udp, BIND, ByteBuffer.allocate(8).putLong(sequence).array());
+    }
+
+    /** A bind proves the uplink only. Require an echo of a recent, single-use downlink probe. */
+    private synchronized void probe(Channel udp, byte[] body, long now) {
+        if (challenge != 0 && now - issued < 100_000_000L) return;
+        ByteBuffer message = ByteBuffer.wrap(body);
+        boolean echoed = challenge != 0 && message.getInt(4) == challenge && now - issued < PATH_TIMEOUT;
+        if (echoed) {
+            if (path == null || now - confirmed >= PATH_TIMEOUT) Log.debug("Relay state confirmed session=" + session);
+            path = udp;
+            confirmed = issued;
         }
-        VoiceRouter.route(udp, sender, link, body, now);
+        do {
+            challenge = random.nextInt();
+        } while (challenge == 0);
+        issued = now;
+        if (Log.isVerbose()) Log.verbose("Relay probe session=" + session + " serial=" + Integer.toUnsignedString(message.getInt(0))
+                + " echo=" + echoed + " confirmed=" + (path != null && now - confirmed < PATH_TIMEOUT));
+        message.putInt(4, challenge);
+        send(udp, STATE, body);
+    }
+
+    /** @return Whether TLS negotiated RELAY_STATE, independent of the voice subscription. */
+    public boolean state() {
+        return state;
+    }
+
+    /** @return False when the caller must send the same stamped envelope via the TCP outbox. */
+    public synchronized boolean sendState(byte[] body, long now) {
+        if (path == null || now - confirmed >= PATH_TIMEOUT || now - bound >= 6_000_000_000L) return false;
+
+        return send(path, STATE, body);
     }
 
     /** Sliding second, including short bursts across a wall-clock boundary. */
@@ -189,17 +242,19 @@ public final class SecureDatagram {
         send(udp, STATUS, new byte[]{(byte) code});
     }
 
-    /** Reserve a new nonce even on a failed write. Never wrap a counter or spill onto TCP. */
-    void send(Channel udp, int kind, byte[] body) {
-        if (address == null || sent[kind] == Long.MAX_VALUE || !udp.isWritable()) return;
+    /** Reserve a new nonce even if the socket refuses the write. */
+    synchronized boolean send(Channel udp, int kind, byte[] body) {
+        if (address == null || sent[kind] == Long.MAX_VALUE || !udp.isActive() || !udp.isWritable()
+                || body.length > NetworkConstants.MAX_DATAGRAM_LENGTH - OVERHEAD) return false;
         long sequence = ++sent[kind];
         byte[] wire = ByteBuffer.allocate(OVERHEAD + body.length).putInt(MAGIC).put((byte) VERSION).put((byte) kind)
                 .putInt(session).putInt(generation).putLong(sequence).array();
         try {
             cipher(Cipher.ENCRYPT_MODE, outgoing, kind, sequence, wire).doFinal(body, 0, body.length, wire, HEADER);
-            udp.writeAndFlush(new DatagramPacket(Unpooled.wrappedBuffer(wire), address));
+            return udp.writeAndFlush(new DatagramPacket(Unpooled.wrappedBuffer(wire), address)).cause() == null;
         } catch (GeneralSecurityException failed) {
             drop(session, "encryption");
+            return false;
         }
     }
 

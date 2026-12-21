@@ -113,15 +113,24 @@ final class Rac3Relay {
         return false;
     }
 
+    /** Earlier recipients require consecutive TCP relays for these pairs. */
+    boolean pendingPair() {
+        return scores >= 0 || wide != null;
+    }
+
     boolean accept(Session sender, int target, byte[] data) {
+        return accept(sender, target, data, false);
+    }
+
+    boolean accept(Session sender, int target, byte[] data, boolean movement) {
         int index = party.getSlot(sender);
         boolean host = sender == party.getHost();
         Rac3Message m = Rac3Message.decode(data, slots.length);
         Rac3Message companion = wide;
         int endTarget = scores;
 
-        // Only the next send from this publisher can complete a pair.
-        if (host) {
+        // Movement can cross the two TCP halves of a wide publication.
+        if (host && !movement) {
             scores = -1;
             wide = null;
         }

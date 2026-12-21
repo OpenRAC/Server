@@ -35,12 +35,17 @@ A packet over its rate is dropped and counts as a strike. A connection may run u
 A game sends far less than these: Up Your Arsenal's channel 9 is about 15 frames a second per
 local player, two per console at most, plus events and objects, in rooms of up to 24.
 
+One session shares these budgets across RELAY and both carriers of RELAY_STATE.
+Authenticated UDP never adds strikes. A movement datagram has room for 1150 bytes
+of typed relay data within 1200 bytes. The server answers at most one authenticated
+probe per 100 ms on a bound endpoint.
+
 - **Movement** (replaceable frames) over `RELAY_BURST` (600) and `RELAY_PER_SECOND` (300) is
   dropped and counted, never struck: the sender's next frame replaces it anyway.
 - **Events, objects and frames without a kind** are never dropped by that rate.
 - **Every frame** draws from flood limits no game reaches: `RELAY_FLOOD_BURST` (4,000) and
   `RELAY_FLOOD_PER_SECOND` (2,000) frames, `RELAY_BYTES_BURST` (1 MiB) and `RELAY_BYTES_PER_SECOND`
-  (512 KiB) of payload. Past them a frame is dropped and struck, so a flood is closed.
+  (512 KiB) of payload. Past them the frame is dropped and TCP senders also get a strike.
 - **Size**: a room packet may carry 0x600 bytes after its kind, any other frame
   `MAX_RELAY_LENGTH` (2,048) bytes. A larger one is dropped, never struck.
 - **Host kinds** from a member are counted and logged (`RELAY_AUTHORITY=log`), dropped with

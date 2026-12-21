@@ -218,6 +218,16 @@ class Rac3RelayTests {
         Assertions.assertFalse(guard.accept(host, to, snapshot(4)));
         Assertions.assertTrue(guard.accept(host, to, wide));
         Assertions.assertTrue(guard.accept(host, to, base));
+
+        byte[] movement = new byte[36];
+        movement[0] = 10;
+        movement[2] = 2;
+        movement[3] = 9;
+        wide[744] = 4;
+        Assertions.assertTrue(guard.accept(host, to, wide));
+        Assertions.assertTrue(guard.accept(host, 0, movement, true));
+        Assertions.assertTrue(guard.accept(host, to, snapshot(4)));
+        wide[744] = 3;
         Assertions.assertTrue(guard.accept(host, to, wide));
         party.changeHost(pair);
         guard.elect();
