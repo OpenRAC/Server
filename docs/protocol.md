@@ -72,10 +72,11 @@ messages 1 to 128 encoded bytes.
 | 17 | `CHAT2` | both | [lobby, party and team messages](#text-chat-and-player-cards) |
 | 18 | `CARD` | both | [player card and visibility](#text-chat-and-player-cards) |
 | 19 | `ROSTER` | game server → client | [audience and validated seats](#text-chat-and-player-cards) |
-| 20–21 | `SECURE_UDP`, `VOICE_ROSTER` | game link | [secure UDP and party voice](#secure-udp-and-party-voice) |
+| 20 | `SECURE_UDP` | game server → client | [secure datagram offer](#secure-udp-and-party-voice) |
+| 21 | `VOICE_ROSTER` | game server → client | [party voice audience](#secure-udp-and-party-voice) |
 | 22 | `RELAY_STATE` | both | [RAC3 movement over TCP](#rac3-movement-over-secure-udp) |
 | 23 | `STATE_GENERATION` | server → client | [RAC3 party generation](#rac3-movement-over-secure-udp) |
-| 24 | `PING` | both | [team markers](#reliable-team-pings) |
+| 24 | `PING` | both | [team markers](#rac3-team-pings) |
 
 `DATA`, `RELAY`, `TIME` and `CHAT` routing is in [game-server.md](game-server.md#routing).
 
@@ -279,19 +280,87 @@ The optional byte after the name in `HELLO`. What each promise changes is in
 | 6 | 64 | `CLIENT_CHAT` | accepts chat, cards and roster snapshots |
 | 7 | 128 | `CLIENT_EXTENDED` | appends a u32 after the mod state |
 
-### Discovery and chat negotiation
+<a id="discovery-and-chat-negotiation"></a>
+### RAC3 packet and capability table
 
-The game sends HELLO flags 126 to the hub and 254 to the game server.
-Only the game link appends the extension mask (15) after the mod declaration. The hub ends its TCP `UDP` offer at the
-resume token. The game service appends fields for the requested extensions in the order
-below. The base flags are 30 (slots, keep-alive, keys and integrity).
+Both discs send HELLO **126** to the hub and **254** to the game server.
+Only the game HELLO ends in a big-endian u32 after the mod string `none`.
+The full request is **15** (`00 00 00 0f`). TCP 20 grants up to **7**.
+TCP 24 announces pings independently, even when UDP is unavailable.
 
-| Client | HELLO flags | Extra HELLO bits | Game offer after the 8-byte resume token | Related packet IDs |
-|---|---|---|---|---|
-| Both | 126 | `CLIENT_POLICY` 32 and `CLIENT_CHAT` 64 | Policy string, then chat byte (67 bytes) | 16 STATUS, 17 CHAT2, 18 CARD, 19 ROSTER |
-| Discovery only | 62 | `CLIENT_POLICY` 32 | Policy string (66 bytes) | 16 STATUS |
-| Chat only | 94 | `CLIENT_CHAT` 64 | Chat byte (1 byte) | 17 CHAT2, 18 CARD, 19 ROSTER |
-| Neither | 30 or omitted on legacy clients | None | No extra bytes | 2 CHAT for party text |
+Read numbers within their own field. Flag values are masks in decimal unless marked
+hexadecimal. Packet IDs, relay kinds and datagram kinds are ordinal values.
+
+| Field | Value | Name | Purpose or requirement |
+|---|---:|---|---|
+| TCP | 0 | HELLO | Version and name, optional client flags and trailer. Reply assigns a session. |
+| TCP | 1 | PARTY | Room operations, including SLOTS opcode 14 with a final capacity byte on current servers |
+| TCP | 2 | CHAT | Legacy party text |
+| TCP | 3 | DATA | Legacy host routing |
+| TCP | 4 | ERROR | Refused request |
+| TCP | 5 | TIME | Clock and keep-alive |
+| TCP | 6 | UDP | Offer on TCP, including server features and resume token |
+| TCP | 7 | RELAY | Directed or broadcast game frame |
+| TCP | 8 | REGIONS | Hub region list |
+| TCP | 9 | REGISTER | Game server registration at the hub |
+| TCP | 10 | UI | Screen description, actions and notices |
+| TCP | 11 | HUB | Game server and hub commands |
+| TCP | 12 | SERVERS | Live city list |
+| TCP | 13 | ACCOUNT | Hub and game login |
+| TCP | 14 | STATS | Hub statistics and ladders |
+| TCP | 15 | INTEGRITY | Map data checks |
+| TCP | 16 | STATUS | Separate launcher TLS query before login |
+| TCP | 17 | CHAT2 | City, party or team chat |
+| TCP | 18 | CARD | Player details and privacy. First submission subscribes to chat. |
+| TCP | 19 | ROSTER | Chat audience and validated seats |
+| TCP | 20 | SECURE_UDP | Authenticated datagram grant and directional keys after LOGGED_IN |
+| TCP | 21 | VOICE_ROSTER | Party voice revision, mode and eligibility |
+| TCP | 22 | RELAY_STATE | Sequenced movement fallback, same body as secure kind 2 |
+| TCP | 23 | STATE_GENERATION | Movement generation, zero when inactive |
+| TCP | 24 | PING | Team marker generation, add or cancel |
+| HELLO u8 | 1 | CLIENT_RESUMES | Request session retention. Clear on both discs. |
+| HELLO u8 | 2 | CLIENT_SLOTS | Stable client indices |
+| HELLO u8 | 4 | CLIENT_KEEPS_ALIVE | Periodic TIME |
+| HELLO u8 | 8 | CLIENT_KEYS | Signed login or verified guest |
+| HELLO u8 | 16 | CLIENT_INTEGRITY | Game data challenges |
+| HELLO u8 | 32 | CLIENT_POLICY | Append the policy string to the game offer |
+| HELLO u8 | 64 | CLIENT_CHAT | Append the chat byte to the game offer |
+| HELLO u8 | 128 | CLIENT_EXTENDED | Read one u32 after the mod declaration |
+| HELLO u32 | 1 | EXT_SECURE_UDP | Request TCP 20 over authenticated TLS |
+| HELLO u32 | 2 | EXT_VOICE | Requires secure UDP and chat. Party audio also requires a card. |
+| HELLO u32 | 4 | EXT_RELAY_STATE | Requires secure UDP. Works without chat or voice. |
+| HELLO u32 | 8 | EXT_PING | Requires chat and a card. Uses TCP only. |
+| TCP 6 features u8 | 1 | FEATURE_KICK | Host kick |
+| TCP 6 features u8 | 2 | FEATURE_RESUME | Server supports session return |
+| TCP 6 features u8 | 4 | FEATURE_ADVERT | Party adverts |
+| TCP 6 features u8 | 8 | FEATURE_RELAY | Peer relay |
+| TCP 6 features u8 | 16 | FEATURE_REGIONS | Region query |
+| TCP 6 features u8 | 32 | FEATURE_UI | Server screens |
+| TCP 6 features u8 | 64 | FEATURE_SERVERS | Live server list |
+| TCP 6 features u8 | 128 | FEATURE_KEYS | Login challenge |
+| TCP 6 final u8 | 1 | OFFER_CHAT | Enables TCP 17 to 19 |
+| TCP 16 flags | 1, 2 | Hidden, locked | Suppress recommendations, refuse admission |
+| PARTY LIST flags | 1 | LIST_ADVERTS | Include advert bytes |
+| PARTY STATE flags | 1 | STATE_ADMITS_JOINS | Allow late joins. RAC3 leaves this clear. |
+| RELAY kind | 1, 2, 3 | ROOM_PACKET, OBJECT, OBJECT_RELEASE | Untyped message and object lifetime |
+| RELAY kind | 4, 5 | OBJECT_WIDE, MATCH_END_WIDE | Reliable companions for slots above eight |
+| RELAY kind | 6, 7 | ROOM_STATE, ROOM_REQUEST | Host snapshot and player request |
+| RELAY kind | 8, 9, 10 | REPLAY, KINDS, TYPED | Directed replay, capability announcement and flagged game message |
+| TYPED flags | 0x10, 0x40, 0x80 | Send flags | Either of the first two requires TCP. Only flags 0 or 0x80 on validated class 2 channel 9 can use secure movement. |
+| Legacy UDP kind | 0, 1 | BIND, STATE | Token and host routing |
+| Secure UDP kind | 0 | BIND | Endpoint, listening flag and acknowledgement |
+| Secure UDP kind | 1 | VOICE | Opus audio |
+| Secure UDP kind | 2 | RELAY_STATE | Movement or eight-byte path probe |
+| Secure UDP kind | 3 | STATUS | Speaker waiting or muted |
+| PING flags | 0x03, 0x04, 0xf8 | Kind, cancel, local ordinal | Low two bits select the icon, bit 2 cancels, upper five bits select the local player |
+
+The hub offer ends at the resume token. On a game link start with flags 30 for slots,
+keep-alive, keys and integrity. Discovery alone (62) adds a 66-byte policy string,
+chat alone (94) adds one byte, and both (126) add 67 bytes in that order.
+An extended client adds 128 to its flags. For example, 222 with mask 3 requests
+voice and chat without discovery, and 190 with mask 5 requests discovery and
+movement without chat. Legacy clients may stop after the name. Their offers have
+neither suffix. The next free TCP packet ID is 25.
 
 [STATUS](#launcher-discovery-version-1) runs on a separate TLS connection without HELLO.
 Bit 32 requests the commitment to that policy during game login. The string contains
@@ -611,6 +680,7 @@ reliability or moves reliable game events to UDP.
 **Ordering.** TLS announces a nonzero generation at match start and rotates it on
 membership changes, migration or a session returning. Zero disables movement
 relays in staging. This generation is separate from the connection key generation.
+A send with no recipient succeeds without advancing the movement window.
 The sender increments one wrapping u32 across both seats and transports, including
 zero on wrap. Both server and receiver filter by generation and source session
 with a 64-sequence window and require forward progress per local seat, using
