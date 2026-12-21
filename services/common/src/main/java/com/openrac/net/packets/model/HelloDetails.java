@@ -19,6 +19,7 @@ public record HelloDetails(int features, int protocol, String build, DiscRegion 
      */
 
     public static HelloDetails read(InputBuffer payload) {
+        // Each field is optional, so an exhausted payload takes the default.
         int features = payload.size() > 0 ? payload.readUnsignedByte() : 0;
         int protocol = payload.size() > 0 ? payload.readUnsignedShort() : 0;
         String build = payload.size() > 0 ? payload.readString() : "";

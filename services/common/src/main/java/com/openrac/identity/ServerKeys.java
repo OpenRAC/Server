@@ -48,6 +48,7 @@ public final class ServerKeys {
     public static ServerKey resolve(ServerKey service) {
         ServerKey override = current();
 
+        // An operator key outranks the listener's own identity.
         return override == null ? service : override;
     }
 

@@ -1,12 +1,12 @@
 package com.openrac.net.packets.model;
 
+import io.netty.channel.Channel;
+import io.netty.channel.ChannelFutureListener;
+
 import com.openrac.net.packets.Opcodes;
 import com.openrac.net.packets.out.ErrorPacket;
 import com.openrac.system.Environment;
 import com.openrac.utils.logger.Log;
-
-import io.netty.channel.Channel;
-import io.netty.channel.ChannelFutureListener;
 
 /**
  * The hub and the game server check the same optional HELLO suffix before creating any session.
@@ -14,6 +14,10 @@ import io.netty.channel.ChannelFutureListener;
 
 public final class AdmissionPolicy {
     private static final boolean ACCEPT_LEGACY = Environment.getBoolean("ALLOW_MISSING_MOD_STATE", true);
+
+    /**
+     * Static checks only, so nothing creates an instance.
+     */
 
     private AdmissionPolicy() {
     }
@@ -26,7 +30,10 @@ public final class AdmissionPolicy {
      */
 
     static boolean accepts(InputBuffer payload, boolean legacy) {
+        // Clients from before the declaration existed send nothing.
         if (payload.size() == 0) return legacy;
+
+        // "none" plus its two byte length is exactly six bytes.
         if (payload.size() < 6 || payload.buffer().getShort(payload.buffer().position()) != 4) return false;
         return "none".equals(payload.readString());
     }
@@ -38,10 +45,12 @@ public final class AdmissionPolicy {
      */
 
     public static boolean admit(Channel channel, InputBuffer payload) {
-        if (payload.size() == 0) Log.info("Missing mod state peer=" + channel.remoteAddress() + " allowed=" + ACCEPT_LEGACY);
+        // Operators need to see how many legacy clients still connect.
+        if (payload.size() == 0) Log.info("Missing mod state peer=" + channel.remoteAddress() + " allowed=" + ACCEPT_LEGACY + ".");
+        // A client declaring no mods is the only one let through.
         if (accepts(payload, ACCEPT_LEGACY)) return true;
 
-        Log.warning("Admission refused peer=" + channel.remoteAddress() + " reason=MODS");
+        Log.warning("Admission refused peer=" + channel.remoteAddress() + " reason=MODS.");
         channel.writeAndFlush(new ErrorPacket(Opcodes.Error.MODS, "Turn off mods to play online.")).addListener(ChannelFutureListener.CLOSE);
         return false;
     }

@@ -57,6 +57,17 @@ record TlsCertificate(Path chain, Path key) {
     }
 
     /**
+     * @param path A PEM certificate or chain.
+     * @return The leaf certificate.
+     */
+
+    static X509Certificate getLeaf(Path path) throws IOException, GeneralSecurityException {
+        try (InputStream input = Files.newInputStream(path)) {
+            return (X509Certificate) CertificateFactory.getInstance("X.509").generateCertificate(input);
+        }
+    }
+
+    /**
      * Creates an end-entity certificate for a private server without a DNS name.
      */
 
@@ -93,16 +104,5 @@ record TlsCertificate(Path chain, Path key) {
         String body = Base64.getMimeEncoder(64, new byte[] { '\n' }).encodeToString(der);
 
         return ("-----BEGIN " + label + "-----\n" + body + "\n-----END " + label + "-----\n").getBytes(StandardCharsets.US_ASCII);
-    }
-
-    /**
-     * @param path A PEM certificate or chain.
-     * @return The leaf certificate.
-     */
-
-    static X509Certificate getLeaf(Path path) throws IOException, GeneralSecurityException {
-        try (InputStream input = Files.newInputStream(path)) {
-            return (X509Certificate) CertificateFactory.getInstance("X.509").generateCertificate(input);
-        }
     }
 }

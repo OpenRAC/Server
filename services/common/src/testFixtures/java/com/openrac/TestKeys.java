@@ -96,6 +96,7 @@ public record TestKeys(ServerKey key) implements ServerKey {
      */
 
     public static String answer(String challenge, String root, ServerKey device, String certificate, boolean replace) {
+        // The launcher marks replacement consent as 1 or 0.
         String data = root + ":" + device.publicKey() + ":" + "a".repeat(64) + ":" + (replace ? "1" : "0");
         String body = "openrac-login-v1:" + challenge + ":" + data + ":" + PlayerKeys.hash(certificate);
 

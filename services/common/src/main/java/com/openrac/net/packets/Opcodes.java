@@ -112,8 +112,8 @@ public final class Opcodes {
         VERIFIED, // Hub answers VERIFY with the account, or none.
         RESULT, // Server reports a finished game for the history and stats.
 
-        NAMES,
-        NAMES_CHANGED;
+        NAMES, // Name directory request and the pages answering it.
+        NAMES_CHANGED; // Hub tells subscribers the name directory changed.
 
         /**
          * Resolves a hub opcode from its byte.
@@ -197,6 +197,58 @@ public final class Opcodes {
         public static Stats get(int id) {
             return Opcodes.get(values(), id);
         }
+    }
+
+    /**
+     * Opcodes of the INTEGRITY packet: the game data check between the server and the clients.
+     */
+
+    public enum Integrity {
+        FIRST_CHALLENGE, // Server asks for digests once maps have loaded.
+        CHALLENGE, // Server asks for digests again during a match.
+        ANSWER, // Client sends its digest.
+        RELEASE; // Server lets the members start after the first round passed.
+
+        /**
+         * Resolves an integrity opcode from its byte.
+         * @param id The opcode byte read from the wire.
+         * @return The matching opcode, or null if the byte is out of range.
+         */
+
+        public static Integrity get(int id) {
+            return Opcodes.get(values(), id);
+        }
+    }
+
+    /**
+     * Kinds of secure UDP datagram, written as the byte after the version.
+     */
+
+    public enum Datagram {
+        BIND, // Client names the endpoint and whether it listens.
+        VOICE, // One voice frame.
+        STATE, // A relay state probe or envelope.
+        STATUS; // Server feedback to the sender of voice.
+
+        /**
+         * Resolves a datagram kind from its byte.
+         * @param id The kind byte read from the wire.
+         * @return The matching kind, or null if the byte is out of range.
+         */
+
+        public static Datagram get(int id) {
+            return Opcodes.get(values(), id);
+        }
+    }
+
+    /**
+     * Voice feedback codes carried by a STATUS datagram.
+     */
+
+    public enum VoiceStatus {
+        NONE, // Unused, so that the codes keep their shipped values.
+        BUSY, // Too many players are speaking, the frame was not forwarded.
+        MUTED // The operator muted this player, the frame was not forwarded.
     }
 
     /**

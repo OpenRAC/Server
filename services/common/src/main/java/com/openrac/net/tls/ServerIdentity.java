@@ -36,6 +36,20 @@ public final class ServerIdentity implements ServerKey {
     }
 
     /**
+     * @param bytes The challenge or directory record.
+     * @return The service's signature in wire format.
+     */
+
+    @Override
+    public String sign(byte[] bytes) {
+        try {
+            return HexFormat.of().formatHex(signChallenge(bytes));
+        } catch (GeneralSecurityException exception) {
+            throw new IllegalStateException(exception);
+        }
+    }
+
+    /**
      * Creates the files together on first start. An incomplete or mismatched identity stops startup.
      * @param directory The service's own data directory.
      * @return The persistent signing identity.
@@ -108,20 +122,6 @@ public final class ServerIdentity implements ServerKey {
         byte[] encoded = getPublicKey().getEncoded();
 
         return HexFormat.of().formatHex(encoded, encoded.length - 32, encoded.length);
-    }
-
-    /**
-     * @param bytes The challenge or directory record.
-     * @return The service's signature in wire format.
-     */
-
-    @Override
-    public String sign(byte[] bytes) {
-        try {
-            return HexFormat.of().formatHex(signChallenge(bytes));
-        } catch (GeneralSecurityException exception) {
-            throw new IllegalStateException(exception);
-        }
     }
 
     /**

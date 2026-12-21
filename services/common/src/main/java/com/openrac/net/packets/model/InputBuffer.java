@@ -82,6 +82,7 @@ public record InputBuffer(ByteBuffer buffer) {
 
     public String readStrictString(int limit) {
         int length = buffer.getShort();
+        // A length of -1 is how the wire sends a null string.
         return length == -1 ? "" : readUtf8(length, limit);
     }
 
@@ -93,6 +94,7 @@ public record InputBuffer(ByteBuffer buffer) {
      */
 
     public String readUtf8(int length, int limit) {
+        // A length past the limit or payload is a broken frame.
         if (length < 0 || length > limit || length > size()) throw new BufferUnderflowException();
 
         try {
