@@ -113,6 +113,7 @@ final class Router {
             case "GET /v1/auth/me" -> "ME";
             case "POST /v1/auth/logout" -> "LOGOUT";
             case "GET /v1/overview" -> "OVERVIEW";
+            case "GET /v1/catalog" -> "CATALOG";
             case "GET /v1/servers" -> "SERVERS";
             case "GET /v1/servers/{}" -> "SERVER";
             case "POST /v1/servers/{}/drain" -> "DRAIN";
@@ -188,6 +189,7 @@ final class Router {
             case "PLAYERS", "PLAYER", "MATCHES", "MATCH", "FAIRPLAY" -> new History(sql, storage.memory(), live).query(input);
             case "ANALYTICS" -> Analytics.query(sql, input);
             case "STREAM" -> Map.of("ready", true);
+            case "CATALOG" -> Names.catalog();
             case "DRAIN", "NOTICE", "CLOSE_ROOM", "KICK" -> live.command(input, actor.role());
             default -> live.read(input, sql);
         };

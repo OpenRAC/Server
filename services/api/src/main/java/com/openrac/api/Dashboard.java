@@ -220,6 +220,20 @@ final class Dashboard {
      * @return The stable kick target within this room.
      */
 
+    /** @return A registration's name, or its region and id when it left the name empty. */
+
+    static String label(Admin.Server server) {
+        return server.name().isBlank() ? server.region() + " " + server.id() : server.name().strip();
+    }
+
+    /** @return The name of a registered server, or "Server id" once it is gone. */
+
+    String serverName(int id) {
+        for (Admin.Server server : current.servers()) if (server.id() == id) return label(server);
+
+        return "Server " + id;
+    }
+
     private static String handle(Admin.Member member) {
         return member.account() == 0 ? "guest-" + member.session() : Long.toString(member.account());
     }
@@ -264,10 +278,15 @@ final class Dashboard {
                 dto.put("server", region.id());
                 dto.put("code", room.code());
                 dto.put("state", room.state());
+                dto.put("name", room.description().isBlank() ? "Room " + room.code() : room.description().strip());
+                dto.put("serverName", label(region));
                 dto.put("game", room.game());
                 dto.put("map", room.map());
                 dto.put("mode", room.mode());
+                Names.describe(dto, room.game(), room.map(), room.mode());
                 dto.put("host", room.host());
+                members(region).stream().filter(member -> member.room().equals(room.code()) && member.session() == room.host()).findFirst()
+                        .ifPresent(host -> dto.put("hostName", host.name()));
                 dto.put("generation", room.generation());
                 dto.put("since", iso(room.since()));
                 dto.put("settings", Map.of("capacity", room.capacity(), "description", room.description(), "advert", room.advert()));
@@ -317,9 +336,12 @@ final class Dashboard {
         dto.put("ip", member.ip());
         dto.put("playerKey", member.playerKey());
         dto.put("disc", member.disc());
+        dto.put("discName", Names.disc(member.disc().name()));
         dto.put("version", member.version());
         dto.put("build", member.build());
         dto.put("modSet", member.modSet());
+        dto.put("modSetName", Names.modSet(member.modSet()));
+        if (server != 0) dto.put("serverName", serverName(server));
         dto.put("since", iso(member.since()));
         if (!member.room().isEmpty()) {
             dto.put("room", server + "-" + member.room());
@@ -400,6 +422,12 @@ final class Dashboard {
      * @return Concurrent population and recent operational alerts.
      */
 
+    private static Map<String, String> named(Set<String> codes, java.util.function.Function<String, String> name) {
+        Map<String, String> names = new HashMap<>();
+        codes.forEach(code -> names.put(code, name.apply(code)));
+        return names;
+    }
+
     private Object overview(Admin.Snapshot snapshot, Sql sql) {
         Map<String, Integer> games = new HashMap<>();
         Map<String, Integer> discs = new HashMap<>();
@@ -437,8 +465,18 @@ final class Dashboard {
                 """, row -> row.getLong(1), System.currentTimeMillis() - 300_000);
         if (errors > 0) alerts.add("RECENT_ERRORS");
 
-        return Map.of("playersOnline", games.values().stream().mapToInt(Integer::intValue).sum(), "playersByGame", games, "playersByDisc", discs, "roomsByState", states,
-                "matchesInProgress", states.getOrDefault("STARTED", 0), "serversUp", snapshot.servers().size(), "serversDown", offline,
-                "hub", online() ? "UP" : "DOWN", "errorsPerMinute", errors / 5.0, "alerts", alerts);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("playersOnline", games.values().stream().mapToInt(Integer::intValue).sum());
+        result.put("playersByGame", games);
+        result.put("playersByDisc", discs);
+        result.put("names", Map.of("games", named(games.keySet(), Names::game), "discs", named(discs.keySet(), Names::disc)));
+        result.put("roomsByState", states);
+        result.put("matchesInProgress", states.getOrDefault("STARTED", 0));
+        result.put("serversUp", snapshot.servers().size());
+        result.put("serversDown", offline);
+        result.put("hub", online() ? "UP" : "DOWN");
+        result.put("errorsPerMinute", errors / 5.0);
+        result.put("alerts", alerts);
+        return result;
     }
 }

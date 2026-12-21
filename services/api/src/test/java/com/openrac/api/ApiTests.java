@@ -264,6 +264,31 @@ class ApiTests {
         }
 
         @Test
+        @DisplayName("Codes come with readable names, and unknown codes say so")
+        void testNames() {
+            JsonObject room = get("rooms/1-ABCDEF");
+            Assertions.assertEquals("Up Your Arsenal", room.get("gameName").getAsString());
+            Assertions.assertEquals("Metropolis", room.get("mapName").getAsString());
+            Assertions.assertEquals("Deathmatch", room.get("modeName").getAsString());
+            Assertions.assertEquals("Room ABCDEF", room.get("name").getAsString());
+            Assertions.assertEquals("Player", room.get("hostName").getAsString());
+            Assertions.assertEquals("PAL", room.getAsJsonArray("members").get(0).getAsJsonObject().get("discName").getAsString());
+            Assertions.assertEquals("No mods", room.getAsJsonArray("members").get(0).getAsJsonObject().get("modSetName").getAsString());
+            Assertions.assertEquals("Up Your Arsenal", get("overview").getAsJsonObject("names").getAsJsonObject("games").get("rac3-60-1").getAsString());
+            Assertions.assertTrue(get("catalog").getAsJsonObject("maps").getAsJsonArray("rac3").size() == 16);
+
+            Assertions.assertEquals("Unknown (99)", Names.map("rac3-60-1", 99));
+            Assertions.assertEquals("Unknown (rac9-1-1)", Names.game("rac9-1-1"));
+            Assertions.assertEquals("Unknown (4)", Names.disc("4"));
+            Assertions.assertEquals("Not chosen yet", Names.map("rac3-pal-1", 0));
+            Assertions.assertEquals("Not chosen yet", Names.mode("rac3-pal-1", 0, 0));
+            Assertions.assertEquals("Siege", Names.mode("rac3-pal-1", 40, 0));
+            Assertions.assertNull(Names.map("rac1-60-1", 0));
+            Assertions.assertNull(Names.mode("rac1-60-1", 0, 0));
+            Assertions.assertEquals("Up Your Arsenal (PAL)", Names.game("rac3-pal-1"));
+        }
+
+        @Test
         @DisplayName("Addresses stay masked and unaudited until a privileged reader asks for them")
         void testReveal() {
             long before = reveals();

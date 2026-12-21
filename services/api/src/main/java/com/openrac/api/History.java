@@ -126,7 +126,8 @@ final class History {
         profile.put("identityLog", log);
         List<Map<String, Object>> activity = sql.queryAll("""
                 SELECT disc, version, mods, first_seen, last_seen FROM player_activity WHERE account_id = ? ORDER BY last_seen DESC LIMIT 100
-                """, row -> Map.of("disc", row.getString(1), "version", row.getString(2), "modSet", row.getString(3),
+                """, row -> Map.of("disc", row.getString(1), "discName", Names.disc(row.getString(1)), "version", row.getString(2), "modSet", row.getString(3),
+                "modSetName", Names.modSet(row.getString(3)),
                 "firstSeen", Dashboard.iso(row.getLong(4)), "lastSeen", Dashboard.iso(row.getLong(5))), id);
         if (!activity.isEmpty()) profile.put("lastSeen", activity.getFirst().get("lastSeen"));
         profile.put("activity", activity);
@@ -141,11 +142,11 @@ final class History {
                         "voice", row.getBoolean("voice"), "reason", row.getString("reason")), id));
         profile.put("kicks", sql.queryAll("SELECT * FROM admin_audit WHERE target = ? AND action = 'KICK' AND result = 'OK' ORDER BY id DESC LIMIT 100",
                 Moderation::auditRow, Long.toString(id)));
-        profile.put("fairplay", sql.queryAll("""
+        profile.put("fairplay", named(sql.queryAll("""
                 SELECT * FROM telemetry_events WHERE account_id = ? AND (event_type IN ('REFUSAL','MOD_REFUSAL','SUSPICIOUS')
                 OR (event_type = 'INTEGRITY' AND reason <> 'PASS')) ORDER BY id DESC LIMIT 100
-                """, History::rowEvent, id));
-        if (memory) {
+                """, History::rowEvent, id)));
+                if (memory) {
             MemoryStatsStore store = StatsController.memory();
             profile.put("stats", store.rows(id, false));
             profile.put("ladder", store.rows(id, true));
@@ -158,8 +159,23 @@ final class History {
             profile.put("loginHistory", sql.queryAll("SELECT created_at, expires_at FROM sessions WHERE account_id = ? ORDER BY created_at DESC LIMIT 100",
                     row -> Map.of("created", row.getTimestamp(1).toInstant().toString(), "expiresAt", row.getTimestamp(2).toInstant().toString()), id));
         }
+        profile.put("stats", withGameNames(profile.get("stats")));
+        profile.put("ladder", withGameNames(profile.get("ladder")));
         profile.put("matches", find(new Filter("", -1, -1, 0, System.currentTimeMillis() + 1, "", id), 20));
         return profile;
+    }
+
+    /** @return Per-game rows with the game's name next to its family code. */
+
+    private static List<Map<String, Object>> withGameNames(Object rows) {
+        List<Map<String, Object>> named = new ArrayList<>();
+        for (Object row : (List<?>) rows) {
+            Map<String, Object> copy = new LinkedHashMap<>();
+            ((Map<?, ?>) row).forEach((key, value) -> copy.put(key.toString(), value));
+            copy.put("gameName", Names.game(copy.get("game").toString()));
+            named.add(copy);
+        }
+        return named;
     }
 
     /**
@@ -266,6 +282,7 @@ final class History {
         match.put("game", row.getString("family"));
         match.put("map", row.getInt("map"));
         match.put("mode", row.getInt("mode"));
+        Names.describe(match, row.getString("family"), row.getInt("map"), row.getInt("mode"));
         match.put("region", row.getString("region"));
         match.put("server", row.getString("server_name"));
         match.put("duration", (end - start) / 1000);
@@ -290,6 +307,7 @@ final class History {
         match.put("game", result.family());
         match.put("map", result.map());
         match.put("mode", result.mode());
+        Names.describe(match, result.family(), result.map(), result.mode());
         match.put("region", region);
         match.put("server", server);
         match.put("name", result.name());
@@ -324,11 +342,18 @@ final class History {
         String type = input.get("type");
         if (!Set.of("", "REFUSAL", "MOD_REFUSAL", "INTEGRITY", "SUSPICIOUS").contains(type)) throw Problem.invalid();
 
-        return input.slice(sql.queryAll("""
+        return input.slice(named(sql.queryAll("""
                 SELECT * FROM telemetry_events WHERE happened >= ? AND (? = '' OR event_type = ?)
                 AND (event_type IN ('REFUSAL','MOD_REFUSAL','SUSPICIOUS') OR (event_type = 'INTEGRITY' AND reason <> 'PASS'))
                 ORDER BY id DESC LIMIT ? OFFSET ?
-                """, History::rowEvent, input.time("from", 0), type, type, input.limit() + 1, input.offset()));
+                """, History::rowEvent, input.time("from", 0), type, type, input.limit() + 1, input.offset())));
+    }
+
+    /** @return Events with the name of the server that reported them. */
+
+    private List<Map<String, Object>> named(List<Map<String, Object>> events) {
+        events.forEach(event -> event.put("serverName", live.serverName((Integer) event.get("server"))));
+        return events;
     }
 
     static List<Map<String, Object>> events(Sql sql, int server, String room, long from, long to) {

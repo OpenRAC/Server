@@ -260,6 +260,27 @@ paths:
           $ref: '#/components/responses/Error422'
         '429':
           $ref: '#/components/responses/Error429'
+  /v1/catalog:
+    get:
+      operationId: catalog
+      tags:
+      - Live
+      summary: Read the name table for game families, discs, mod sets, maps and modes
+      description: The table every other response draws its readable names from. Codes always stay in the responses next to the names.
+      x-permission: READ
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Catalog'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '429':
+          $ref: '#/components/responses/Error429'
   /v1/servers:
     get:
       operationId: servers
@@ -1775,10 +1796,86 @@ components:
           format: int64
       required:
       - account
+    Catalog:
+      type: object
+      additionalProperties: false
+      description: A code that is not listed reads "Unknown (code)" in every client.
+      properties:
+        games:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            properties:
+              code:
+                type: string
+              name:
+                type: string
+        discs:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            properties:
+              code:
+                type: string
+              name:
+                type: string
+        modSets:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            properties:
+              code:
+                type: string
+              name:
+                type: string
+        maps:
+          type: object
+          description: Per game (the family's part before its first dash, such as rac3), the names by id.
+          additionalProperties:
+            type: array
+            items:
+              type: object
+              additionalProperties: false
+              properties:
+                id:
+                  type: integer
+                  format: int64
+                name:
+                  type: string
+        modes:
+          type: object
+          description: Per game (the family's part before its first dash, such as rac3), the names by id.
+          additionalProperties:
+            type: array
+            items:
+              type: object
+              additionalProperties: false
+              properties:
+                id:
+                  type: integer
+                  format: int64
+                name:
+                  type: string
     Overview:
       type: object
       additionalProperties: false
       properties:
+        names:
+          type: object
+          description: Readable names of the codes used as keys of playersByGame and playersByDisc.
+          additionalProperties: false
+          properties:
+            games:
+              type: object
+              additionalProperties:
+                type: string
+            discs:
+              type: object
+              additionalProperties:
+                type: string
         playersOnline:
           type: integer
           format: int64
@@ -1929,6 +2026,15 @@ components:
       type: object
       additionalProperties: false
       properties:
+        discName:
+          type: string
+          description: "Readable disc name: PAL, NTSC-U, NTSC-J or \"Not reported\"."
+        modSetName:
+          type: string
+          description: "Readable mod set: \"No mods\", \"Not reported\" or the set's own code."
+        serverName:
+          type: string
+          description: "Name of the server the session is on; absent for hub-only logins."
         server:
           type: integer
           format: int64
@@ -2044,6 +2150,9 @@ components:
         server:
           type: integer
           format: int64
+        serverName:
+          type: string
+          description: Name of the server that reported the event (fair-play and profile lists).
         type:
           type: string
           enum:
@@ -2094,6 +2203,26 @@ components:
       type: object
       additionalProperties: false
       properties:
+        name:
+          type: string
+          description: "The room's own name (its description), or \"Room CODE\" when it has none."
+        serverName:
+          type: string
+          description: "Name of the reporting server."
+        hostName:
+          type: string
+          description: "Account name of the host member; absent when the host is not in the room."
+        gameName:
+          type: string
+          description: "Readable name of the game family (see GET /v1/catalog); \"Unknown (code)\" for a family the table lacks."
+        mapName:
+          type: string
+          nullable: true
+          description: "Readable map name; null for a game without maps (Ratchet & Clank, Going Commando), \"Not chosen yet\" before the host picks one."
+        modeName:
+          type: string
+          nullable: true
+          description: "Readable mode name; null for a game without modes, \"Not chosen yet\" before the map is set."
         id:
           type: string
         server:
@@ -2321,6 +2450,9 @@ components:
       type: object
       additionalProperties: false
       properties:
+        groupName:
+          type: string
+          description: "Readable name of the group for game, disc, mod_set, map and mode groupings (\"All traffic\" for the ungrouped series); absent for region, reason and channel groups, whose codes are already words."
         time:
           type: string
           format: date-time
@@ -2556,6 +2688,12 @@ components:
                 - NTSC_U
                 - NTSC_J
                 - UNKNOWN
+              discName:
+                type: string
+                description: "Readable disc name."
+              modSetName:
+                type: string
+                description: "Readable mod set."
               version:
                 type: string
               modSet:
@@ -2599,6 +2737,9 @@ components:
             properties:
               game:
                 type: string
+              gameName:
+                type: string
+                description: "Readable name of the game family (see GET /v1/catalog); \"Unknown (code)\" for a family the table lacks."
               games:
                 type: integer
                 format: int64
@@ -2629,6 +2770,9 @@ components:
             properties:
               game:
                 type: string
+              gameName:
+                type: string
+                description: "Readable name of the game family (see GET /v1/catalog); \"Unknown (code)\" for a family the table lacks."
               type:
                 type: integer
                 format: int64
@@ -2686,6 +2830,17 @@ components:
       type: object
       additionalProperties: false
       properties:
+        gameName:
+          type: string
+          description: "Readable name of the game family (see GET /v1/catalog); \"Unknown (code)\" for a family the table lacks."
+        mapName:
+          type: string
+          nullable: true
+          description: "Readable map name; null for a game without maps (Ratchet & Clank, Going Commando), \"Not chosen yet\" before the host picks one."
+        modeName:
+          type: string
+          nullable: true
+          description: "Readable mode name; null for a game without modes, \"Not chosen yet\" before the map is set."
         id:
           type: string
         endedAt:

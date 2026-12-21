@@ -171,3 +171,9 @@ rules. Hub bans still apply at hub login and token verification.
 - `TELEMETRY_RETENTION_DAYS` defaults to 90 for event, activity, minute and hourly data.
   Completed match history, identity records, moderation and append-only audit have separate
   lifetimes and are never pruned by this sweep. Plan database storage and backups accordingly.
+- Responses carry readable names next to the raw codes: `gameName`, `discName`, `modSetName`, `mapName`,
+  `modeName`, `serverName` and a room's own `name` (its description, or `Room <code>`). The name table lives in
+  `Names.java` and is returned whole by `GET /v1/catalog`. A code the table lacks reads `Unknown (code)`. A game
+  without maps or modes (Ratchet & Clank, Going Commando) reports null names, and an Up Your Arsenal room that
+  has not chosen a map reads `Not chosen yet`. Up Your Arsenal's maps are its levels 40 to 55 and its modes are
+  0 Siege, 1 Capture the Flag and 2 Deathmatch. Add a new game's names in `Names.java` and in the catalog docs.

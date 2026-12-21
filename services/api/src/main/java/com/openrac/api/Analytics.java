@@ -322,7 +322,11 @@ final class Analytics {
             double total = row.getDouble(3);
             long samples = row.getLong(4);
             double value = metric.equals("peak_players") ? row.getDouble(5) : averages.contains(metric) ? total / Math.max(1, samples) : total;
-            return Map.of("time", Dashboard.iso(row.getLong(1)), "group", row.getString(2), "value", value, "samples", samples);
+            Map<String, Object> point = new java.util.LinkedHashMap<>(Map.of("time", Dashboard.iso(row.getLong(1)), "group", row.getString(2), "value", value,
+                    "samples", samples));
+            String name = Names.group(group, row.getString(2));
+            if (name != null) point.put("groupName", name);
+            return point;
         }, metric, group, from / width * width, to, input.limit() + 1, input.offset()));
     }
 
