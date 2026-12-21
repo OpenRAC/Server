@@ -42,10 +42,18 @@ final class Dashboard {
         analytics = new Analytics(storage);
     }
 
+    private long maintenanceAt;
+
     /** Each poll advances only past events already recorded. */
 
     void poll() {
         try {
+            long now = System.currentTimeMillis();
+            if (now >= maintenanceAt) {
+                AdminService.expire(storage.sql, now);
+                maintenanceAt = now + 60_000;
+                dirty = true;
+            }
             // Resume from the last committed event after an API restart.
             if (boot == null) boot = storage.sql.queryOne("SELECT boot, last_seq FROM telemetry_cursor WHERE id = 1", row -> {
                 cursor = row.getLong(2);
@@ -66,6 +74,14 @@ final class Dashboard {
             }
             current = next;
             heard = System.currentTimeMillis();
+            if (next.actions() != null) {
+                for (Admin.Submission item : next.actions()) {
+                    String result = AdminService.accept(storage.sql, item, heard);
+                    if (result.equals("OK") && item.action().operation() != Admin.Operation.REPORT && item.action().operation() != Admin.Operation.KICK)
+                        dirty = true;
+                    hub.execute(new Admin.Command(0, Admin.Action.GAME_RESULT, item.server(), item.action().id(), item.action().session(), result, null));
+                }
+            }
             if (dirty) refreshPolicy();
 
             Set<Integer> registered = new HashSet<>();
@@ -155,7 +171,8 @@ final class Dashboard {
         channel.writeAndFlush(new DefaultHttpContent(Unpooled.copiedBuffer(frame, StandardCharsets.UTF_8)));
     }
 
-    Object command(Input input, Role role) {
+    Object command(Input input, Auth.Principal actor, com.openrac.hub.database.Sql tx) {
+        Role role = actor.role();
         role.require(Role.Permission.valueOf(input.action));
         Admin.Action action = input.action.equals("CLOSE_ROOM") ? Admin.Action.CLOSE : Admin.Action.valueOf(input.action);
         String[] address = input.parts[1].split("-", -1);
@@ -182,8 +199,10 @@ final class Dashboard {
             String account = input.parts[3];
             input.target = account;
             // Resolve guests by explicit session handle, never account zero.
-            session = members(region).stream().filter(member -> member.room().equals(address[1]) && handle(member).equals(account))
-                    .findFirst().orElseThrow(Problem::missing).session();
+            Admin.Member subject = members(region).stream().filter(member -> member.room().equals(address[1]) && handle(member).equals(account))
+                    .findFirst().orElseThrow(Problem::missing);
+            AdminService.target(tx, actor, subject.account(), Admin.scope(region));
+            session = subject.session();
         }
         String result = hub.execute(new Admin.Command(0, action, region.id(), room ? address[1] : "", session, message, null));
         if (!result.equals("OK")) throw new Problem(result.endsWith("NOT_FOUND") ? 404 : 409, result, "The server did not confirm this action.");
@@ -356,6 +375,7 @@ final class Dashboard {
         dto.put("version", server.version());
         dto.put("capabilities", server.capabilities());
         dto.put("official", server.official());
+        dto.put("scope", Admin.scope(server));
         dto.put("adminActions", (server.capabilities() & Admin.ACTIONS) != 0);
         dto.put("players", server.players());
         dto.put("rooms", server.rooms());

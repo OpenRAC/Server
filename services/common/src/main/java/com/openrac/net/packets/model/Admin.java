@@ -14,20 +14,37 @@ import java.util.Map;
 public final class Admin {
     public static final int TELEMETRY_V1 = 1;
     public static final int ACTIONS = 2;
+    public static final int GAME_ACTIONS = 4;
     public static final String DOMAIN = "openrac-admin-v1:";
+    public static final int GAME_ACTION_BYTES = 16 << 10;
     public static final int REPORT_BYTES = 1 << 20;
     public static final int SNAPSHOT_BYTES = 40 << 20;
 
     /** The ordinal is the ADMIN opcode. */
 
     public enum Op {
-        BEGIN, CHALLENGE, PROOF, READY, SNAPSHOT, COMMAND, RESPONSE, REPORT, APPLY, ACK, DIRECTORY
+        BEGIN, CHALLENGE, PROOF, READY, SNAPSHOT, COMMAND, RESPONSE, REPORT, APPLY, ACK, DIRECTORY, GAME
     }
 
     /** Operations the hub can forward to a participating server. */
 
     public enum Action {
-        KICK, CLOSE, NOTICE, DRAIN, POLICY
+        KICK, CLOSE, NOTICE, DRAIN, POLICY, GAME_RESULT
+    }
+
+    public enum Operation {
+        KICK, MUTE_CHAT, MUTE_VOICE, BAN_KEY, BAN_DEVICE, BAN_PREFIX, REPORT, GRANT, REVOKE
+    }
+
+    public record Grant(String scope, long account, Roles role) {}
+    public record Evidence(long id, long time, String digest, String record) {}
+    public record GameAction(String id, Operation operation, long actor, int session, Roles role, long target, int member,
+                             Roles targetRole, String subject, String room, int duration, String reason, List<Evidence> evidence, String decision) {}
+    public record Submission(int server, String scope, GameAction action) {}
+
+    /** A stable region identity independent of registration order. Only authenticated regions get grants. */
+    public static String scope(Server server) {
+        return PlayerKeys.hash(server.region() + "/" + server.name() + "/" + server.port());
     }
 
     /** Event names shared by reports, history and subscriptions. */
@@ -91,7 +108,11 @@ public final class Admin {
 
     /** The cursor belongs to one hub lifetime. */
 
-    public record Snapshot(String boot, List<Server> servers, List<Member> logins, List<Entry> events) {}
+    public record Snapshot(String boot, List<Server> servers, List<Member> logins, List<Entry> events, List<Submission> actions) {
+        public Snapshot(String boot, List<Server> servers, List<Member> logins, List<Entry> events) {
+            this(boot, servers, logins, events, List.of());
+        }
+    }
 
     /** Public directory projection for separate processes without PostgreSQL. */
 
@@ -109,11 +130,30 @@ public final class Admin {
 
     /** Only a digest of the subject crosses the region link. */
 
-    public record Rule(String subject, long expires, boolean ban, boolean chat, boolean voice) {}
+    public record Rule(String subject, long expires, boolean ban, boolean chat, boolean voice, String scope, int prefix) {
+        public Rule(String subject, long expires, boolean ban, boolean chat, boolean voice) {
+            this(subject, expires, ban, chat, voice, "", 0);
+        }
+    }
 
     /** Full replacement permits expiry, revocation and reconnect without replaying commands. */
 
-    public record Policy(Settings settings, List<Rule> rules) {
+    public record Policy(Settings settings, List<Rule> rules, List<Grant> grants) {
+        public Policy(Settings settings, List<Rule> rules) {
+            this(settings, rules, List.of());
+        }
+
+        public Policy forScope(String scope) {
+            return new Policy(settings, rules.stream().filter(r -> r.scope == null || r.scope.isEmpty() || scope.equals(r.scope))
+                    .map(r -> new Rule(r.subject, r.expires, r.ban, r.chat, r.voice, "", r.prefix)).toList(),
+                    grants == null ? List.of() : grants.stream().filter(g -> scope.equals(g.scope)).toList());
+        }
+
+        public Roles role(long account) {
+            if (account <= 0 || grants == null) return Roles.PLAYER;
+            return grants.stream().filter(g -> g.account == account).map(Grant::role).findFirst().orElse(Roles.PLAYER);
+        }
+
         public static final Policy open = new Policy(Settings.defaults, List.of());
 
         /**
@@ -124,18 +164,29 @@ public final class Admin {
          */
 
         public Limits limits(long account, String root, SocketAddress peer) {
+            return limits(account, root, "", peer);
+        }
+
+        public Limits limits(long account, String root, String device, SocketAddress peer) {
             // Most servers never install a restriction.
             if (rules.isEmpty()) return Limits.none;
 
             String player = PlayerKeys.hash("ACCOUNT:" + account);
             String key = PlayerKeys.hash("PLAYER_KEY:" + root);
             String ip = PlayerKeys.hash("IP:" + address(peer));
+            String installation = device.isEmpty() ? "" : PlayerKeys.hash("DEVICE:" + device);
+            byte[] bytes = peer instanceof InetSocketAddress address && address.getAddress() != null ? address.getAddress().getAddress() : new byte[0];
+            Map<Integer, String> prefixes = new java.util.HashMap<>();
             long ban = 0;
             long chat = 0;
             long voice = 0;
             for (Rule rule : rules) {
+                if (rule.scope != null && !rule.scope.isEmpty()) continue;
+                boolean subnet = rule.prefix > 0 && rule.prefix <= bytes.length * 8 && rule.subject.equals(prefixes.computeIfAbsent(rule.prefix,
+                        bits -> PlayerKeys.hash("IP_PREFIX:" + IpPrefix.network(bytes, bits))));
                 // Guests never inherit another guest's restrictions.
-                if (!(account > 0 && rule.subject.equals(player)) && !(root.length() > 0 && rule.subject.equals(key)) && !rule.subject.equals(ip)) continue;
+                if (!(account > 0 && rule.subject.equals(player)) && !(root.length() > 0 && rule.subject.equals(key)) && !rule.subject.equals(ip)
+                        && !rule.subject.equals(installation) && !subnet) continue;
 
                 if (rule.ban) ban = Math.max(ban, rule.expires);
                 if (rule.chat) chat = Math.max(chat, rule.expires);

@@ -138,7 +138,8 @@ public class AccountController {
                 Profile profile = directory.getLog().authorize(proof);
 
                 // A revoked device might still hold a valid signing key.
-                if (profile == null || getAccount(channel) != null || blocked(channel, profile.id(), proof.root())) {
+                if (profile == null || getAccount(channel) != null || blocked(channel, profile.id(), proof.root())
+                        || AdminController.policy().limits(profile.id(), proof.root(), proof.install(), channel.remoteAddress()).banned()) {
                     Login.refuse(channel);
                     return;
                 }
@@ -164,7 +165,8 @@ public class AccountController {
         channel.attr(accountKey).set(null);
 
         // Guests need a valid guest login and a well-formed install id.
-        if (!Login.guest(channel) || directory == null || !PlayerKeys.valid(install)) {
+        if (!Login.guest(channel) || directory == null || !PlayerKeys.valid(install)
+                || AdminController.policy().limits(0, "", install, channel.remoteAddress()).banned()) {
             Login.refuse(channel);
             return;
         }

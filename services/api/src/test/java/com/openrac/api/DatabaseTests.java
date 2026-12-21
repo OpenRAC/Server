@@ -42,11 +42,15 @@ class DatabaseTests {
             String username = UUID.randomUUID().toString().substring(0, 15);
             String password = Factors.token().substring(0, 28);
             long id;
+            long subject;
             String authorization;
             try (Database database = new Database(url, user, pass, 2)) {
                 Sql sql = new Sql(database.getPool());
                 Account account = new PostgresAccountStore(sql).create(username, BCrypt.withDefaults().hashToString(4, password.toCharArray()));
                 id = account.id();
+                // An operator cannot sanction their own account.
+                subject = new PostgresAccountStore(sql).create(UUID.randomUUID().toString().substring(0, 15),
+                        BCrypt.withDefaults().hashToString(4, password.toCharArray())).id();
                 Operators.change(sql, null, id, Role.OWNER, null);
                 PostgresStatsStore stats = new PostgresStatsStore(sql);
                 stats.recordGame("LOCAL", "Test", new GameResult("rac3-60-1", "Game", 2, 44, 75, 1,
@@ -66,14 +70,22 @@ class DatabaseTests {
                 router.live.poll();
                 Assertions.assertTrue(router.live.online());
                 post(router, authorization, "players/" + id + "/notes", Map.of("note", "Test"));
-                post(router, authorization, "bans", Map.of("target", "account", "value", Long.toString(id), "duration", 60, "reason", "Test"));
+                post(router, authorization, "bans", Map.of("target", "account", "value", Long.toString(subject), "duration", 60, "reason", "Test"));
                 for (String path : List.of("auth/me", "players?q=" + username, "players/" + id, "matches?map=44", "admins", "audit",
                         "bans", "settings", "analytics/concurrency", "fairplay/events", "overview")) {
                     Router.Response response = router.handle("GET", "/v1/" + path, "127.0.0.1", authorization, false, "");
                     Assertions.assertEquals(200, response.status(), path);
                 }
                 Assertions.assertThrows(IllegalStateException.class, () -> storage.sql.update("UPDATE admin_audit SET result = ? WHERE FALSE", "ALTERED"));
-                Assertions.assertThrows(IllegalStateException.class, () -> storage.sql.update("DELETE FROM admin_audit WHERE FALSE"));
+                // DELETE now checks each affected row. The fresh audit entry must be protected.
+                Assertions.assertThrows(IllegalStateException.class, () -> storage.sql.update("DELETE FROM admin_audit WHERE actor = ?",
+                        Long.toString(id)));
+                Operators.audit(storage.sql, "old", "TEST", username, "", "OK", "");
+                storage.sql.update("INSERT INTO admin_audit(happened, actor, action, target, reason, result, client_ip) VALUES (0,'old','TEST',?,'','OK','')",
+                        username);
+                AdminService.expire(storage.sql, System.currentTimeMillis());
+                Assertions.assertEquals(1, storage.sql.queryOne("SELECT count(*) FROM admin_audit WHERE actor = 'old' AND target = ?",
+                        row -> row.getInt(1), username).intValue());
             }
         }
     }

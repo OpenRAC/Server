@@ -84,9 +84,11 @@ public class IncomingRegisterPacket extends IncomingPacket {
         // Only TLS peers can negotiate the optional service extensions.
         SslHandler tls = connection.getChannel().pipeline().get(SslHandler.class);
         boolean extended = payload.size() > 0 && tls != null && tls.handshakeFuture().isSuccess();
-        int capabilities = extended ? payload.readInt() & (Admin.TELEMETRY_V1 | Admin.ACTIONS) : 0;
+        int capabilities = extended ? payload.readInt() & (Admin.TELEMETRY_V1 | Admin.ACTIONS | Admin.GAME_ACTIONS) : 0;
         String version = extended ? payload.readStrictString(32) : "";
         boolean official = extended && AdminController.official(payload.readStrictString(256));
+        // Self-reported telemetry must never be able to create an operator audit entry.
+        if (!official || (capabilities & Admin.ACTIONS) == 0) capabilities &= ~Admin.GAME_ACTIONS;
         if (extended && (payload.size() != 0 || !Utils.isPrintable(version, 32) || (capabilities & Admin.TELEMETRY_V1) == 0)) {
             connection.reject("sent invalid server extensions");
             return;

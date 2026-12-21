@@ -100,6 +100,10 @@ public final class IncomingAdminPacket extends IncomingPacket {
 
                 AdminController.accept(connection.getServer(), sample);
             }
+            case GAME -> {
+                Admin.GameAction action = connection.adminReader.read(payload, Admin.GameAction.class, Admin.GAME_ACTION_BYTES);
+                if (action != null) AdminController.submit(connection.getServer(), action);
+            }
             case ACK -> {
                 Admin.Reply reply = connection.adminReader.read(payload, Admin.Reply.class, 1024);
                 if (reply != null) AdminController.acknowledge(connection.getServer(), reply);

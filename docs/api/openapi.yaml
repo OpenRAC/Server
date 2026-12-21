@@ -810,6 +810,169 @@ paths:
           $ref: '#/components/responses/Error422'
         '429':
           $ref: '#/components/responses/Error429'
+  /v1/server-roles:
+    get:
+      operationId: serverRoles
+      tags:
+      - Moderation
+      summary: List explicit region roles
+      x-permission: MANAGE_ADMINS
+      parameters:
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServerRolePage'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+    post:
+      operationId: setServerRole
+      tags:
+      - Moderation
+      summary: Assign a scoped role or clear it with player
+      x-permission: MANAGE_ADMINS
+      parameters:
+      - $ref: '#/components/parameters/Header'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetServerRole'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/reports:
+    get:
+      operationId: reports
+      tags:
+      - Moderation
+      summary: Review submitted evidence from the last 90 days
+      x-permission: PERSONAL_DATA
+      parameters:
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlayerReportPage'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /v1/appeals:
+    get:
+      operationId: appeals
+      tags:
+      - Moderation
+      summary: List ban appeals and decisions
+      x-permission: BAN
+      parameters:
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AppealPage'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+    post:
+      operationId: recordAppeal
+      tags:
+      - Moderation
+      summary: Record an appeal or decide it with BAN_PERMANENT
+      x-permission: BAN
+      parameters:
+      - $ref: '#/components/parameters/Header'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AppealRequest'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AppealResult'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
   /v1/bans:
     get:
       operationId: bans
@@ -845,9 +1008,9 @@ paths:
       operationId: ban
       tags:
       - Moderation
-      summary: Ban an account, public player key or IP
+      summary: Ban an account, public player key, installation, numeric address or CIDR prefix
       x-permission: BAN
-      description: Bans exceeding 604800 seconds and permanent bans require BAN_PERMANENT.
+      description: Bans exceeding 604800 seconds and permanent bans require BAN_PERMANENT. Device requires PERSONAL_DATA and IP prefix requires MANAGE_ADMINS.
       parameters:
       - $ref: '#/components/parameters/Header'
       requestBody:
@@ -1818,6 +1981,10 @@ components:
       type: object
       additionalProperties: false
       properties:
+        scope:
+          type: string
+          pattern: ^[a-f0-9]{64}$
+          description: Stable role scope for this server. In-game administration requires capability 4.
         id:
           type: integer
           format: int64
@@ -1835,7 +2002,7 @@ components:
         capabilities:
           type: integer
           format: int64
-          description: Mask 1 reports telemetry. Mask 2 accepts actions.
+          description: Mask 1 reports telemetry. Mask 2 accepts actions. Mask 4 submits in-game actions.
         official:
           type: boolean
         adminActions:
@@ -2233,6 +2400,9 @@ components:
       type: object
       additionalProperties: false
       properties:
+        scope:
+          type: string
+          description: Authenticated registration scope. Empty for a hub-wide ban.
         id:
           type: string
           format: uuid
@@ -2241,6 +2411,8 @@ components:
           enum:
           - account
           - player_key
+          - device
+          - ip_prefix
           - ip
         value:
           type: string
@@ -2347,11 +2519,13 @@ components:
             enum:
             - account
             - player_key
+            - device
+            - ip_prefix
             - ip
           value:
             type: string
             maxLength: 64
-            description: Decimal account id, raw lower-case public key or numeric IP.
+            description: Decimal account id, lowercase public key or installation id, numeric IP or CIDR.
           reason:
             type: string
             minLength: 1
@@ -2377,11 +2551,13 @@ components:
             enum:
             - account
             - player_key
+            - device
+            - ip_prefix
             - ip
           value:
             type: string
             maxLength: 64
-            description: Decimal account id, raw lower-case public key or numeric IP.
+            description: Decimal account id, lowercase public key or installation id, numeric IP or CIDR.
           reason:
             type: string
             minLength: 1
@@ -2810,6 +2986,219 @@ components:
         nextCursor:
           type: string
           description: Forward unchanged. Absent at the end.
+      required:
+      - items
+    ServerRole:
+      type: object
+      additionalProperties: false
+      properties:
+        scope:
+          type: string
+          pattern: ^[a-f0-9]{64}$
+        account:
+          type: integer
+          format: int64
+        role:
+          type: string
+          enum:
+          - OWNER
+          - ADMIN
+      required:
+      - scope
+      - account
+      - role
+    SetServerRole:
+      type: object
+      additionalProperties: false
+      properties:
+        scope:
+          type: string
+          pattern: ^[a-f0-9]{64}$
+        account:
+          type: integer
+          format: int64
+        role:
+          type: string
+          enum:
+          - owner
+          - admin
+          - player
+      required:
+      - scope
+      - account
+      - role
+    Evidence:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: integer
+          format: int64
+        time:
+          type: integer
+          format: int64
+        digest:
+          type: string
+          pattern: ^[a-f0-9]{64}$
+        record:
+          type: string
+          format: byte
+      required:
+      - id
+      - time
+      - digest
+      - record
+    PlayerReport:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        scope:
+          type: string
+          pattern: ^[a-f0-9]{64}$
+        reporter:
+          type: integer
+          format: int64
+        subject:
+          type: integer
+          format: int64
+        reporterSession:
+          type: integer
+        subjectSession:
+          type: integer
+        room:
+          type: string
+          description: Room code, empty for lobby reports
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 128
+        issuedAt:
+          type: string
+          format: date-time
+        evidence:
+          type: array
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/Evidence'
+      required:
+      - id
+      - scope
+      - reporter
+      - subject
+      - reporterSession
+      - subjectSession
+      - room
+      - reason
+      - issuedAt
+      - evidence
+    Appeal:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        ban:
+          type: string
+          format: uuid
+        actor:
+          type: integer
+          format: int64
+        message:
+          type: string
+          minLength: 1
+          maxLength: 1024
+        issuedAt:
+          type: string
+          format: date-time
+        decision:
+          type: string
+      required:
+      - id
+      - ban
+      - actor
+      - message
+      - issuedAt
+      - decision
+    AppealRequest:
+      oneOf:
+      - type: object
+        additionalProperties: false
+        properties:
+          ban:
+            type: string
+            format: uuid
+          message:
+            type: string
+            minLength: 1
+            maxLength: 1024
+        required:
+        - ban
+        - message
+      - type: object
+        additionalProperties: false
+        properties:
+          id:
+            type: string
+            format: uuid
+          accept:
+            type: boolean
+          reason:
+            type: string
+            minLength: 1
+            maxLength: 512
+        required:
+        - id
+        - accept
+        - reason
+    AppealResult:
+      oneOf:
+      - type: object
+        additionalProperties: false
+        properties:
+          id:
+            type: string
+            format: uuid
+        required:
+        - id
+      - $ref: '#/components/schemas/Ok'
+    ServerRolePage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ServerRole'
+        nextCursor:
+          type: string
+      required:
+      - items
+    PlayerReportPage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlayerReport'
+        nextCursor:
+          type: string
+      required:
+      - items
+    AppealPage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Appeal'
+        nextCursor:
+          type: string
       required:
       - items
     BanPage:

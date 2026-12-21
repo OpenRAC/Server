@@ -85,7 +85,7 @@ final class Router {
             result[0] = ok(body);
         });
         // Only committed policy is distributed. Reconnect retries an interrupted update.
-        if (Set.of("BAN", "UNBAN", "MUTE", "UPDATE_SETTINGS").contains(input.action)) live.refreshPolicy();
+        if (Set.of("BAN", "UNBAN", "MUTE", "UPDATE_SETTINGS", "APPEAL", "SERVER_ROLE").contains(input.action)) live.refreshPolicy();
         if (input.mutation && !input.path.startsWith("/v1/auth/")) live.action(input);
 
         return result[0];
@@ -127,6 +127,11 @@ final class Router {
             case "GET /v1/players/{}" -> "PLAYER";
             case "POST /v1/players/{}/notes" -> "NOTES";
             case "POST /v1/players/{}/mute" -> "MUTE";
+            case "GET /v1/reports" -> "REPORTS";
+            case "GET /v1/appeals" -> "APPEALS";
+            case "POST /v1/appeals" -> "APPEAL";
+            case "GET /v1/server-roles" -> "SERVER_ROLES";
+            case "POST /v1/server-roles" -> "SERVER_ROLE";
             case "GET /v1/bans" -> "BANS";
             case "POST /v1/bans" -> "BAN";
             case "DELETE /v1/bans/{}" -> "UNBAN";
@@ -180,6 +185,9 @@ final class Router {
             case "ADMINS", "GRANT", "REVOKE" -> Moderation.operators(input, sql, actor);
             case "SETTINGS", "UPDATE_SETTINGS" -> Moderation.settings(input, sql, actor.role());
             case "MUTE", "NOTES" -> Moderation.player(input, sql, actor, input.action.equals("NOTES"));
+            case "REPORTS" -> AdminService.reports(sql, input, actor);
+            case "APPEALS", "APPEAL" -> AdminService.appeals(sql, input, actor);
+            case "SERVER_ROLES", "SERVER_ROLE" -> AdminService.roles(sql, input, actor);
             case "BAN" -> Moderation.ban(input, sql, actor);
             case "BANS" -> input.slice(sql.queryAll("SELECT * FROM bans ORDER BY issued DESC, id LIMIT ? OFFSET ?", Moderation::banRow,
                     input.limit() + 1, input.offset()));
@@ -188,7 +196,7 @@ final class Router {
             case "PLAYERS", "PLAYER", "MATCHES", "MATCH", "FAIRPLAY" -> new History(sql, storage.memory(), live).query(input);
             case "ANALYTICS" -> Analytics.query(sql, input);
             case "STREAM" -> Map.of("ready", true);
-            case "DRAIN", "NOTICE", "CLOSE_ROOM", "KICK" -> live.command(input, actor.role());
+            case "DRAIN", "NOTICE", "CLOSE_ROOM", "KICK" -> live.command(input, actor, sql);
             default -> live.read(input, sql);
         };
     }
@@ -213,7 +221,7 @@ final class Router {
             if (text.isEmpty()) continue;
 
             boolean personal = key.equals("ip") || key.equals("clientIp") || key.equals("email")
-                    || key.equals("value") && object.has("target") && object.get("target").getAsString().equals("ip")
+                    || key.equals("value") && object.has("target") && Set.of("ip", "ip_prefix", "device").contains(object.get("target").getAsString())
                     || key.equals("host") && (NetUtil.isValidIpV4Address(text) || NetUtil.isValidIpV6Address(text));
             if (!personal) continue;
 

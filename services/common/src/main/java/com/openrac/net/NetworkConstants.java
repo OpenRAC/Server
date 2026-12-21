@@ -50,6 +50,9 @@ public class NetworkConstants {
     public static final int INPUT_MASK = 63;
     public static final int MAX_POLICY_KEYS = 64;
     public static final int PASSWORD_BYTES = 32;
+    public static final int ACTION_REASON_BYTES = 128;
+    public static final int ACTION_MAX_SECONDS = 7 * 24 * 60 * 60;
+    public static final int EVIDENCE_DIGEST_BYTES = 32;
     public static final int MAX_EVIDENCE = 20;
     public static final int EVIDENCE_BYTES = 10240;
     public static final int JOIN_DIRECT = 0;
