@@ -103,70 +103,28 @@ public class Session {
     }
 
     /**
-     * Spend the same movement and aggregate budgets on the TCP and authenticated UDP loops.
+     * Spends the same movement and aggregate budgets on the TCP and authenticated UDP loops.
      * @param frame One relay, before the party checks its contents.
      * @return The reason to refuse it, or null when within budget.
      */
+
     public synchronized DropReason limitRelay(RelayFrame frame) {
+        // Every relay counts against the shared flood budgets.
         if (!relayFloodLimit.take() || !relayBytesLimit.take(frame.getLength())) return DropReason.FLOOD;
+        // Only replaceable movement has its own tighter rate.
         if (frame.isReplaceable() && !relayLimit.take()) return DropReason.RATE;
 
         return null;
     }
 
-    /** @param bits Client capabilities offered on a TLS login. */
-    public void setExtensions(int bits) {
-        extensions = bits;
-    }
-
-    /** @return Capabilities requested on this connection. */
-    public int extensions() {
-        return extensions;
-    }
-
-    /** @return The current traffic keys and UDP loop state, independent of legacy STATE. */
-    public SecureDatagram datagrams() {
-        return datagrams;
-    }
-
-    /** @param link Fresh traffic keys, or null when this TLS connection ends. */
-    public void setDatagrams(SecureDatagram link) {
-        datagrams = link;
-    }
-
-    /** @param muted Whether the operator disabled this sender, independent of text chat. */
-    public void setVoiceMuted(boolean muted) {
-        voiceMuted = muted;
-    }
-
-    /** @return Whether the server should discard this member's microphone packets. */
-    public boolean voiceMuted() {
-        return voiceMuted;
-    }
-
-    /** @param loginRequired Whether the negotiated challenge must finish before chat. */
+    /**
+     * Turns chat on for a client that negotiated it.
+     * @param loginRequired Whether the negotiated challenge must finish before chat.
+     */
 
     public void enableChat(boolean loginRequired) {
         chat = true;
         this.loginRequired = loginRequired;
-    }
-
-    /** @return Whether this client negotiated chat and completed login. */
-
-    public boolean canChat() {
-        return chat && (!loginRequired || !installId.isEmpty());
-    }
-
-    /** @return Full card for local policy, including hidden fields. */
-
-    public PlayerCard card() {
-        return card;
-    }
-
-    /** @param card Last validated declaration. */
-
-    public void setCard(PlayerCard card) {
-        this.card = card;
     }
 
     /**
@@ -175,14 +133,6 @@ public class Session {
 
     public void enableDataChecks() {
         checksData = true;
-    }
-
-    /**
-     * @return Whether the client understands the integrity exchange.
-     */
-
-    public boolean checksData() {
-        return checksData;
     }
 
     /**
@@ -383,6 +333,54 @@ public class Session {
     }
 
     /**
+     * @return Capabilities requested on this connection.
+     */
+
+    public int extensions() {
+        return extensions;
+    }
+
+    /**
+     * @return The current traffic keys and UDP loop state, independent of legacy STATE.
+     */
+
+    public SecureDatagram datagrams() {
+        return datagrams;
+    }
+
+    /**
+     * @return Whether the server should discard this member's microphone packets.
+     */
+
+    public boolean voiceMuted() {
+        return voiceMuted;
+    }
+
+    /**
+     * @return Whether this client negotiated chat and completed login.
+     */
+
+    public boolean canChat() {
+        return chat && (!loginRequired || !installId.isEmpty());
+    }
+
+    /**
+     * @return Full card for local policy, including hidden fields.
+     */
+
+    public PlayerCard card() {
+        return card;
+    }
+
+    /**
+     * @return Whether the client understands the integrity exchange.
+     */
+
+    public boolean checksData() {
+        return checksData;
+    }
+
+    /**
      * @return Stable identity for account bans and sessions.
      */
 
@@ -525,6 +523,38 @@ public class Session {
 
     public void setAccountId(long accountId) {
         this.accountId = accountId;
+    }
+
+    /**
+     * @param bits Client capabilities offered on a TLS login.
+     */
+
+    public void setExtensions(int bits) {
+        extensions = bits;
+    }
+
+    /**
+     * @param link Fresh traffic keys, or null when this TLS connection ends.
+     */
+
+    public void setDatagrams(SecureDatagram link) {
+        datagrams = link;
+    }
+
+    /**
+     * @param muted Whether the operator disabled this sender, independent of text chat.
+     */
+
+    public void setVoiceMuted(boolean muted) {
+        voiceMuted = muted;
+    }
+
+    /**
+     * @param card Last validated declaration.
+     */
+
+    public void setCard(PlayerCard card) {
+        this.card = card;
     }
 
     /**

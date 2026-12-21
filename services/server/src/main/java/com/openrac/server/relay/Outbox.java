@@ -61,6 +61,7 @@ public class Outbox {
             return;
         }
 
+        // A stalled connection queues frames instead of writing.
         if (!channel.isWritable()) {
             // Stale movement is replaced, not queued.
             if (frame.isReplaceable()) {
@@ -70,9 +71,9 @@ public class Outbox {
 
             // An event follows its own sender's held state, never overtakes it.
             release(frame.getSender());
-        } else if (!held.isEmpty()) {
-            release(null);
         }
+        // A writable channel first flushes what an earlier stall held.
+        else if (!held.isEmpty()) release(null);
 
         write(frame);
     }
@@ -150,7 +151,7 @@ public class Outbox {
     private void note() {
         receiver.getStats().queued(held.size(), backlog + heldBytes);
 
-        // Past this the receiver is not coming back; it may resume.
+        // Past the cap the receiver is not coming back.
         if (backlog + heldBytes <= Constants.RELAY_BACKLOG_BYTES || !channel.isActive()) return;
 
         Log.warning("Session " + receiver.getId() + " (" + receiver.getName() + ") stopped reading with " + (backlog + heldBytes)

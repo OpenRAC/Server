@@ -1,5 +1,6 @@
 package com.openrac.server.net.packets.game.in;
 
+import com.openrac.net.packets.Opcodes;
 import com.openrac.net.packets.model.InputBuffer;
 import com.openrac.server.net.Connection;
 import com.openrac.server.net.packets.model.IncomingPacket;
@@ -20,16 +21,19 @@ public class IncomingIntegrityPacket extends IncomingPacket {
     }
 
     /**
+     * Checks the answer's shape and passes it to the party controller.
      * @param connection The authenticated link answering for itself.
      * @param payload Operation, match, round and two digests.
      */
 
     @Override
     public void handle(Connection connection, InputBuffer payload) {
-        if (payload.size() != 41 || payload.readUnsignedByte() != 2) {
+        // Only a fixed-size answer of operation 2 can be genuine.
+        if (payload.size() != 41 || payload.readUnsignedByte() != Opcodes.Integrity.ANSWER.ordinal()) {
             connection.strike("INTEGRITY");
             return;
         }
+
         PartyController.answer(connection.getSession(), payload.readInt(), payload.readInt(), payload.readRemainingBytes(), Clock.now());
     }
 }

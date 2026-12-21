@@ -22,6 +22,10 @@ public final class ChatRouter {
     public static final int PARTY = 1;
     public static final int TEAM = 2;
 
+    /**
+     * Not instantiable.
+     */
+
     private ChatRouter() {
     }
 
@@ -33,15 +37,19 @@ public final class ChatRouter {
     public static void card(Session sender, PlayerCard card) {
         synchronized (PartyController.class) {
             Party party = sender.getParty();
+            // A city has no party, so the controller lock guards it.
             synchronized (party == null ? PartyController.class : party) {
+                // An unchanged card needs no new broadcast.
                 if (card.equals(sender.card())) return;
 
                 boolean first = sender.card() == null;
                 sender.setCard(card);
+                // A first card in a city opts into the lobby.
                 if (first && party == null) {
                     LobbyRooms.enter(sender);
                     return;
                 }
+                // A first card in a party refreshes the roster.
                 if (first) {
                     party.publishRoster();
                     return;
@@ -50,6 +58,7 @@ public final class ChatRouter {
                 OutgoingPacket update = new OutgoingPacket(Packets.CARD.ordinal());
                 update.writeInt(sender.getId());
                 PlayerCard.publish(update, card);
+                // A city audience is the lobby room.
                 publish(party == null ? LobbyRooms.members(sender) : party.getMembers(), update);
             }
         }
@@ -63,17 +72,21 @@ public final class ChatRouter {
      */
 
     public static void roster(Party party, List<Session> members) {
+        // Without any card there is no one to tell.
         if (members.stream().noneMatch(member -> member.card() != null)) return;
 
         OutgoingPacket packet = new OutgoingPacket(Packets.ROSTER.ordinal());
+        // A city has no host.
         packet.writeInt(party == null ? 0 : party.getHost().getId());
         packet.writeUnsignedByte(members.size());
         for (Session member : members) {
             packet.append(member.serialize());
             packet.writeLong(member.getAccountId());
+            // A city member has no party slot.
             packet.writeUnsignedByte(party == null ? 255 : party.getSlot(member));
             PlayerCard.publish(packet, member.card());
         }
+        // A city has no seats.
         List<Party.Seat> seats = party == null ? List.of() : party.seats();
         packet.writeUnsignedByte(seats.size());
         for (Party.Seat seat : seats) {
@@ -83,10 +96,6 @@ public final class ChatRouter {
             packet.writeUnsignedByte(seat.team());
         }
         publish(members, packet);
-    }
-
-    private static void publish(List<Session> audience, OutgoingPacket packet) {
-        for (Session member : audience) if (member.card() != null) member.send(packet);
     }
 
     /**
@@ -101,15 +110,21 @@ public final class ChatRouter {
     public static void send(Session sender, int channel, int format, int id, byte[] body, String text) {
         synchronized (PartyController.class) {
             Party party = sender.getParty();
+            // Lobby chat needs a city and the other channels need a party.
             if (channel == LOBBY && party != null || channel != LOBBY && party == null) {
+                // Only legacy chat gets an error reply.
                 if (id == 0) sender.send(new ErrorPacket(Opcodes.Error.NOT_IN_PARTY));
                 else drop(sender, channel);
                 return;
             }
 
+            // A city has no party, so the controller lock guards it.
             synchronized (party == null ? PartyController.class : party) {
+                // A city audience is the lobby room.
                 List<Session> members = party == null ? LobbyRooms.members(sender) : party.getMembers();
+                // Team chat needs the sender team.
                 int team = channel == TEAM ? party.team(sender) : -1;
+                // Absent, away or teamless senders reach nobody.
                 if (!members.contains(sender) || sender.isAway() || channel == TEAM && team < 0) {
                     drop(sender, channel);
                     return;
@@ -122,13 +137,32 @@ public final class ChatRouter {
                 packet.writeInt(id);
                 packet.writeBytes(body);
                 for (Session member : members) {
+                    // Team chat only reaches the sender team.
                     if (channel == TEAM && party.team(member) != team) continue;
+                    // Card holders get the new packet.
                     if (member.card() != null) member.send(packet);
+                    // Legacy clients only get party text.
                     else if (channel == PARTY && format == 0) member.send(new ChatPacket(sender.getId(), text));
                 }
             }
         }
     }
+
+    /**
+     * Sends a packet to every chat-enabled member of an audience.
+     * @param audience The members to consider.
+     * @param packet The packet to send.
+     */
+
+    private static void publish(List<Session> audience, OutgoingPacket packet) {
+        for (Session member : audience) if (member.card() != null) member.send(packet);
+    }
+
+    /**
+     * Logs a chat message that reached no audience.
+     * @param sender Session whose message was dropped.
+     * @param channel Channel the message was sent on.
+     */
 
     private static void drop(Session sender, int channel) {
         Log.debug("Chat drop session=" + sender.getId() + " channel=" + channel + " reason=audience");

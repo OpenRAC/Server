@@ -28,7 +28,7 @@ import java.util.concurrent.TimeUnit;
 
 public class GamePacketHandler extends PacketHandler {
     private Connection connection;
-    private boolean discovery;
+    private boolean discovery; // Set once a status request has arrived.
 
     /**
      * Wraps the connection as soon as the handler joins its pipeline, which can be after it is

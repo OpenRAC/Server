@@ -187,10 +187,10 @@ public class Constants {
     private static Set<String> parseList(String text) {
         Set<String> entries = new HashSet<>();
 
-        for (String entry : text.split(",")) {
-            // A trailing comma leaves an empty entry.
+        // A trailing comma leaves an empty entry.
+        for (String entry : text.split(","))
+            // Blank entries carry no setting.
             if (!entry.isBlank()) entries.add(entry.strip());
-        }
 
         return entries;
     }

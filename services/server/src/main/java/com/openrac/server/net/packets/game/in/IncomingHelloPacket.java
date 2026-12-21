@@ -61,8 +61,12 @@ public class IncomingHelloPacket extends IncomingPacket {
         String version = payload.readString();
         String name = payload.readStrictString(128).strip();
         HelloDetails details = HelloDetails.read(payload);
+
+        // Admission policy may refuse the connection before any session exists.
         if (!AdmissionPolicy.admit(connection.getChannel(), payload)) return;
         int features = details.features();
+
+        // Only clients that set the flag send an extension word.
         int extensions = (features & NetworkConstants.CLIENT_EXTENDED) != 0 ? payload.readInt() : 0;
         int protocol = details.protocol();
         String build = details.build();
@@ -94,8 +98,11 @@ public class IncomingHelloPacket extends IncomingPacket {
                 (features & NetworkConstants.CLIENT_SLOTS) != 0, (features & NetworkConstants.CLIENT_KEEPS_ALIVE) != 0);
 
         session.setClient(protocol, build, region, width);
+
+        // Clients that opt in get their data checked.
         if ((features & NetworkConstants.CLIENT_INTEGRITY) != 0) session.enableDataChecks();
-        // Team markers use the TCP roster even on a chat server without key login.
+
+        // Servers without key login only honour the ping extension.
         session.setExtensions(keyFeature != 0 ? extensions : extensions & NetworkConstants.EXT_PING);
         connection.setSession(session);
 
@@ -108,13 +115,16 @@ public class IncomingHelloPacket extends IncomingPacket {
 
         // Shipped clients read hello as it was, so UDP comes separately.
         UdpPacket offer = new UdpPacket(session.getToken(), Constants.PORT, Constants.FEATURES | keyFeature, session.getResumeToken());
+
         // Clients consume the final chat byte before checking the discovery policy.
         if ((features & NetworkConstants.CLIENT_POLICY) != 0) offer.writeString(Status.settings().policy());
+
+        // Chat is offered only to clients that asked for it.
         if ((features & NetworkConstants.CLIENT_CHAT) != 0) {
             session.enableChat(keyFeature != 0);
             offer.writeUnsignedByte(NetworkConstants.OFFER_CHAT);
         }
-        Log.debug("Game offer session=" + session.getId() + " clientFlags=" + features);
+        Log.debug("Game offer session=" + session.getId() + " clientFlags=" + features + ".");
         session.send(offer);
     }
 

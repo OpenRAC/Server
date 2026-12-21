@@ -37,6 +37,7 @@ public class IncomingAccountPacket extends IncomingPacket {
             case BEGIN -> Login.begin(connection.getChannel(), ServerKeys.forChannel(connection.getChannel()), Login.Role.GAME);
             case PROOF -> PlayerLogin.prove(connection.getSession(), payload.readString());
             case GUEST -> PlayerLogin.guest(connection.getSession(), payload.readString(), payload.readString());
+            // Hub-only opcodes have no business on a game connection.
             case null, default -> connection.reject("sent an account opcode only the hub takes");
         }
     }
@@ -51,6 +52,7 @@ public class IncomingAccountPacket extends IncomingPacket {
         String token = payload.readString();
 
         // A token past the limit is no token the hub gave out.
+        // A session that already holds a player key never needs one.
         if (!Utils.isValid(token, Constants.MAX_TOKEN_LENGTH) || !connection.getSession().getPlayerKey().isEmpty()) {
             connection.reject("sent an invalid token");
             return;

@@ -7,6 +7,6 @@ package com.openrac.server.relay;
 
 public enum Delivery {
     RELIABLE, // Events and objects: every one arrives, in order.
-    REPLACEABLE, // Movement: a newer frame of its sender and channel replaces it.
-    UNKNOWN // No kind the server knows: treated as reliable, limited only against floods.
+    REPLACEABLE, // Movement: a newer frame of the same stream replaces it.
+    UNKNOWN // Unrecognised kind: treated as reliable, flood-limited only.
 }

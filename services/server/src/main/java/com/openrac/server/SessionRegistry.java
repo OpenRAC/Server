@@ -24,6 +24,7 @@ public class SessionRegistry {
     }
 
     /**
+     * Binds an authenticated session to its player key, closing a replaced device's session.
      * @param session Incoming authenticated connection.
      * @param profile Last verified public revision.
      * @param proof Verified proof including the replacement decision.
@@ -44,6 +45,7 @@ public class SessionRegistry {
             other.close();
         }
 
+        // Players without a chosen name show their display name.
         String label = profile.name().isEmpty() ? profile.display() : profile.name() + " #" + profile.tag();
 
         session.identify(label, profile.root(), proof.install(), profile.id());

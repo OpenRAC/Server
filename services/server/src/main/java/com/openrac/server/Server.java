@@ -164,6 +164,7 @@ public class Server {
 
         sweeper.scheduleWithFixedDelay(() -> PartyController.sweep(Clock.now()), 1, 1, TimeUnit.SECONDS);
 
+        // Standalone servers have no hub to register with.
         if (Constants.MODE.registers()) HubController.start(workerGroup, HubController.getAddress(Constants.MODE), hubClient);
 
         Log.notice(Constants.NAME + " is listening on " + host + ":" + port + " (TCP and UDP), as " + Constants.MODE.getName() + ".");

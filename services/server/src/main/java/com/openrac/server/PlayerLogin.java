@@ -18,6 +18,7 @@ import java.util.Arrays;
 
 public final class PlayerLogin {
     /**
+     * Admits a player whose signed login proves a directory identity.
      * @param session Player answering the challenge.
      * @param answer The signed login.
      */
@@ -57,6 +58,7 @@ public final class PlayerLogin {
     }
 
     /**
+     * Admits an unranked guest identified only by its device.
      * @param session Unranked session.
      * @param name Desired guest label.
      * @param install Device id scoped to this server.
@@ -76,13 +78,20 @@ public final class PlayerLogin {
         enableDatagrams(session);
     }
 
+    /**
+     * Applies the operator's voice mutes, then offers the session its datagram key.
+     * @param session The session that just logged in.
+     */
+
     private static void enableDatagrams(Session session) {
+        // Operators can silence a key or a device before voice starts.
         if ((!session.getPlayerKey().isEmpty() && blocked("VOICE_MUTED_KEYS", session.getPlayerKey()))
                 || blocked("VOICE_MUTED_DEVICES", session.getInstallId())) session.setVoiceMuted(true);
         SecureDatagram.offer(session);
     }
 
     /**
+     * Checks one of the operator's comma separated lists.
      * @param setting The operator's ban list.
      * @param value Public identifier to check.
      * @return Whether this login is denied.

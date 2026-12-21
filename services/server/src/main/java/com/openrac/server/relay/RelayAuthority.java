@@ -16,10 +16,9 @@ public enum RelayAuthority {
      */
 
     public static RelayAuthority get(String name) {
-        for (RelayAuthority mode : values()) {
-            // Settings are written in lower case, but any case reads.
+        // Settings are written in lower case, but any case reads.
+        for (RelayAuthority mode : values())
             if (mode.name().equalsIgnoreCase(name.strip())) return mode;
-        }
 
         return LOG;
     }

@@ -136,12 +136,17 @@ public class Connection {
         return address;
     }
 
-    /** A separate ingress bound for malformed markers and repeated cancels. */
+    /**
+     * @return A separate ingress bound for malformed markers and repeated cancels.
+     */
+
     public RateLimit getPingLimit() {
         return pingLimit;
     }
 
-    /** @return One player card every two seconds. */
+    /**
+     * @return One player card every two seconds.
+     */
 
     public RateLimit getCardLimit() {
         return cardLimit;

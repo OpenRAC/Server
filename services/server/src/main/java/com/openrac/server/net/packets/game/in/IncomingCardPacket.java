@@ -17,6 +17,7 @@ public class IncomingCardPacket extends IncomingPacket {
     }
 
     /**
+     * Reads the card and hands it to the chat router.
      * @param connection The sending connection.
      * @param payload The complete packet body.
      */
@@ -25,10 +26,13 @@ public class IncomingCardPacket extends IncomingPacket {
     public void handle(Connection connection, InputBuffer payload) {
         Session session = connection.getSession();
         PlayerCard card = PlayerCard.read(payload);
+
+        // Cards only make sense once chat is negotiated and the body parses.
         if (!session.canChat() || card == null) {
             connection.reject("sent an invalid card");
             return;
         }
+
         ChatRouter.card(session, card);
     }
 }

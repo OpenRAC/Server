@@ -1,7 +1,6 @@
 package com.openrac.server.party;
 
 import com.openrac.net.NetworkConstants;
-
 import com.openrac.net.packets.MatchState;
 import com.openrac.net.packets.Opcodes;
 import com.openrac.net.packets.model.OutputBuffer;
@@ -196,10 +195,9 @@ public class PartyController {
     private static void sendSlots(Party party, Session skipped) {
         PartyPacket packet = new PartyPacket(Opcodes.Party.SLOTS, party.serializeSlots());
 
-        for (Session member : party.getMembers()) {
-            // Shipped clients close on an unknown opcode.
+        // Shipped clients close on an unknown opcode.
+        for (Session member : party.getMembers())
             if (member.canReadSlots() && member != skipped) member.send(packet);
-        }
     }
 
     /**
@@ -457,6 +455,7 @@ public class PartyController {
     public static synchronized void state(Session session, MatchState state, boolean admitsJoins) {
         Party party = session.getParty();
 
+        // Only a party member has a match to report.
         if (party == null) {
             session.send(new ErrorPacket(Opcodes.Error.NOT_IN_PARTY));
             return;
@@ -468,12 +467,17 @@ public class PartyController {
             return;
         }
 
-        // A repeated state changes nothing worth a line.
-        if (party.getState() != state) Log.info("Party " + party.getCode() + " is " + state.name().toLowerCase(Locale.ROOT) + (admitsJoins ? ", taking newcomers." : "."));
-
         boolean changed = party.getState() != state;
+
+        // A repeated state changes nothing worth a line.
+        if (changed)
+            Log.info("Party " + party.getCode() + " is " + state.name().toLowerCase(Locale.ROOT) + (admitsJoins ? ", taking newcomers." : "."));
+
         party.setState(state, admitsJoins);
+
+        // Only this family checks map data between consoles.
         if (changed && party.getFamily().equals("rac3-60-1")) {
+            // Only a started match has a vote to run.
             party.integrity = state == MatchState.STARTED ? new IntegrityRound() : null;
             checkData(party, Clock.now());
         }
@@ -487,10 +491,13 @@ public class PartyController {
 
     public static synchronized void ready(Session session, long now) {
         Party party = session.getParty();
+
+        // Only a party with a live vote waits on map loads.
         if (party != null && party.integrity != null) party.integrity.ready(session, now);
     }
 
     /**
+     * Takes a console's digest answer and resolves the vote if it is complete.
      * @param session Console answering on its own connection.
      * @param match Server match generation.
      * @param round Challenge number.
@@ -500,32 +507,46 @@ public class PartyController {
 
     public static synchronized void answer(Session session, int match, int round, byte[] pair, long now) {
         Party party = session.getParty();
+
+        // Stale, duplicate or unexpected answers are logged and ignored.
         if (party == null || party.integrity == null || !party.integrity.answer(session, match, round, pair, now)) {
-            Log.warning("Integrity drop session=" + session.getId() + " match=" + match + " round=" + round);
+            Log.warning("Integrity drop session=" + session.getId() + " match=" + match + " round=" + round + ".");
             return;
         }
-        Log.info("Integrity reply session=" + session.getId() + " slot=" + party.getSlot(session) + " match=" + match + " round=" + round);
+
+        Log.info("Integrity reply session=" + session.getId() + " slot=" + party.getSlot(session) + " match=" + match + " round=" + round + ".");
         checkData(party, now);
     }
 
     /**
-     * Resolve a whole ballot before removing anybody. A bad host ends the match without election.
+     * Resolves a whole ballot before removing anybody. A bad host ends the match without election.
+     * @param party The party whose vote may be complete.
+     * @param now Monotonic milliseconds.
      */
 
     private static void checkData(Party party, long now) {
+        // No match is running a vote.
         if (party.integrity == null) return;
+
         IntegrityRound.Result result = party.integrity.poll(party, now);
+
+        // The vote is still open.
         if (result == null) return;
 
         Session host = party.getHost();
         boolean badHost = result.mismatched().contains(host);
         ErrorPacket error = new ErrorPacket(Opcodes.Error.GAME_DATA, "Your game data does not match.");
-        if (badHost) Log.warning("Integrity host flag session=" + host.getId() + " key=" + host.getPlayerKey());
+
+        // A flagged host is named in the log.
+        if (badHost) Log.warning("Integrity host flag session=" + host.getId() + " key=" + host.getPlayerKey() + ".");
+
+        // A tie or an unreliable host ends the match without election.
         if (result.tie() || badHost || result.missing().contains(host)) {
-            Log.warning("Integrity end party=" + party.getCode() + " host=" + host.getId());
+            Log.warning("Integrity end party=" + party.getCode() + " host=" + host.getId() + ".");
             parties.remove(party.getCode());
             party.integrity = null;
             for (Session member : party.getMembers()) {
+                // Only data-checking clients know the error.
                 if (member.checksData()) member.send(error);
                 member.setParty(null);
             }
@@ -535,9 +556,10 @@ public class PartyController {
         }
 
         for (Session member : party.getMembers()) {
+            // Only the outvoted and silent members are removed.
             if (!result.mismatched().contains(member) && !result.missing().contains(member)) continue;
             Log.warning("Integrity remove party=" + party.getCode() + " session=" + member.getId() + " slot=" + party.getSlot(member)
-                    + " missing=" + result.missing().contains(member));
+                    + " missing=" + result.missing().contains(member) + ".");
             member.send(error);
             kick(host, member.getId());
         }
@@ -581,10 +603,13 @@ public class PartyController {
         // The connection now knows this session by its old id.
         held.send(new HelloPacket(held.getId()));
         UdpPacket offer = new UdpPacket(held.getToken(), Constants.PORT, Constants.FEATURES, held.getResumeToken());
+        // Chat is offered only when both connections can chat.
         if (fresh.canChat() && held.canChat()) offer.writeUnsignedByte(NetworkConstants.OFFER_CHAT);
         else held.setCard(null);
         held.send(offer);
         held.setExtensions(fresh.extensions());
+
+        // Datagrams resume only for the same player on the same install.
         if (fresh.canChat() && held.canChat() && fresh.getPlayerKey().equals(held.getPlayerKey())
                 && fresh.getInstallId().equals(held.getInstallId())) SecureDatagram.offer(held);
         held.send(new PartyPacket(Opcodes.Party.INFO, party.serialize()));
@@ -614,7 +639,10 @@ public class PartyController {
 
         for (Party party : new ArrayList<>(parties.values())) {
             checkData(party, now);
+
+            // The vote may have ended this party.
             if (!parties.containsKey(party.getCode())) continue;
+
             // A host that stays gone keeps its slot, like any member.
             if (party.isWaiting() && now - party.getHost().getAwayAt() >= Constants.HOST_GRACE_SECONDS * 1000L) takeOver(party);
 
@@ -653,6 +681,7 @@ public class PartyController {
         for (Session member : party.getMembers()) {
             RelayStats.Counts counts = member.getStats().take();
 
+            // The first member's counts start the total.
             total = total == null ? counts : total.plus(counts);
 
             // Members that lost nothing need no line of their own.
@@ -669,11 +698,13 @@ public class PartyController {
     }
 
     /**
+     * Describes the client for log lines.
      * @param session A session.
      * @return What the client said it plays, as log lines name it.
      */
 
     private static String describeClient(Session session) {
+        // Older clients send no build.
         return "protocol " + session.getProtocol() + ", " + session.getRegion() + ", build " + (session.getBuild().isEmpty() ? "unknown" : session.getBuild());
     }
 

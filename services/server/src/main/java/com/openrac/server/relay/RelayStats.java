@@ -70,12 +70,16 @@ public class RelayStats {
 
         long held = dropLines.pass();
 
-        // One line per interval; the rest are only counted.
+        // Only one line per interval is logged.
         if (held < 0) return;
 
         Session sender = frame.getSender();
         Party party = sender.getParty();
+
+        // A drop may not belong to any one receiver.
         String to = receiver == null ? "" : " for session " + receiver.getId() + " (" + receiver.getName() + ")";
+
+        // A sender outside a party has no slot to name.
         String where = party == null ? "outside a party" : "in party " + party.getCode() + " client=" + party.getSlot(sender);
 
         Log.warning("Relay drop (" + reason.name().toLowerCase(Locale.ROOT) + "): from session " + sender.getId() + " (" + sender.getName() + ")" + to + " "

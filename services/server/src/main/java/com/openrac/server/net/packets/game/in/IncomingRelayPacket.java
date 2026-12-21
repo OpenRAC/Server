@@ -26,6 +26,7 @@ public class IncomingRelayPacket extends IncomingPacket {
 
     /**
      * Creates the packet. Its limits depend on what it carries, so it checks them itself.
+     * @param state Whether it carries replaceable movement state instead of events.
      */
 
     public IncomingRelayPacket(boolean state) {
@@ -42,17 +43,38 @@ public class IncomingRelayPacket extends IncomingPacket {
     @Override
     public void handle(Connection connection, InputBuffer payload) {
         Session session = connection.getSession();
+
+        // A superseded connection must not relay for the session.
         if (!session.isOn(connection.getChannel())) return;
 
         route(connection, session, state ? session.datagrams() : null, state, payload, System.nanoTime());
     }
 
-    /** Called only after the UDP loop has authenticated the packet and checked its endpoint. */
+    /**
+     * Relays state that arrived over UDP. Called only after the UDP loop has authenticated the packet and checked its endpoint.
+     * @param sender The sending session.
+     * @param link The sender's secure link.
+     * @param body The decrypted state envelope.
+     * @param now The receive time in nanoseconds.
+     */
+
     public static void datagram(Session sender, SecureDatagram link, byte[] body, long now) {
         route(null, sender, link, true, new InputBuffer(body), now);
     }
 
+    /**
+     * Validates one relayed frame, counts every drop and forwards the rest. A null connection means the frame came over UDP.
+     * @param connection The sending connection, or null for a datagram.
+     * @param session The sending session.
+     * @param link The secure link for state frames, else null.
+     * @param state Whether the frame is replaceable movement state.
+     * @param payload The packet payload.
+     * @param now The receive time in nanoseconds.
+     */
+
     private static void route(Connection connection, Session session, SecureDatagram link, boolean state, InputBuffer payload, long now) {
+
+        // Only state frames carry the stamp that makes them replaceable.
         RelayState movement = state ? new RelayState(link, payload.readInt(), payload.readInt(), now, connection == null) : null;
         int target = payload.readInt();
         byte[] data = payload.readRemainingBytes();
@@ -79,14 +101,21 @@ public class IncomingRelayPacket extends IncomingPacket {
         }
 
         DropReason limit = session.limitRelay(frame);
+
+        // Over a limit the frame is dropped, and a flood counts as a strike.
         if (limit != null) {
             stats.drop(limit, frame, null);
+
+            // Datagrams have no connection to strike.
             if (limit == DropReason.FLOOD && connection != null) connection.strike("RELAY");
             return;
         }
 
+        // State frames take their own delivery path with a stamped envelope.
         if (movement != null) {
             DropReason reason = party.relayState(session, target, frame, data, movement);
+
+            // A null reason means the state was delivered.
             if (reason != null) stats.drop(reason, frame, null);
             return;
         }
@@ -94,12 +123,15 @@ public class IncomingRelayPacket extends IncomingPacket {
         // A host's kind from a member is counted, and dropped when enforced.
         boolean counted = frame.isHostKind() && !party.isHost(session) && Constants.RELAY_AUTHORITY != RelayAuthority.OFF;
 
+        // Counting alone lets the rollout observe before it enforces.
         if (counted) {
             stats.drop(DropReason.AUTHORITY, frame, null);
 
+            // Only enforcing servers stop the frame here.
             if (Constants.RELAY_AUTHORITY == RelayAuthority.ENFORCE) return;
         }
 
+        // A refusal not already counted as authority is an invalid frame.
         if (!party.relay(session, target, frame, data) && !counted) stats.drop(DropReason.INVALID, frame, null);
     }
 }

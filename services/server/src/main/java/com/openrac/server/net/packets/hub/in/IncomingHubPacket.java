@@ -33,6 +33,7 @@ public class IncomingHubPacket extends IncomingPacket<ChannelHandlerContext> {
         Opcodes.Hub opcode = Opcodes.Hub.get(payload.readUnsignedByte());
 
         switch (opcode) {
+            // Name replication starts once the hub has listed this server.
             case REGISTERED -> {
                 handleRegistered(payload);
                 NameReplica.subscribe(connection.channel());
@@ -40,6 +41,7 @@ public class IncomingHubPacket extends IncomingPacket<ChannelHandlerContext> {
             case VERIFIED -> handleVerified(payload);
             case NAMES -> NameReplica.receive(connection.channel(), payload);
             case NAMES_CHANGED -> NameReplica.refresh(connection.channel());
+            // An opcode the hub should never send means a broken link.
             case null, default -> connection.close();
         }
     }

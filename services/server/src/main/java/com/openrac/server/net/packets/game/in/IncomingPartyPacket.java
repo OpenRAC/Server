@@ -70,6 +70,7 @@ public class IncomingPartyPacket extends IncomingPacket {
         String description = payload.size() > 0 ? sanitizeDescription(payload.readString()) : "";
         String family = connection.readFamily(payload);
         int players = readPlayers(connection, payload);
+
         // Older clients take their family's size.
         int size = payload.size() > 0 ? payload.readUnsignedByte() : 0;
 
@@ -196,6 +197,7 @@ public class IncomingPartyPacket extends IncomingPacket {
 
     private void handleState(Connection connection, InputBuffer payload) {
         MatchState state = MatchState.get(payload.readUnsignedByte());
+
         // Without flags, a running match keeps newcomers out.
         int flags = payload.size() > 0 ? payload.readUnsignedByte() : 0;
 
@@ -218,9 +220,13 @@ public class IncomingPartyPacket extends IncomingPacket {
         Session session = connection.getSession();
         int seconds = Math.min(payload.readUnsignedShort(), Constants.LOAD_IDLE_SECONDS);
 
+        // Zero means the client finished loading.
         if (seconds == 0) PartyController.ready(session, Clock.now());
+
+        // The loading window only lasts as long as the client asked for.
         session.setLoadingUntil(seconds == 0 ? 0 : Clock.now() + seconds * 1000L);
 
+        // Zero is logged as done, anything else as a loading deadline.
         Log.info("Session " + session.getId() + " (" + session.getName() + ") is " + (seconds == 0 ? "done loading." : "loading for up to " + seconds + " s."));
     }
 

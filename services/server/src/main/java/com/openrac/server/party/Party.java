@@ -38,6 +38,7 @@ import java.util.function.Consumer;
 
 public class Party {
     private static final AtomicInteger nextGeneration = new AtomicInteger();
+
     private final Map<Session, StateWindow> movement = new HashMap<>();
     private final Set<Session> typed = new HashSet<>();
     private int stateGeneration; // Zero disables the extension in staging.
@@ -79,6 +80,7 @@ public class Party {
         this.description = description;
         this.family = family;
         this.size = size;
+        // Only RAC3 families have relay rules to enforce.
         this.gameRelay = switch (family) {
             case "rac3-60-1", "rac3-pal-1", "rac3-ntsc-1" -> new Rac3Relay(this);
             default -> null;
@@ -88,48 +90,38 @@ public class Party {
         slots.put(host, 0);
     }
 
-    /** One local player in the host settings accepted by the game relay. Team -1 means individual play. */
-
-    public record Seat(int session, int local, int slot, int team) {
-    }
-
-    /** @return A snapshot suitable for chat, voice and ping routing. */
-
-    public synchronized List<Seat> seats() {
-        return gameRelay == null ? List.of() : gameRelay.seats();
-    }
-
     /**
-     * A shared display cannot deliver a private message to only one of its players.
-     * @param member Sending or receiving console.
-     * @return Its team, or -1 until every local player is placed on the same team.
+     * Routes a ping under the party lock, which serializes delivery with seat changes and generation publication.
+     * @param sender The member that pinged.
+     * @param body The ping payload.
+     * @param now The current time in milliseconds.
      */
 
-    public synchronized int team(Session member) {
-        return gameRelay == null ? -1 : gameRelay.team(member);
-    }
-
-    /** The party lock serializes ping delivery with seat changes and generation publication. */
     synchronized void ping(Session sender, InputBuffer body, long now) {
         pings.route(this, sender, body, now);
     }
 
-    /** Send membership and settings together, after INFO and SLOTS. */
+    /**
+     * Sends membership and settings together, after INFO and SLOTS.
+     */
 
     public synchronized void publishRoster() {
+        // Joining members must learn the member list first.
         if (joining.isEmpty()) {
             ChatRouter.roster(this, members);
             publishVoice();
+
+            // Games without a relay have no ping markers.
             if (gameRelay != null) pings.publish(this, gameRelay.pingMap(), false);
         }
     }
 
-    /** @return The UDP loop's copy of this party's audience. */
-    public VoiceRouter voice() {
-        return voice;
-    }
+    /**
+     * Publishes the voice audience, which the relay's settings decide.
+     */
 
     private void publishVoice() {
+        // Games without a relay have no voice audience.
         if (gameRelay != null) voice.publish(this, gameRelay.individual());
     }
 
@@ -190,34 +182,57 @@ public class Party {
      */
 
     public synchronized boolean relay(Session sender, int target, RelayFrame frame, byte[] data) {
+        // The game relay vets each frame before anybody receives it.
         if (gameRelay != null && !gameRelay.accept(sender, target, data)) return false;
 
+        // A kinds frame marks its sender as speaking typed frames.
         if (gameRelay != null && frame.getKind() == RelayKind.KINDS) typed.add(sender);
-        // Negotiated senders preserve flags even in mixed rooms. Classify first, translate last.
+
+        // Legacy members only need a rewritten frame in mixed rooms.
         SecureDatagram link = sender.datagrams();
         boolean translate = gameRelay != null && link != null && link.state() && frame.getKind() == RelayKind.TYPED
                 && typed.size() < members.size();
+        // Only a translated room needs a legacy copy.
         RelayFrame legacy = translate ? frame.legacy(data) : frame;
         recipients(sender, target, member -> {
             SecureDatagram recipient = member.datagrams();
+            // Typed or negotiated recipients keep the original frame.
             member.relay(typed.contains(member) || recipient != null && recipient.state() ? frame : legacy);
         });
         return true;
     }
 
-    /** Commit a movement sequence only after the ordinary RAC3 checks, on either transport. */
+    /**
+     * Commits a movement sequence only after the ordinary RAC3 checks, on either transport. A send racing a departure counts as delivered.
+     * @param sender The member that sent the state.
+     * @param target A member's session id, or the broadcast target.
+     * @param frame The relayed frame.
+     * @param data The complete payload, beginning with the relay kind.
+     * @param state The parsed state header.
+     * @return Why the frame was dropped, or null when it was delivered or had no recipient.
+     */
+
     public synchronized DropReason relayState(Session sender, int target, RelayFrame frame, byte[] data, RelayState state) {
+        // Only admitted members of this party's relay may send state.
         if (gameRelay == null || sender.getParty() != this || joining.contains(sender) || !state.eligible(frame)) return DropReason.INVALID;
+
+        // A frame from an older generation is stale.
         if (stateGeneration == 0 || state.generation() != stateGeneration) return DropReason.STALE;
+
+        // State frames pass the same checks as ordinary relay.
         if (!gameRelay.accept(sender, target, data, true)) return DropReason.INVALID;
-        // A send racing a departure succeeds like RELAY. There is no delivery to deduplicate.
+
+        // A send racing a departure is not an error.
         if (!reaches(sender, target)) {
+            // Building the message costs more than the check.
             if (Log.isVerbose()) Log.verbose("Relay state ignored party=" + code + " session=" + sender.getId()
                     + " client=" + getSlot(sender) + " target=" + target + " seq=" + Integer.toUnsignedString(state.sequence())
-                    + " reason=no-recipient");
+                    + " reason=no-recipient.");
             return null;
         }
         StateWindow window = movement.computeIfAbsent(sender, key -> new StateWindow());
+
+        // Replayed or reordered movement is dropped.
         if (!window.accept(state.sequence(), (int) (frame.getKey() & 1))) return DropReason.STALE;
 
         RelayState.Delivery delivery = state.new Delivery(frame, data);
@@ -226,47 +241,68 @@ public class Party {
         return null;
     }
 
-    /** All DME paths use session targets, including peer-to-peer sends between two non-hosts. */
+    /**
+     * Hands each recipient to a delivery. All DME paths use session targets, including peer-to-peer sends between two non-hosts.
+     * @param sender The member that sent the data.
+     * @param target A member's session id, or the broadcast target.
+     * @param delivery What to do for each recipient.
+     */
+
     private void recipients(Session sender, int target, Consumer<Session> delivery) {
         for (Session member : members) {
+            // Joining members hear nothing until they are admitted.
             if (member == sender || joining.contains(member)) continue;
+
+            // Broadcast reaches everyone, otherwise only the named member.
             if (target == NetworkConstants.BROADCAST || member.getId() == target) delivery.accept(member);
         }
     }
 
-    /** The new channel must advertise its relay kinds again, even for a retained slot. */
+    /**
+     * Forgets a resumed member's relay kinds, since the new channel must advertise them again even for a retained slot.
+     * @param session The session that resumed.
+     */
+
     synchronized void resumed(Session session) {
         typed.remove(session);
         refreshState();
     }
 
-    /** A new match or change in membership retires both queued datagrams and source counters. */
+    /**
+     * Starts a new state generation. A new match or change in membership retires both queued datagrams and source counters.
+     */
+
     private void refreshState() {
+        // Staging with no generation has nothing to retire.
         if (gameRelay == null || state == MatchState.STAGING && stateGeneration == 0) return;
 
         pings.publish(this, gameRelay.pingMap(), true);
         movement.clear();
+
+        // Only a started match gets a generation, and zero never wraps in.
         stateGeneration = state == MatchState.STARTED ? nextGeneration.updateAndGet(n -> n == -1 ? 1 : n + 1) : 0;
         OutgoingPacket generation = new OutgoingPacket(Packets.STATE_GENERATION.ordinal());
         generation.writeInt(stateGeneration);
         for (Session member : members) {
             SecureDatagram link = member.datagrams();
+            // Only negotiated links understand the generation packet.
             if (link != null && link.state() && !joining.contains(member)) member.send(generation);
         }
-        Log.debug("Relay state party=" + code + " gen=" + Integer.toUnsignedString(stateGeneration) + " host=" + host.getId());
+        Log.debug("Relay state party=" + code + " gen=" + Integer.toUnsignedString(stateGeneration) + " host=" + host.getId() + ".");
     }
 
     /**
+     * Says whether a frame has any recipient, by the same rule as recipients().
      * @param sender The member sending.
      * @param target A member's session id, or the broadcast target.
      * @return Whether relay() would hand the frame to anybody.
      */
 
     synchronized boolean reaches(Session sender, int target) {
-        for (Session member : members) {
+        // Only a member already told who is here can receive.
+        for (Session member : members)
             if (member != sender && !joining.contains(member)
                     && (target == NetworkConstants.BROADCAST || member.getId() == target)) return true;
-        }
 
         return false;
     }
@@ -316,6 +352,7 @@ public class Party {
     synchronized void admit(Session session) {
         joining.remove(session);
         refreshState();
+        // Only clients that check data take part in votes.
         if (integrity != null && session.checksData()) integrity.joined();
     }
 
@@ -325,6 +362,7 @@ public class Party {
      */
 
     synchronized void remove(Session session) {
+        // Seats and votes must forget the leaver.
         if (gameRelay != null) gameRelay.leave(session);
         if (integrity != null) integrity.left(session);
         members.remove(session);
@@ -336,27 +374,6 @@ public class Party {
 
         // A running match reserves departed player slots.
         if (slot != null && state == MatchState.STARTED) retired.add(slot);
-    }
-
-    /**
-     * Takes the host's word on its match. Called under the controller's lock.
-     * @param state Whether the match is staging or started.
-     * @param admitsJoins Whether a started match still takes newcomers.
-     */
-
-    synchronized void setState(MatchState state, boolean admitsJoins) {
-        if (gameRelay != null && this.state != state && state == MatchState.STAGING) gameRelay.staging();
-
-        boolean changed = this.state != state;
-        this.state = state;
-        if (changed) {
-            publishVoice();
-            refreshState();
-        }
-        this.admitsJoins = admitsJoins;
-
-        // Back in staging, the slots of those who left are free again.
-        if (state == MatchState.STAGING) retired.clear();
     }
 
     /**
@@ -409,7 +426,7 @@ public class Party {
             for (Session member : members) if (member.getId() == id && member != host && !member.isAway()) return member;
         }
 
-        // Games that can host again get the member in the lowest slot.
+        // Only some games can hand the host role over.
         if (!Constants.electsHost(family)) return null;
 
         Session next = null;
@@ -432,6 +449,7 @@ public class Party {
      */
 
     synchronized int changeHost(Session session) {
+        // A new host sends its settings from scratch.
         if (gameRelay != null) gameRelay.elect();
 
         host = session;
@@ -558,12 +576,64 @@ public class Party {
     }
 
     /**
+     * @return A snapshot suitable for chat, voice and ping routing.
+     */
+
+    public synchronized List<Seat> seats() {
+        // Without a relay nobody has a seat.
+        return gameRelay == null ? List.of() : gameRelay.seats();
+    }
+
+    /**
+     * A shared display cannot deliver a private message to only one of its players.
+     * @param member Sending or receiving console.
+     * @return Its team, or -1 until every local player is placed on the same team.
+     */
+
+    public synchronized int team(Session member) {
+        // Without a relay nobody has a team.
+        return gameRelay == null ? -1 : gameRelay.team(member);
+    }
+
+    /**
+     * @return The UDP loop's copy of this party's audience.
+     */
+
+    public VoiceRouter voice() {
+        return voice;
+    }
+
+    /**
      * Replaces the bytes the party is listed with.
      * @param advert The host's bytes, already within the limit.
      */
 
     public void setAdvert(byte[] advert) {
         this.advert = advert;
+    }
+
+    /**
+     * Takes the host's word on its match. Called under the controller's lock.
+     * @param state Whether the match is staging or started.
+     * @param admitsJoins Whether a started match still takes newcomers.
+     */
+
+    synchronized void setState(MatchState state, boolean admitsJoins) {
+        // Returning to staging wipes the relay's per-match seat data.
+        if (gameRelay != null && this.state != state && state == MatchState.STAGING) gameRelay.staging();
+
+        boolean changed = this.state != state;
+        this.state = state;
+
+        // Voice and generation only follow a real change.
+        if (changed) {
+            publishVoice();
+            refreshState();
+        }
+        this.admitsJoins = admitsJoins;
+
+        // Back in staging, the slots of those who left are free again.
+        if (state == MatchState.STAGING) retired.clear();
     }
 
     /**
@@ -665,5 +735,16 @@ public class Party {
         for (Session member : away) buffer.writeInt(member.getId());
 
         return buffer;
+    }
+
+    /**
+     * One local player in the host settings accepted by the game relay. Team -1 means individual play.
+     * @param session The console's session id.
+     * @param local The local player index on that console.
+     * @param slot The game slot the player fills.
+     * @param team The player's team, or -1 for individual play.
+     */
+
+    public record Seat(int session, int local, int slot, int team) {
     }
 }

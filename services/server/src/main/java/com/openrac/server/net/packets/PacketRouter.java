@@ -9,15 +9,15 @@ import com.openrac.server.net.packets.game.in.IncomingCardPacket;
 import com.openrac.server.net.packets.game.in.IncomingChatPacket;
 import com.openrac.server.net.packets.game.in.IncomingDataPacket;
 import com.openrac.server.net.packets.game.in.IncomingHelloPacket;
+import com.openrac.server.net.packets.game.in.IncomingIntegrityPacket;
 import com.openrac.server.net.packets.game.in.IncomingPartyPacket;
 import com.openrac.server.net.packets.game.in.IncomingRelayPacket;
-import com.openrac.server.party.PingRouter;
-import com.openrac.server.net.packets.game.in.IncomingIntegrityPacket;
 import com.openrac.server.net.packets.game.in.IncomingTimePacket;
 import com.openrac.server.net.packets.game.in.IncomingUiPacket;
 import com.openrac.server.net.packets.hub.in.IncomingErrorPacket;
 import com.openrac.server.net.packets.hub.in.IncomingHubPacket;
 import com.openrac.server.net.packets.model.IncomingPacket;
+import com.openrac.server.party.PingRouter;
 
 import java.util.EnumMap;
 import java.util.Map;

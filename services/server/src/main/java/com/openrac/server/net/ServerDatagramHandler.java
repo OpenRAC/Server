@@ -47,6 +47,7 @@ public class ServerDatagramHandler extends SimpleChannelInboundHandler<DatagramP
 
         content.readBytes(bytes);
 
+        // Secure datagrams carry their own framing, not a packet id.
         if (SecureDatagram.matches(bytes)) {
             SecureDatagram.receive(ctx.channel(), sender, bytes, System.nanoTime());
             return;

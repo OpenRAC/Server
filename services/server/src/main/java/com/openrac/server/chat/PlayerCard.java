@@ -31,19 +31,36 @@ public record PlayerCard(int platform, String label, int input, String version, 
         String mods = in.readStrictString(4);
         int visible = in.readUnsignedByte();
 
+        // Trailing bytes or out-of-range values reject the card.
         if (in.size() != 0 || platform > 4 || input > 5 || official > 1 || visible > 1 || !mods.equals("none")) return null;
+        // Only other platforms name their own build target.
         if (!printable(label) || (platform == 4 ? label.isBlank() : !label.isEmpty())) return null;
+        // Version and build must be readable and present.
         if (!printable(version) || version.isBlank() || !printable(build) || build.isBlank()) return null;
 
         return new PlayerCard(platform, label, input, version, build, official == 1, mods, visible == 1);
     }
 
+    /**
+     * Checks that a string holds only printable ASCII.
+     * @param value The string to check.
+     * @return True when every character is printable ASCII.
+     */
+
     private static boolean printable(String value) {
         return value.chars().allMatch(c -> c >= 32 && c <= 126);
     }
 
+    /**
+     * Writes the public projection of a card.
+     * @param out Buffer to append to.
+     * @param card The card, or null when the player sent none.
+     */
+
     static void publish(OutputBuffer out, PlayerCard card) {
+        // The first byte tells absent, hidden and visible apart.
         out.writeUnsignedByte(card == null ? 0 : card.visible ? 2 : 1);
+        // Hidden cards share nothing past the state byte.
         if (card == null || !card.visible) return;
 
         out.writeUnsignedByte(card.platform);

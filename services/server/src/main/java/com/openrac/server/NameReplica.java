@@ -33,6 +33,7 @@ public final class NameReplica {
     private static long requested;
 
     /**
+     * Starts polling the hub for name log pages when this server follows a directory.
      * @param channel Newly registered hub link.
      */
 
@@ -46,6 +47,7 @@ public final class NameReplica {
     }
 
     /**
+     * Requests a page after the hub reports new entries.
      * @param channel Link reporting new entries.
      */
 
@@ -54,23 +56,7 @@ public final class NameReplica {
     }
 
     /**
-     * @param channel The server's existing registered link.
-     */
-
-    private static void request(Channel channel) {
-        // Combine notifications while a page is already on its way.
-        if (!channel.isActive() || AccountController.directory() != null || !PlayerKeys.valid(Environment.getString("NAMES_HUB_KEY", ""))
-                || pending == channel && System.nanoTime() - requested < TimeUnit.SECONDS.toNanos(30)) return;
-
-        OutputBuffer payload = new OutputBuffer();
-
-        payload.writeLong(current().size());
-        pending = channel;
-        requested = System.nanoTime();
-        channel.writeAndFlush(new HubPacket(Opcodes.Hub.NAMES, payload));
-    }
-
-    /**
+     * Verifies and appends one page of the hub's name log.
      * @param channel The registered hub link.
      * @param payload Ordered page, already detached from Netty's buffer.
      */
@@ -89,6 +75,7 @@ public final class NameReplica {
                 if (last < log.size() || last > log.size() && payload.size() == 0) throw new IllegalArgumentException();
 
                 while (payload.size() > 0) {
+                    // A page must not carry entries beyond its stated size.
                     if (log.size() >= last) throw new IllegalArgumentException();
                     log.accept(payload.readString());
                 }
@@ -99,6 +86,24 @@ public final class NameReplica {
                 Log.warning("Rejected an invalid name log page from the hub.");
             }
         });
+    }
+
+    /**
+     * Asks the hub for the next name log page, unless one is already on its way.
+     * @param channel The server's existing registered link.
+     */
+
+    private static void request(Channel channel) {
+        // Combine notifications while a page is already on its way.
+        if (!channel.isActive() || AccountController.directory() != null || !PlayerKeys.valid(Environment.getString("NAMES_HUB_KEY", ""))
+                || pending == channel && System.nanoTime() - requested < TimeUnit.SECONDS.toNanos(30)) return;
+
+        OutputBuffer payload = new OutputBuffer();
+
+        payload.writeLong(current().size());
+        pending = channel;
+        requested = System.nanoTime();
+        channel.writeAndFlush(new HubPacket(Opcodes.Hub.NAMES, payload));
     }
 
     /**

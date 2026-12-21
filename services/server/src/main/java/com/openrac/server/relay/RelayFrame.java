@@ -45,12 +45,19 @@ public final class RelayFrame {
         this(sender, payload, new RelayPacket(sender.getId(), payload));
     }
 
-    /** The fallback has the same movement key and queue budget as the original relay. */
+    /**
+     * Sorts a payload with a packet already built for it. The fallback has the same movement key and queue budget as the original relay.
+     * @param sender The member that sent it.
+     * @param payload The bytes after the target.
+     * @param packet The packet every receiver gets.
+     */
+
     public RelayFrame(Session sender, byte[] payload, OutgoingPacket packet) {
         this.sender = sender;
         this.length = payload.length;
         this.packet = packet;
 
+        // An empty payload names no kind.
         kind = payload.length > 0 ? RelayKind.get(Byte.toUnsignedInt(payload[0])) : null;
 
         // Typed flags sit between the kind and the class.
@@ -70,10 +77,11 @@ public final class RelayFrame {
         boolean reliableFlags = typed && payload.length > 1 && (Byte.toUnsignedInt(payload[1]) & RELIABLE_SEND_FLAGS) != 0;
         int player = reliableFlags ? -1 : getPlayer(channel, payload, messageOffset);
 
-        // Without a kind nothing is known; only movement is replaceable.
+        // Without a kind nothing is known about the frame.
         if (kind == null) delivery = Delivery.UNKNOWN;
         else delivery = player >= 0 ? Delivery.REPLACEABLE : Delivery.RELIABLE;
 
+        // Frames outside a game channel share one channel slot.
         key = (long) sender.getId() << 32 | (long) (channel == null ? 0xFF : channel.ordinal()) << 8 | Math.max(player, 0);
 
         // A room packet must fit the game's 0x600-byte inbox entries.
@@ -81,7 +89,12 @@ public final class RelayFrame {
         else oversized = payload.length > Constants.MAX_RELAY_LENGTH;
     }
 
-    /** Strip the flags only on the wire. The outbox must still honor the game's reliable bit. */
+    /**
+     * Rebuilds the frame for a legacy receiver. The flags are stripped only on the wire, so the outbox still honors the game's reliable bit.
+     * @param typed The typed payload, with its flags byte.
+     * @return A frame whose packet carries the payload without the flags.
+     */
+
     public RelayFrame legacy(byte[] typed) {
         byte[] plain = Arrays.copyOfRange(typed, 1, typed.length);
         plain[0] = (byte) RelayKind.ROOM_PACKET.ordinal();
@@ -117,6 +130,7 @@ public final class RelayFrame {
      */
 
     public String describe() {
+        // A payload can name no kind.
         String what = kind == null ? "no kind" : kind.name();
 
         // Room packets are told apart by their channel.
