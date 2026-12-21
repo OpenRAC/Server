@@ -213,9 +213,9 @@ standard Base64 with SHA-256 over that encoded string. The action audit contains
 the reason, scope, room and identifiers, without the message bodies. Reports
 also preserve both session ids to distinguish guests with account id zero. Duplicate
 submissions with the same reporter, target, reason and evidence share one report.
-The API removes submitted evidence after 90 days and audit records and request
-ids after 365 days on its minute sweep. The PostgreSQL trigger protects younger
-audit rows against deletion. Apply equivalent retention to backups. Keep peer
+The API removes submitted evidence after 90 days and request ids after
+365 days on its minute sweep. V61 restores unconditional audit protection
+after V31. All audit rows are permanent. Apply equivalent retention to backups. Keep peer
 addresses out of routine proxy access logs. The protected operator audit and
 live personal-data views have separate access controls.
 

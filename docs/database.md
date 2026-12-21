@@ -13,9 +13,7 @@ With `DATABASE_URL` set (`jdbc:postgresql://host:5432/openrac`, with `DATABASE_U
 ## Migrations
 
 On start the hub brings the schema up to date with the Flyway migrations in
-`services/hub/src/main/resources/db/migration`. A migration that has run is never edited; a change
-is a new `V<n>__<what>.sql`. Clans and buddy or ignore lists come later, each as its own migration
-keyed on `accounts.id`.
+`services/hub/src/main/resources/db/migration`. A change gets a new `V<n>__<what>.sql`. Never edit an applied migration.
 
 ## Schema
 
@@ -54,8 +52,21 @@ to ISO-8601. The hub loads active policy before accepting connections.
 | `telemetry_cursor` | V7 stores the hub boot id and event position transactionally with the aggregates |
 | `match_history` | Completed observed matches, listing server, room, family, map, mode, start, end and participants |
 
-Give the API an independent database user in production. Grant reads on account and game
-tables, reads and writes on V5 and V7 tables, sequence usage and only SELECT and INSERT on the audit.
+The hub applies the following additional versions in numeric order. Version gaps are intentional.
+
+| Version | Purpose |
+|---|---|
+| V20 | [Signed results](stats.md), deletion tombstones and the verified ranking |
+| V30 | Per-server roles, scoped bans and mutes, action receipts, reports and appeals |
+| V31 | Historical audit retention policy, superseded by V61 |
+| V40 | [Signed list subscriptions](ban-lists.md), exceptions and revocations |
+| V50 | [Fair-play evidence](admin.md#fair-play-and-evidence), reviews and registration-specific participation |
+| V60 | [Social homes](SOCIAL_HOMES.md), encrypted inboxes and recovery state |
+| V61 | Permanent statement-level protection against audit deletion |
+
+Give the API an independent database user in production. Grant reads on account, game and signed result
+tables, reads and writes on administration, moderation, ban-list and telemetry tables, sequence usage
+and only SELECT and INSERT on the audit. Social home rows stay private to the hub.
 Keep DDL privileges on the hub. Back up PostgreSQL and the API identity together. Restrict
 backups as carefully as the live data. See [retention](admin.md#telemetry-and-retention).
 
@@ -63,7 +74,7 @@ backups as carefully as the live data. See [retention](admin.md#telemetry-and-re
 
 Without `DATABASE_URL` the accounts and stats live in memory, which suits a LAN party, and are gone
 when the hub stops (memory keeps totals and up to 1,000 scoreboards). The API creates an H2 database in process
-with the V5 and V7 schema. All mode reads the co-located stores. Separate memory processes mirror
+with the administrative parts of the schema. All mode reads the co-located stores. Separate memory processes mirror
 public directory records over ADMIN. The API never runs PostgreSQL migrations in either mode.
 
 ## Testing against PostgreSQL

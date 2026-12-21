@@ -195,6 +195,5 @@ final class AdminService {
     static void expire(Sql sql, long now) {
         sql.update("DELETE FROM player_reports WHERE issued <= ?", now - 90 * DAY);
         sql.update("DELETE FROM game_actions WHERE happened <= ?", now - 365 * DAY);
-        sql.update("DELETE FROM admin_audit WHERE happened < ?", now - 365 * DAY);
     }
 }

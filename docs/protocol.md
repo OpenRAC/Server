@@ -993,5 +993,5 @@ id and digest against a two-minute ledger. JOINED, HOST_CHANGED and STATE events
 encode the PARTY opcode, session i32 and slot, epoch or phase i32. These records may fill
 remaining space for up to 60 seconds. The ledger and submitted evidence each
 have a 10 KiB budget per recipient. Submitted evidence is a limited exception
-to ordinary chat privacy and expires after 90 days. Audit records last 365 days.
+to ordinary chat privacy and expires after 90 days. Audit records are permanent.
 No voice sample is submitted.

@@ -152,7 +152,7 @@ public class PostgresStoreTests {
         private static final String SCHEMA = "shared_family";
 
         /**
-         * @param target The last migration to run ("2", or "latest").
+         * @param target The last migration to run, or "latest".
          * @return Flyway on a schema of its own.
          */
 
@@ -162,6 +162,25 @@ public class PostgresStoreTests {
             // Embedded PostgreSQL multiplexes sessions over one transaction at a time.
             config.getConfigurationExtension(PostgreSQLConfigurationExtension.class).setTransactionalLock(false);
             return config.load();
+        }
+
+        @Test
+        @DisplayName("A V4 account survives all multiplayer migrations and a second startup")
+        public void testMasterUpgrade() throws Exception {
+            Flyway master = migrateTo("4");
+            master.clean();
+            master.migrate();
+            Sql sql = new Sql(database.getPool());
+            String key = TestKeys.create().publicKey();
+            sql.update("INSERT INTO shared_family.accounts (name, player_key) VALUES (?, ?)", "Returning", key);
+
+            Flyway latest = migrateTo("latest");
+            latest.migrate();
+            latest.validate();
+            Assertions.assertEquals(0, latest.migrate().migrationsExecuted);
+            Assertions.assertEquals(key, sql.queryOne("SELECT player_key FROM shared_family.accounts WHERE name = ?", row -> row.getString(1), "Returning"));
+            Assertions.assertThrows(IllegalStateException.class, () -> sql.update("DELETE FROM shared_family.admin_audit WHERE FALSE"));
+            latest.clean();
         }
 
         @Test

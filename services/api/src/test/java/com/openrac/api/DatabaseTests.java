@@ -92,14 +92,16 @@ class DatabaseTests {
                     Assertions.assertEquals(200, response.status(), path);
                 }
                 Assertions.assertThrows(IllegalStateException.class, () -> storage.sql.update("UPDATE admin_audit SET result = ? WHERE FALSE", "ALTERED"));
-                // DELETE now checks each affected row. The fresh audit entry must be protected.
+                // Protection also covers empty selections and expired request ids.
                 Assertions.assertThrows(IllegalStateException.class, () -> storage.sql.update("DELETE FROM admin_audit WHERE actor = ?",
                         Long.toString(id)));
                 Operators.audit(storage.sql, "old", "TEST", username, "", "OK", "");
                 storage.sql.update("INSERT INTO admin_audit(happened, actor, action, target, reason, result, client_ip) VALUES (0,'old','TEST',?,'','OK','')",
                         username);
                 AdminService.expire(storage.sql, System.currentTimeMillis());
-                Assertions.assertEquals(1, storage.sql.queryOne("SELECT count(*) FROM admin_audit WHERE actor = 'old' AND target = ?",
+                Assertions.assertThrows(IllegalStateException.class, () -> storage.sql.update("DELETE FROM admin_audit WHERE happened = 0"));
+                Assertions.assertThrows(IllegalStateException.class, () -> storage.sql.update("DELETE FROM admin_audit WHERE FALSE"));
+                Assertions.assertEquals(2, storage.sql.queryOne("SELECT count(*) FROM admin_audit WHERE actor = 'old' AND target = ?",
                         row -> row.getInt(1), username).intValue());
             }
         }

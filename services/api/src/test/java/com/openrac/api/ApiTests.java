@@ -303,7 +303,7 @@ class ApiTests {
             Assertions.assertEquals(0, sql.queryOne("SELECT count(*) FROM player_reports", row -> row.getInt(1)).intValue());
             Assertions.assertEquals(3, sql.queryOne("SELECT count(*) FROM admin_audit WHERE action = 'REPORT'", row -> row.getInt(1)).intValue());
             AdminService.expire(sql, now + 366 * AdminService.DAY);
-            Assertions.assertEquals(0, sql.queryOne("SELECT count(*) FROM admin_audit WHERE action = 'REPORT'", row -> row.getInt(1)).intValue());
+            Assertions.assertEquals(3, sql.queryOne("SELECT count(*) FROM admin_audit WHERE action = 'REPORT'", row -> row.getInt(1)).intValue());
         }
 
         @Test
