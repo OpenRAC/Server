@@ -131,7 +131,7 @@ public class ModSetHandler extends SimpleChannelInboundHandler<FullHttpRequest> 
 
             respond(context, HttpResponseStatus.OK, answer, "application/json");
         } catch (InvalidModSetException exception) {
-            Log.debug(address(context) + " sent an invalid mod set (" + exception.getMessage() + ").");
+            Log.debug("Client sent an invalid mod set (" + exception.getClass().getSimpleName() + ").");
             respond(context, HttpResponseStatus.BAD_REQUEST, new byte[0], "text/plain");
         }
     }
@@ -186,7 +186,7 @@ public class ModSetHandler extends SimpleChannelInboundHandler<FullHttpRequest> 
 
     @Override
     public void exceptionCaught(ChannelHandlerContext context, Throwable cause) {
-        Log.warning("Error on the mod set port from " + address(context) + ", closing: " + cause.getMessage() + ".");
+        Log.warning("Error on the mod set port, closing: " + cause.getClass().getSimpleName() + ".");
 
         context.close();
     }

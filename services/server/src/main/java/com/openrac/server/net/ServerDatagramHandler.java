@@ -39,7 +39,7 @@ public class ServerDatagramHandler extends SimpleChannelInboundHandler<DatagramP
 
         // No client sends more, and it would not fit common paths.
         if (content.readableBytes() > NetworkConstants.MAX_DATAGRAM_LENGTH) {
-            drop(sender, "an oversized datagram");
+            drop("an oversized datagram");
             return;
         }
 
@@ -56,7 +56,7 @@ public class ServerDatagramHandler extends SimpleChannelInboundHandler<DatagramP
         try {
             route(ctx, sender, new InputBuffer(bytes));
         } catch (BufferUnderflowException e) {
-            drop(sender, "a malformed datagram");
+            drop("a malformed datagram");
         }
     }
 
@@ -68,7 +68,7 @@ public class ServerDatagramHandler extends SimpleChannelInboundHandler<DatagramP
 
     @Override
     public void exceptionCaught(ChannelHandlerContext ctx, Throwable cause) {
-        Log.error("Error on the UDP socket: " + cause.getMessage());
+        Log.error("Error on the UDP socket: " + cause.getClass().getSimpleName());
     }
 
     /**
@@ -85,13 +85,13 @@ public class ServerDatagramHandler extends SimpleChannelInboundHandler<DatagramP
 
         // Only the session's own client was told its token.
         if (session == null || session.getToken() != token) {
-            drop(sender, "a datagram for an unknown session or token");
+            drop("a datagram for an unknown session or token");
             return;
         }
 
         // A kind we never defined is not this protocol.
         if (kind == null) {
-            drop(sender, "a datagram of an unknown kind");
+            drop("a datagram of an unknown kind");
             return;
         }
 
@@ -124,8 +124,7 @@ public class ServerDatagramHandler extends SimpleChannelInboundHandler<DatagramP
         session.setUdpAddress(sender, now);
 
         // NAT may move the port, so a new sender rebinds the session.
-        if (bound == null) Log.info("Session " + session.getId() + " (" + session.getName() + ") bound UDP to " + sender + ".");
-        else Log.info("Session " + session.getId() + " (" + session.getName() + ") moved UDP from " + bound + " to " + sender + ".");
+        Log.info("UDP bind session=" + session.getId() + " moved=" + (bound != null) + ".");
     }
 
     /**
@@ -142,7 +141,7 @@ public class ServerDatagramHandler extends SimpleChannelInboundHandler<DatagramP
         // Over its rate, state is dropped and never counted against the session.
         if (!session.getStateLimit().take()) {
             session.getStats().reject(session, "UDP", "RATE");
-            drop(session.getUdpAddress(), "state over session " + session.getId() + "'s rate");
+            drop("state over session " + session.getId() + "'s rate");
             return;
         }
 
@@ -162,11 +161,10 @@ public class ServerDatagramHandler extends SimpleChannelInboundHandler<DatagramP
 
     /**
      * Notes a dropped datagram on the debug log, never above it.
-     * @param sender Where the datagram came from.
      * @param what What was dropped.
      */
 
-    private static void drop(InetSocketAddress sender, String what) {
-        Log.debug("Dropped " + what + " from " + sender + ".");
+    private static void drop(String what) {
+        Log.debug("Dropped " + what + ".");
     }
 }

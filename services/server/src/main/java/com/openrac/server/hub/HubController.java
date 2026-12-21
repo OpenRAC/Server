@@ -110,7 +110,7 @@ public class HubController {
         // An unnamed server logs under the process's name.
         String title = Constants.SERVER_NAME.isEmpty() ? Constants.NAME : Constants.SERVER_NAME;
 
-        Log.notice("Registering " + title + " in region " + Constants.REGION + " with the hub at " + link.remoteAddress() + ".");
+        Log.notice("Registering " + title + " in region " + Constants.REGION + " with the hub connection=" + link.id().asShortText() + ".");
 
         link.writeAndFlush(getRegistration());
     }

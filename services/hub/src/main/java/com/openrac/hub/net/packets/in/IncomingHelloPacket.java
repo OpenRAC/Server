@@ -74,7 +74,7 @@ public class IncomingHelloPacket extends IncomingPacket {
 
         int id = nextGuestId.getAndIncrement();
 
-        Log.info("Guest " + id + " (" + name + ", version " + version + ") from " + connection.getChannel().remoteAddress() + ".");
+        Log.info("Guest " + id + " (" + name + ", version " + version + ") connection=" + connection.getChannel().id().asShortText() + ".");
 
         connection.getContext().write(new HelloPacket(id));
 

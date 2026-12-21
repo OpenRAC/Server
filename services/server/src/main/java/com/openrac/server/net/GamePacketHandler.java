@@ -77,7 +77,7 @@ public class GamePacketHandler extends PacketHandler {
             connection.setAddress(remote.getAddress());
         }
 
-        Log.info("Connection from " + ctx.channel().remoteAddress() + ".");
+        Log.info("Connection " + ctx.channel().id().asShortText() + ".");
 
         // A connection that never says hello would hold a socket for nothing.
         ctx.executor().schedule(() -> {
@@ -108,8 +108,8 @@ public class GamePacketHandler extends PacketHandler {
             PartyController.dropped(session, Clock.now());
         }
 
-        // Without a hello there is only the address to name.
-        String who = session == null ? "Connection from " + ctx.channel().remoteAddress() : "Session " + session.getId() + " (" + session.getName() + ")";
+        // Without a hello there is only the channel to name.
+        String who = session == null ? "Connection " + ctx.channel().id().asShortText() : "Session " + session.getId() + " (" + session.getName() + ")";
 
         Log.info(who + " disconnected.");
 

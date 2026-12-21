@@ -285,7 +285,7 @@ public class AccountController {
                 // Test channels have no address to count against.
                 if (address != null) failures.merge(address, 1, Integer::sum);
 
-                Log.info("Wrong password for account " + account.name() + " from " + channel.remoteAddress() + ".");
+                Log.info("Wrong password for account " + account.name() + " connection=" + channel.id().asShortText() + ".");
                 channel.writeAndFlush(new ErrorPacket(Opcodes.Error.WRONG_PASSWORD));
                 return;
             }

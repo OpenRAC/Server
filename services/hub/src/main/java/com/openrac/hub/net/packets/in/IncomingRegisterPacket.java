@@ -116,7 +116,7 @@ public class IncomingRegisterPacket extends IncomingPacket {
      */
 
     private void refuse(Connection connection, Opcodes.Error reason) {
-        Log.warning(connection.getChannel().remoteAddress() + " was refused as a server: " + reason + ".");
+        Log.warning(connection.getChannel().id().asShortText() + " was refused as a server: " + reason + ".");
 
         connection.getContext().writeAndFlush(new ErrorPacket(reason)).addListener(ChannelFutureListener.CLOSE);
     }

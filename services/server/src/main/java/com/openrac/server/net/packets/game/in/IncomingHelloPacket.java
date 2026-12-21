@@ -92,7 +92,7 @@ public class IncomingHelloPacket extends IncomingPacket {
 
         // A protocol this server no longer relays is told so, then closed.
         if (protocol < Constants.MIN_CLIENT_PROTOCOL) {
-            Log.warning(connection.getChannel().remoteAddress() + " speaks relay protocol " + protocol + ", below " + Constants.MIN_CLIENT_PROTOCOL + ", closing.");
+            Log.warning(connection.getChannel().id().asShortText() + " speaks relay protocol " + protocol + ", below " + Constants.MIN_CLIENT_PROTOCOL + ", closing.");
             connection.getChannel().writeAndFlush(new ErrorPacket(Opcodes.Error.INCOMPATIBLE, "update " + Constants.MIN_CLIENT_PROTOCOL))
                     .addListener(ChannelFutureListener.CLOSE);
             return;
@@ -119,7 +119,7 @@ public class IncomingHelloPacket extends IncomingPacket {
         connection.setSession(session);
 
         Log.info("Session " + session.getId() + " (" + name + ", version " + version + ", protocol " + protocol + ", " + region + ", width " + width
-                + (build.isEmpty() ? "" : ", build " + build) + ") from " + connection.getChannel().remoteAddress() + ".");
+                + (build.isEmpty() ? "" : ", build " + build) + ") connection=" + connection.getChannel().id().asShortText() + ".");
 
         SessionRegistry.add(session);
 
