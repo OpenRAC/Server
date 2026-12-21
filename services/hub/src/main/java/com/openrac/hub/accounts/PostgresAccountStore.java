@@ -1,6 +1,7 @@
 package com.openrac.hub.accounts;
 
 import com.openrac.hub.accounts.identity.NameLog;
+import com.openrac.hub.home.HomeStorage;
 import com.openrac.hub.accounts.identity.Profile;
 import com.openrac.hub.database.Sql;
 
@@ -18,6 +19,11 @@ public class PostgresAccountStore implements AccountStore {
     private static final String ACCOUNT_COLUMNS = "a.id, a.name, a.password_hash";
 
     private final Sql sql;
+
+    @Override
+    public HomeStorage homes() {
+        return new HomeStorage(sql);
+    }
 
     /**
      * @param verified Fully replayed public log for an empty account store.

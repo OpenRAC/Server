@@ -1,6 +1,7 @@
 package com.openrac.hub.accounts;
 
 import com.openrac.hub.accounts.identity.NameLog;
+import com.openrac.hub.home.HomeStorage;
 import com.openrac.hub.accounts.identity.Profile;
 
 import java.time.Instant;
@@ -12,6 +13,9 @@ import java.util.List;
  */
 
 public interface AccountStore {
+    /** Private state lives as long as this account database. */
+    HomeStorage homes();
+
     /**
      * @param verified Fully replayed public log for an empty account store.
      */

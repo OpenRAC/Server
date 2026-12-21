@@ -62,7 +62,7 @@ public final class NameLog implements AutoCloseable {
         if (path != null) builder.fileName(path.toString()).cacheSize(4);
 
         storage = builder.open();
-        certificates = new Certificates(storage);
+        certificates = new Certificates(storage, hub);
         profiles = storage.openMap("profiles");
         accounts = storage.openMap("accounts");
         names = storage.openMap("names");
@@ -94,6 +94,23 @@ public final class NameLog implements AutoCloseable {
         return json.fromJson(profiles.get(root), Profile.class);
     }
 
+    /** Resolve only current claims. A retained name must never route an invite. */
+    public synchronized Profile lookup(String query) {
+        String root;
+        if (query.matches("#[1-9][0-9]{0,9}")) root = accounts.get(Long.parseLong(query.substring(1)));
+        else if (PlayerKeys.valid(query)) root = query;
+        else {
+            Change.require(Names.allowed(query), "invalid");
+            Hold hold = json.fromJson(names.get(Names.skeleton(query)), Hold.class);
+            root = hold == null ? null : hold.root;
+        }
+        Profile found = root == null ? null : profile(root);
+
+        Change.require(found != null && !found.deleted() && (root.equals(query)
+                || query.equals("#" + found.id()) || found.name().equalsIgnoreCase(query)), "missing");
+        return found;
+    }
+
     /**
      * @param key A device key.
      * @return Its account or an empty string for an unpaired device.
@@ -121,7 +138,7 @@ public final class NameLog implements AutoCloseable {
         Profile profile = profile(proof.root());
 
         // An unknown account can prove only its key tag.
-        if (profile == null && !proof.certificate().isEmpty()) profile = Certificates.offline(proof.certificate());
+        if (profile == null && !proof.certificate().isEmpty()) profile = Certificates.offline(proof.certificate(), hub);
 
         // A revoked device key must not log in.
         return profile != null && profile.accepts(proof) ? profile : null;
@@ -174,7 +191,7 @@ public final class NameLog implements AutoCloseable {
     private Profile preview(Change change, long id, long now) {
         Profile before = profile(change.root());
         // A root first appears through its recovery signature.
-        Profile after = before == null ? Profile.start(change) : before.next(change, now, id, admins);
+        Profile after = before == null ? Profile.start(change) : before.next(change, now, id, admins, hub);
 
         // A new root has no previous account id.
         long previous = before == null ? 0 : before.id();

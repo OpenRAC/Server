@@ -1,6 +1,7 @@
 package com.openrac.hub.accounts;
 
 import com.openrac.hub.accounts.identity.NameLog;
+import com.openrac.hub.home.HomeStorage;
 import com.openrac.hub.accounts.identity.Profile;
 
 import java.time.Instant;
@@ -25,6 +26,13 @@ public class MemoryAccountStore implements AccountStore {
     private final Map<Long, Instant> logins = new HashMap<>();
     private final List<String> log = new ArrayList<>();
     private long nextId = 1;
+
+    private final HomeStorage homes = new HomeStorage(null);
+
+    @Override
+    public HomeStorage homes() {
+        return homes;
+    }
 
     /**
      * @param verified Fully replayed public log for an empty account store.
