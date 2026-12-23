@@ -29,6 +29,7 @@ import com.openrac.server.net.ServerChannelInitializer;
 import com.openrac.server.net.ServerDatagramHandler;
 import com.openrac.server.party.PartyController;
 import com.openrac.server.ui.UiController;
+import com.openrac.server.ui.UiHook;
 import com.openrac.system.Environment;
 import com.openrac.utils.Clock;
 import com.openrac.utils.logger.Log;
@@ -105,6 +106,7 @@ public class Server {
 
         Status.settings();
         UiController.load(Path.of(Constants.UI_DIRECTORY));
+        UiHook.configure(Constants.UI_HOOK);
 
         Server server = new Server();
 

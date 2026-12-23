@@ -1,5 +1,6 @@
 package com.openrac.server.net.packets.game.in;
 
+import com.openrac.net.NetworkConstants;
 import com.openrac.net.packets.Opcodes;
 import com.openrac.net.packets.model.InputBuffer;
 import com.openrac.server.Constants;
@@ -49,7 +50,10 @@ public class IncomingUiPacket extends IncomingPacket {
     private void handleGet(Connection connection, InputBuffer payload) {
         String family = connection.readFamily(payload);
 
-        if (family != null) UiController.handleGet(connection.getSession(), Connection.orDefault(family));
+        // Clients from before the server's own pages stop at the family.
+        int schema = payload.size() > 0 ? payload.readUnsignedByte() : NetworkConstants.UI_PAGES - 1;
+
+        if (family != null) UiController.handleGet(connection.getSession(), Connection.orDefault(family), schema);
     }
 
     /**
@@ -61,13 +65,18 @@ public class IncomingUiPacket extends IncomingPacket {
     private void handleAction(Connection connection, InputBuffer payload) {
         String key = payload.readString();
         int value = payload.readInt();
+        String text = payload.size() > 0 ? payload.readString() : "";
 
         // Only a broken client sends an action key this long.
         if (!Utils.isValid(key, Constants.MAX_UI_KEY_LENGTH)) {
             connection.reject("sent an invalid UI action");
             return;
         }
+        if (text.codePointCount(0, text.length()) > Constants.MAX_UI_TEXT_LENGTH || text.codePoints().anyMatch(Character::isISOControl)) {
+            connection.reject("sent an invalid UI text");
+            return;
+        }
 
-        UiController.handleAction(connection.getSession(), key, value);
+        UiController.handleAction(connection.getSession(), key, value, text);
     }
 }

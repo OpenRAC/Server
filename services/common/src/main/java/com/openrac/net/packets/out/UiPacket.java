@@ -46,6 +46,31 @@ public class UiPacket extends OutgoingPacket {
     }
 
     /**
+     * GET from a client that says which descriptions it reads.
+     * @param family The game family.
+     * @param schema The newest description schema it reads.
+     */
+
+    public UiPacket(String family, byte schema) {
+        this(Opcodes.Ui.GET, family);
+
+        writeUnsignedByte(schema);
+    }
+
+    /**
+     * ACTION with what the player typed for it.
+     * @param key The action's key.
+     * @param value The value chosen.
+     * @param text The text typed.
+     */
+
+    public UiPacket(String key, int value, String text) {
+        this(key, value);
+
+        writeString(text);
+    }
+
+    /**
      * ACTION: a server action the player chose, and the value it carries.
      * @param key The action's key.
      * @param value The value chosen.

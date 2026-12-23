@@ -30,6 +30,7 @@ import com.openrac.server.relay.DropReason;
 import com.openrac.server.relay.Outbox;
 import com.openrac.server.relay.RelayFrame;
 import com.openrac.server.relay.RelayStats;
+import com.openrac.server.ui.UiHook;
 import com.openrac.utils.Clock;
 import com.openrac.utils.logger.Log;
 
@@ -144,6 +145,8 @@ public class Session {
     private volatile long heardAt = Clock.now(); // Clock.now() of the last packet or datagram.
 
     private volatile String uiFamily; // The family whose screens it last asked for.
+    private volatile int uiSchema; // The newest description schema it reads.
+    private final UiHook.Calls uiCalls = new UiHook.Calls();
 
     // What HELLO's optional end says the client plays.
     private volatile int protocol; // The relay protocol, 0 for a client that does not say.
@@ -640,6 +643,22 @@ public class Session {
     }
 
     /**
+     * @return The newest UI description schema this session's client reads.
+     */
+
+    public int getUiSchema() {
+        return uiSchema;
+    }
+
+    /**
+     * @return The questions about this session waiting for the host's own program.
+     */
+
+    public UiHook.Calls getUiCalls() {
+        return uiCalls;
+    }
+
+    /**
      * Sets the party this session is in.
      * @param party The party, or null when it leaves one.
      */
@@ -753,9 +772,11 @@ public class Session {
 
     /**
      * @param uiFamily The family whose UI description this session asked for.
+     * @param uiSchema The newest description schema its client reads.
      */
 
-    public void setUiFamily(String uiFamily) {
+    public void setUi(String uiFamily, int uiSchema) {
+        this.uiSchema = uiSchema;
         this.uiFamily = uiFamily;
     }
 

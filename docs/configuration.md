@@ -150,6 +150,7 @@ Logging is coloured and levelled.
 | Setting | Default | Read by | Meaning |
 |---|---|---|---|
 | `UI_DIRECTORY` | `ui` | game server | Where the [UI descriptions](lobby-screens.md) are read: `<family>.json` or `<game>.json` |
+| `UI_HOOK` | | game server | An http(s) address of [your own program](lobby-screens.md#your-own-program) behind the pages, told what players choose |
 
 ## Mod sets
 

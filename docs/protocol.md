@@ -145,9 +145,9 @@ Behaviour: [lobby-screens.md](lobby-screens.md).
 
 | Opcode | Name | Direction | Payload |
 |---|---|---|---|
-| 0 | `GET` | client → server | the game family string |
+| 0 | `GET` | client → server | the game family string, then optionally u8: the newest description schema the client reads (2 when it stops at the family) |
 | 1 | `DESCRIPTION` | server → client | revision int, then the JSON's UTF-8 bytes to the end of the frame; none (empty) keeps the game's own screens |
-| 2 | `ACTION` | client → server | action key string (32 characters at most), value int: a `server:<key>` action the player chose |
+| 2 | `ACTION` | client → server | action key string (32 characters at most), value int, then optionally the text the player typed (200 characters at most, no control characters): a `server:<key>` action the player chose |
 | 3 | `NOTICE` | server → client | Display text string. A structured operator broadcast adds kind u8 and action string only with EXT_NOTICES and OFFER_NOTICES. |
 
 The optional game extension `EXT_NOTICES` (64) requires CLIENT_CHAT. Its

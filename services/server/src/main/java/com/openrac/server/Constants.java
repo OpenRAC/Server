@@ -44,6 +44,7 @@ public class Constants {
     public static final int MAX_NAME_LENGTH = 16;
     public static final int MAX_CHAT_LENGTH = 128; // Encoded bytes.
     public static final int MAX_FAMILY_LENGTH = 32;
+    public static final int MAX_UI_TEXT_LENGTH = 200; // Characters typed into a page's field.
     public static final int MAX_UI_KEY_LENGTH = 32; // A UI action key, an identifier of the description.
     public static final int TRUSTED_MIN_SCORE = Environment.getInt("TRUSTED_MIN_SCORE", 0);
     public static final int MAX_DESCRIPTION_LENGTH = Math.clamp(Environment.getInt("MAX_DESCRIPTION_LENGTH", 48), 0, NetworkConstants.LIST_TEXT_BYTES);
@@ -139,6 +140,9 @@ public class Constants {
 
     // Hosts' UI descriptions, one file per family or game.
     public static final String UI_DIRECTORY = Environment.getString("UI_DIRECTORY", "ui");
+
+    // The host's own program behind its pages, an http(s) address, or empty for none.
+    public static final String UI_HOOK = Environment.getString("UI_HOOK", "");
 
     public static final int MODSET_CODE_LENGTH = 8; // 40 bits of the alphabet below.
     public static final int CODE_LENGTH = NetworkConstants.CODE_LENGTH;

@@ -37,7 +37,7 @@ public final class MenuSchema {
 
     private MenuSchema() {}
 
-    private static void require(boolean valid, String field) {
+    static void require(boolean valid, String field) {
         if (!valid) throw new JsonParseException("invalid or repeated " + field);
     }
 
@@ -94,11 +94,12 @@ public final class MenuSchema {
     public static JsonObject object(JsonElement value, String... fields) {
         require(value != null && value.isJsonObject(), "object");
         JsonObject object = value.getAsJsonObject();
-        require(Set.of(fields).containsAll(object.keySet()), "object keys");
+        Set<String> known = Set.of(fields);
+        for (String key : object.keySet()) require(known.contains(key), identifier(key) ? "key " + key : "object keys");
         return object;
     }
 
-    private static JsonArray list(JsonElement value, int max) {
+    static JsonArray list(JsonElement value, int max) {
         if (value == null) return new JsonArray();
         require(value.isJsonArray() && value.getAsJsonArray().size() <= max, "list");
         return value.getAsJsonArray();
@@ -128,13 +129,13 @@ public final class MenuSchema {
         return name != null && name.matches("[a-z0-9_]{1,24}");
     }
 
-    private static String id(JsonObject object, String key) {
+    static String id(JsonObject object, String key) {
         String name = text(object.get(key), 24);
         require(identifier(name), key);
         return name;
     }
 
-    private static int number(JsonElement value, int min, int max, int fallback) {
+    static int number(JsonElement value, int min, int max, int fallback) {
         if (value == null) return fallback;
         require(value.isJsonPrimitive() && value.getAsJsonPrimitive().isNumber(), "number");
         int n = value.getAsBigDecimal().intValueExact();
@@ -158,11 +159,30 @@ public final class MenuSchema {
         }
     }
 
-    /** Validate both schemas and return the revision carried by DESCRIPTION. */
+    /**
+     * Turns a description into one a client from before the server's own pages takes.
+     * @param client A validated description.
+     * @return The same one, or its texts and limits alone when it has pages of schema 3.
+     */
+
+    public static JsonObject basic(JsonObject client) {
+        if (client.get("schema").getAsInt() < NetworkConstants.UI_PAGES) return client;
+
+        JsonObject basic = new JsonObject();
+        basic.addProperty("schema", NetworkConstants.UI_SCHEMA);
+        for (String key : new String[]{"name", "revision", "limits", "text"})
+            if (client.has(key)) basic.add(key, client.get(key));
+        return basic;
+    }
+
+    /** Validate every schema and return the revision carried by DESCRIPTION. */
     public static int validate(JsonObject client) {
-        int schema = number(client.get("schema"), NetworkConstants.UI_SCHEMA, 2, 0);
+        int schema = number(client.get("schema"), NetworkConstants.UI_SCHEMA, NetworkConstants.UI_PAGES, 0);
         require(schema != 0, "schema");
-        if (schema == 2) {
+        if (schema == NetworkConstants.UI_PAGES) {
+            object(client, "schema", "name", "revision", "limits", "text", "screens", "show", "hide");
+            PageSchema.validate(client);
+        } else if (schema == 2) {
             object(client, "schema", "name", "revision", "limits", "text", "screens", "navigation");
             navigation(client.get("navigation"));
         } else object(client, "schema", "name", "revision", "limits", "text", "screens");
@@ -176,6 +196,7 @@ public final class MenuSchema {
             text(news.get("motd"), 512);
             for (JsonElement line : list(news.get("announcements"), 8)) text(line, 512);
         }
+        if (schema == NetworkConstants.UI_PAGES) return number(client.get("revision"), 0, Integer.MAX_VALUE, 0);
         JsonArray screens = list(client.get("screens"), 16);
         Set<String> ids = new HashSet<>();
         for (JsonElement entry : screens) {

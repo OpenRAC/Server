@@ -130,39 +130,47 @@ public class UiController {
     }
 
     /**
-     * Sends a session its family's description, remembering the family for its actions.
+     * Sends a session its family's description, remembering the family for its actions. A host's
+     * own program may send another one after it.
      * @param session The asking session.
      * @param family The session's game family.
+     * @param schema The newest description schema its client reads.
      */
 
-    public static void handleGet(Session session, String family) {
-        session.setUiFamily(family);
+    public static void handleGet(Session session, String family, int schema) {
+        session.setUi(family, schema);
 
         Description description = find(family);
 
         // No description: the client keeps the game's own screens.
         if (description == null) {
             session.send(new UiPacket(0, new byte[0]));
-            return;
+        } else {
+            description.send(session);
         }
 
-        session.send(new UiPacket(description.revision(), description.json()));
+        UiHook.opened(session);
     }
 
     /**
-     * Answers a server action a player chose with the description's notice for it, if any.
+     * Answers a server action a player chose with the description's notice for it, if any, and
+     * tells the host's own program.
      * @param session The session that chose it.
      * @param key The action's key.
      * @param value The value chosen.
+     * @param text What the player typed for it, empty for an action that takes no text.
      */
 
-    public static void handleAction(Session session, String key, int value) {
+    public static void handleAction(Session session, String key, int value, String text) {
         // A session that never asked for screens has no description.
         Description description = session.getUiFamily() == null ? null : find(session.getUiFamily());
 
+        // The program behind a host's pages knows its own keys.
+        boolean asked = session.getUiFamily() != null && MenuSchema.identifier(key) && UiHook.chosen(session, key, value, text);
+
         /* Even an action named like an administration command only looks up a notice. */
         if (description == null || !MenuSchema.identifier(key) || !description.notices().containsKey(key)) {
-            Log.info("UI drop=unknown-action session=" + session.getId());
+            if (!asked) Log.info("UI drop=unknown-action session=" + session.getId());
             return;
         }
         Log.info("UI notice session=" + session.getId() + " key=" + key + " value=" + value);
@@ -170,7 +178,7 @@ public class UiController {
     }
 
     /**
-     * Parses and checks a description: its client part a validated schema 1 or 2 object within the wire limit,
+     * Parses and checks a description: its client part a validated object within the wire limit,
      * its server part a map of notices.
      * @param text The file's JSON.
      * @param source The file's name, for the log.
@@ -181,17 +189,30 @@ public class UiController {
         try {
             JsonObject client = MenuSchema.parse(text);
             JsonElement server = client.remove("server");
-            int revision = MenuSchema.validate(client);
-            byte[] json = client.toString().getBytes(StandardCharsets.UTF_8);
 
-            // Clients refuse larger descriptions whole.
-            if (json.length > NetworkConstants.MAX_UI_LENGTH) throw new JsonParseException(json.length + " bytes, over " + NetworkConstants.MAX_UI_LENGTH);
-
-            return new Description(revision, json, UiSchema.readNotices(server));
+            return describe(client, UiSchema.readNotices(server));
         } catch (IOException | JsonParseException | IllegalStateException | ArithmeticException | NumberFormatException exception) {
             Log.error("UI drop=invalid-description file=" + source + " " + exception.getMessage());
             return null;
         }
+    }
+
+    /**
+     * Checks a description's client part and encodes it.
+     * @param client The client part.
+     * @param notices The lines answering its actions.
+     * @return The description.
+     * @throws RuntimeException If it breaks the schema or the wire limit.
+     */
+
+    static Description describe(JsonObject client, Map<String, String> notices) {
+        int revision = MenuSchema.validate(client);
+        byte[] json = client.toString().getBytes(StandardCharsets.UTF_8);
+
+        // Clients refuse larger descriptions whole.
+        if (json.length > NetworkConstants.MAX_UI_LENGTH) throw new JsonParseException(json.length + " bytes, over " + NetworkConstants.MAX_UI_LENGTH);
+
+        return new Description(revision, json, MenuSchema.basic(client).toString().getBytes(StandardCharsets.UTF_8), notices);
     }
 
     /**
@@ -235,8 +256,13 @@ public class UiController {
      * A loaded description: its revision, the JSON clients get, and the notices answering its actions.
      * @param revision The host's number for this description.
      * @param json The client part, UTF-8 JSON.
+     * @param basic The same for a client from before the server's own pages.
      * @param notices The lines sent back per action key.
      */
 
-    record Description(int revision, byte[] json, Map<String, String> notices) {}
+    record Description(int revision, byte[] json, byte[] basic, Map<String, String> notices) {
+        void send(Session session) {
+            session.send(new UiPacket(revision, session.getUiSchema() >= NetworkConstants.UI_PAGES ? json : basic));
+        }
+    }
 }
