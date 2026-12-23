@@ -1,36 +1,34 @@
 package com.openrac.common.utils.logger;
 
-import java.util.Set;
-
 /**
- * The kinds of line the logger prints, each with its colour and the levels that show it.
+ * The kinds of line the logger prints, each with its colour and the first level that shows it.
  */
 
 enum LogType {
-    INFO("INFO", 28, DebugLevel.INFO, DebugLevel.VERBOSE, DebugLevel.ALL),
-    DEBUG("DEBUG", 36, DebugLevel.INFO, DebugLevel.ALL),
-    DEBUG_ERROR("DEBUG ERROR", 35, DebugLevel.INFO, DebugLevel.ALL),
-    VERBOSE("VERBOSE", 90, DebugLevel.VERBOSE, DebugLevel.ALL),
-    NOTICE("NOTICE", 32, DebugLevel.INFO, DebugLevel.ALL),
-    WARNING("WARNING", 33, DebugLevel.WARNING, DebugLevel.ALL),
-    ERROR("ERROR", 31, DebugLevel.ERROR, DebugLevel.ALL),
-    CRITICAL("CRITICAL", 41, DebugLevel.ERROR, DebugLevel.ALL),
-    BUFFER("BUFFER", 36, DebugLevel.values());
+    INFO("INFO", 28, DebugLevel.INFO),
+    DEBUG("DEBUG", 36, DebugLevel.INFO),
+    DEBUG_ERROR("DEBUG ERROR", 35, DebugLevel.INFO),
+    VERBOSE("VERBOSE", 90, DebugLevel.VERBOSE),
+    NOTICE("NOTICE", 32, DebugLevel.INFO),
+    WARNING("WARNING", 33, DebugLevel.WARNING),
+    ERROR("ERROR", 31, DebugLevel.ERROR),
+    CRITICAL("CRITICAL", 41, DebugLevel.ERROR),
+    BUFFER("BUFFER", 36, DebugLevel.NONE);
 
     private final String label;
     private final int colour; // An ANSI colour code.
-    private final Set<DebugLevel> levels;
+    private final DebugLevel first;
 
     /**
      * @param label The word between the brackets.
      * @param colour Its ANSI colour code.
-     * @param levels The levels that show it.
+     * @param first The quietest level that shows it.
      */
 
-    LogType(String label, int colour, DebugLevel... levels) {
+    LogType(String label, int colour, DebugLevel first) {
         this.label = label;
         this.colour = colour;
-        this.levels = Set.of(levels);
+        this.first = first;
     }
 
     /**
@@ -39,7 +37,7 @@ enum LogType {
      */
 
     boolean isShown(DebugLevel level) {
-        return levels.contains(level);
+        return level.compareTo(first) >= 0;
     }
 
     /**

@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import com.openrac.common.utils.auth.PlayerKeys;
 import com.openrac.hub.PlayerFixture;
 
 import java.nio.file.Path;
@@ -54,6 +55,32 @@ public class NameLogTests extends PlayerFixture {
             try (NameLog reopened = new NameLog(hub.publicKey(), Set.of(), file)) {
                 Assertions.assertEquals(log.getProfile(root), reopened.getProfile(root));
                 Assertions.assertEquals(NameStatus.TAKEN, reopened.getStatus("Nick", "", 4));
+            }
+        }
+
+        @Test
+        @DisplayName("A new replica takes a good snapshot after refusing a bad one")
+        public void testRefusedSnapshot(@TempDir Path folder) {
+            submit(START, 1);
+            submit(CLAIM_NICK, 2);
+
+            List<String> snapshot = log.createSnapshot(hub, 2);
+            SnapshotManifest manifest = SnapshotManifest.read(snapshot.getLast(), hub.publicKey());
+
+            // The same player twice, under a manifest the hub really signed.
+            List<String> rows = List.of(snapshot.getFirst(), snapshot.getFirst());
+            String digest = PlayerKeys.hash(String.join("\n", rows));
+            List<String> refused = new ArrayList<>(rows);
+
+            refused.add(new SnapshotManifest(manifest.number(), manifest.hash(), manifest.time(), digest).sign(hub));
+
+            try (NameLog replica = new NameLog(hub.publicKey(), Set.of(), folder.resolve("index"))) {
+                Assertions.assertThrows(IllegalArgumentException.class, () -> replica.restore(refused));
+                Assertions.assertEquals(0, replica.getSize());
+
+                replica.restore(snapshot);
+
+                Assertions.assertEquals(log.getHash(), replica.getHash());
             }
         }
     }

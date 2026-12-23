@@ -72,6 +72,7 @@ public final class Engine implements AutoCloseable {
 
     public static void main(String[] args) throws InterruptedException {
         Environment.load(args);
+        Log.applySettings();
         Engine api = new Engine(ServerTls.load("api"), null, HubConstants.ADDRESS);
         api.start();
         Runtime.getRuntime().addShutdownHook(new Thread(api::close, "api-shutdown"));

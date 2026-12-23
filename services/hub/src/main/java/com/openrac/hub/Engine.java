@@ -73,8 +73,7 @@ public class Engine {
         // Constants read the environment, so it loads before anything else.
         Environment.load(args);
 
-        Log.setLevel(Log.toLevel(HubConstants.DEBUG_LEVEL));
-        Log.setDebugging(HubConstants.DEBUGGING);
+        Log.applySettings();
 
         Engine hub = new Engine(ServerTls.load("hub"));
 

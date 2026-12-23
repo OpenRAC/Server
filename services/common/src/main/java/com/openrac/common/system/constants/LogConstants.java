@@ -1,5 +1,7 @@
 package com.openrac.common.system.constants;
 
+import com.openrac.common.system.Environment;
+
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 
@@ -16,6 +18,22 @@ public class LogConstants {
 
     // The timestamp that opens each line, shared by every thread.
     public static final DateTimeFormatter TIME_FORMAT = DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm:ss").withZone(ZoneId.systemDefault());
+
+    /**
+     * @return The level's name, from the environment files once they are loaded.
+     */
+
+    public static String getLevel() {
+        return Environment.getString("DEBUG_LEVEL", DEBUG_LEVEL);
+    }
+
+    /**
+     * @return Whether debug lines print, from the environment files once they are loaded.
+     */
+
+    public static boolean isDebugging() {
+        return Environment.getBoolean("DEBUGGING", DEBUGGING);
+    }
 
     /**
      * @param key The setting to read.

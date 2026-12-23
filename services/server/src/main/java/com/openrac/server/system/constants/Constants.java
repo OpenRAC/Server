@@ -17,7 +17,4 @@ public class Constants {
     public static final Mode MODE = Mode.get(Environment.getString("MODE", Mode.REGION.getName())); // A region, or a region and its hub.
     public static final boolean OFFICIAL = MODE == Mode.REGION && !HubConstants.OFFICIAL_SERVER_KEY.isBlank()
             || MODE == Mode.ALL && Environment.getBoolean("OFFICIAL_HUB", false);
-
-    public static final String DEBUG_LEVEL = Environment.getString("DEBUG_LEVEL", "all");
-    public static final boolean DEBUGGING = Environment.getBoolean("DEBUGGING", false);
 }

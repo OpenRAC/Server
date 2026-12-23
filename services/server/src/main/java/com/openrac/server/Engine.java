@@ -60,8 +60,7 @@ public class Engine {
         // Constants read the environment, so it loads before anything else.
         Environment.load(args);
 
-        Log.setLevel(Log.toLevel(Constants.DEBUG_LEVEL));
-        Log.setDebugging(Constants.DEBUGGING);
+        Log.applySettings();
 
         // The API alone has a main of its own.
         if (Constants.MODE == Mode.API) {

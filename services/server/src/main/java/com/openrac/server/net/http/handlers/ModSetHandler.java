@@ -25,6 +25,7 @@ import com.openrac.server.system.constants.HttpConstants;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -170,7 +171,7 @@ public class ModSetHandler extends SimpleChannelInboundHandler<FullHttpRequest> 
             return;
         }
 
-        byte[] body = store.get(code.replace("-", "").toUpperCase());
+        byte[] body = store.get(code.replace("-", "").toUpperCase(Locale.ROOT));
 
         // The launcher tells the player to ask for a new code.
         if (body == null) {

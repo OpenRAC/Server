@@ -4,6 +4,7 @@ import com.openrac.common.system.constants.LogConstants;
 
 import java.nio.ByteBuffer;
 import java.time.Instant;
+import java.util.Locale;
 
 /**
  * Centralized logging utility that outputs coloured, level-filtered messages to the console. The
@@ -141,16 +142,26 @@ public class Log {
     }
 
     /**
+     * Takes the level and the debug gate from the environment files, once they are loaded.
+     */
+
+    public static void applySettings() {
+        setLevel(toLevel(LogConstants.getLevel()));
+        setDebugging(LogConstants.isDebugging());
+    }
+
+    /**
      * Converts a level's name, as DEBUG_LEVEL spells it, to an enum.
      * @param name The level's name.
      * @return The debug level as an object of the DebugLevel enum.
      */
 
     public static DebugLevel toLevel(String name) {
-        return switch (name.toLowerCase()) {
+        return switch (name.toLowerCase(Locale.ROOT)) {
             case "none" -> DebugLevel.NONE;
             case "error" -> DebugLevel.ERROR;
             case "warning", "warn" -> DebugLevel.WARNING;
+            case "info" -> DebugLevel.INFO;
             case "verbose" -> DebugLevel.VERBOSE;
 
             // By default, we always want to show all logs.

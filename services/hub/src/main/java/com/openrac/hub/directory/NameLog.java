@@ -61,6 +61,9 @@ public final class NameLog implements AutoCloseable {
             storage.close();
             throw new IllegalArgumentException("wrong hub");
         }
+
+        // Undoing a refused snapshot must not undo creating the maps.
+        storage.commit();
     }
 
     /**
