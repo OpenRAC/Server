@@ -36,18 +36,16 @@ class SecureDatagramTests {
     @DisplayName("Speaker Slot Tests")
     class SpeakerSlotTests {
         @Test
-        @DisplayName("A fifth speaker waits, then replaces the oldest")
+        @DisplayName("Each new speaker displaces the longest talker without open mic churn")
         void testSlots() {
             SpeakerSlots slots = new SpeakerSlots();
-
-            for (long tick = 0; tick < 10_000_000_000L; tick += 100_000_000L) {
-                for (int id = 1; id <= 4; id++) Assertions.assertTrue(slots.take(id, tick));
-
-                Assertions.assertFalse(slots.take(5, tick));
-            }
-            Assertions.assertTrue(slots.take(5, 10_000_000_000L));
-            Assertions.assertFalse(slots.take(1, 10_000_001_000L));
-            Assertions.assertTrue(slots.take(1, 10_400_000_000L));
+            for (int id = 4; id >= 1; id--) Assertions.assertTrue(slots.take(id, (5 - id) * 1000L));
+            Assertions.assertTrue(slots.take(4, 5000));
+            Assertions.assertTrue(slots.take(5, 6000));
+            Assertions.assertFalse(slots.take(4, 7000));
+            Assertions.assertTrue(slots.take(6, 8000));
+            Assertions.assertFalse(slots.take(3, 9000));
+            Assertions.assertTrue(slots.take(4, 410_000_000L));
         }
     }
 }

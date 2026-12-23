@@ -8,16 +8,21 @@ import com.openrac.net.packets.out.ChatPacket;
 import com.openrac.net.packets.out.ErrorPacket;
 import com.openrac.net.packets.out.PartyPacket;
 import com.openrac.server.Session;
+import com.openrac.server.SessionRegistry;
+import com.openrac.server.party.AdmissionPolicy;
 import com.openrac.server.moderation.AdminService;
+import com.openrac.server.moderation.ModerationStore;
 import com.openrac.server.moderation.Reports;
 import com.openrac.server.party.Party;
 import com.openrac.server.party.PartyController;
 import com.openrac.utils.logger.Log;
 
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Routes only to the current audience. No client-supplied identity, private target, system
+ * Routes only to the current audience. No client-supplied identity, system
  * message or team number enters this interface. Only recipients with report support keep a bounded receipt.
  */
 
@@ -86,6 +91,27 @@ public final class ChatRouter {
         // Without any card there is no one to tell.
         if (members.stream().noneMatch(member -> member.card() != null)) return;
 
+        if (party == null && members.size() > 32) {
+            List<Session> modern = members.stream().filter(m -> m.social.rooms(m)).toList();
+            publish(modern, snapshot(null, members));
+            AdminService.roster(members, modern);
+            for (Session member : members) if (!member.social.rooms(member)) legacyWindow(members, member, member);
+            return;
+        }
+        publish(members, snapshot(party, members));
+        AdminService.roster(members);
+    }
+
+    private static void legacyWindow(List<Session> members, Session viewer, Session sender) {
+        List<Session> window = new ArrayList<>(members.subList(0, 30));
+        if (!window.contains(viewer)) window.add(viewer);
+        if (!window.contains(sender)) window.add(sender);
+        for (int i = 30; window.size() < 32; i++) if (!window.contains(members.get(i))) window.add(members.get(i));
+        viewer.send(snapshot(null, window));
+        AdminService.roster(window, List.of(viewer));
+    }
+
+    private static OutgoingPacket snapshot(Party party, List<Session> members) {
         OutgoingPacket packet = new OutgoingPacket(Packets.ROSTER.ordinal());
         // A city has no host.
         packet.writeInt(party == null ? 0 : party.getHost().getId());
@@ -106,8 +132,7 @@ public final class ChatRouter {
             packet.writeUnsignedByte(seat.slot());
             packet.writeUnsignedByte(seat.team());
         }
-        publish(members, packet);
-        AdminService.roster(members);
+        return packet;
     }
 
     /**
@@ -143,7 +168,7 @@ public final class ChatRouter {
                 }
 
                 // One moderation decision covers legacy, quick and extended chat.
-                if (sender.chatMuted()) {
+                if (muted(sender, format)) {
                     sender.getStats().reject(sender, "CHAT", "MUTED");
                     return;
                 }
@@ -156,7 +181,11 @@ public final class ChatRouter {
                 packet.writeInt(id);
                 packet.writeBytes(body);
                 Admin.Evidence proof = Reports.record(packet.toByteArray(), System.currentTimeMillis());
+                if (party == null) LobbyRooms.remember(sender, format, id, body, proof);
                 for (Session member : members) {
+                    if (Social.blocked(sender, member)) continue;
+                    if (party == null && members.size() > 32 && !member.social.rooms(member) && members.indexOf(sender) >= 30)
+                        legacyWindow(members, member, sender);
                     // Team chat only reaches the sender team.
                     if (channel == TEAM && party.team(member) != team) continue;
                     // Card holders get the new packet.
@@ -168,6 +197,35 @@ public final class ChatRouter {
                     else if (channel == PARTY && format == 0) member.send(new ChatPacket(sender.getId(), text));
                 }
             }
+        }
+    }
+
+    private static boolean muted(Session sender, int format) {
+        return sender.chatMuted() || format == 0 && ModerationStore.local.quickOnly(sender.getPlayerKey());
+    }
+
+    /** Only the endpoints receive a whisper. The echo identifies the addressed peer. */
+    public static void whisper(Session sender, int target, int message, String text) {
+        synchronized (PartyController.class) {
+            Session peer = SessionRegistry.get(target);
+            if (peer == null || peer == sender || peer.isAway() || !peer.social.rooms(peer) || !peer.getChannel().isActive()
+                    || sender.isAway() || sender.card() == null || peer.card() == null || muted(sender, 0) || Social.blocked(sender, peer)
+                    || !AdmissionPolicy.admitted(sender) || !AdmissionPolicy.admitted(peer)) {
+                OutgoingPacket gone = new OutgoingPacket(Packets.WHISPER.ordinal(), 0);
+                gone.writeInt(target);
+                sender.send(gone);
+                return;
+            }
+            sender.metrics.chat.increment();
+            OutgoingPacket line = new OutgoingPacket(Packets.WHISPER.ordinal(), 1);
+            line.append(sender.serialize());
+            line.writeLong(sender.getAccountId());
+            line.writeInt(target);
+            line.writeInt(message);
+            line.writeBytes(text.getBytes(StandardCharsets.UTF_8));
+            Reports.forward(peer, sender.getId(), message, Reports.record(line.toByteArray(), System.currentTimeMillis()));
+            peer.send(line);
+            sender.send(line);
         }
     }
 

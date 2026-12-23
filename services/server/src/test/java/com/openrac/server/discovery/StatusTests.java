@@ -19,6 +19,7 @@ import com.openrac.net.NetworkConstants;
 import com.openrac.net.packets.DiscRegion;
 import com.openrac.net.packets.Packets;
 import com.openrac.net.packets.model.InputBuffer;
+import com.openrac.net.packets.model.ServerDetails;
 import com.openrac.net.packets.out.HelloPacket;
 import com.openrac.net.tls.ServerTls;
 import com.openrac.server.SessionRegistry;
@@ -169,9 +170,10 @@ class StatusTests {
             server.finishAndReleaseAll();
         }
 
-        @Test
+        @ParameterizedTest
+        @CsvSource({"1", "2"})
         @DisplayName("A TLS probe does not allocate a session")
-        public void testTls(@TempDir Path data) {
+        public void testTls(int version, @TempDir Path data) {
             ServerTls tls = ServerTls.load(data);
             EmbeddedChannel server = new EmbeddedChannel(tls.secure(new ChannelInitializer<Channel>() {
                 /**
@@ -191,7 +193,7 @@ class StatusTests {
                 transfer(client, server);
                 transfer(server, client);
                 transfer(client, server);
-                client.writeOutbound(Unpooled.wrappedBuffer(new byte[]{0, 0, 0, 2, 16, 1}));
+                client.writeOutbound(Unpooled.wrappedBuffer(new byte[]{0, 0, 0, 2, 16, (byte)version}));
                 transfer(client, server);
                 transfer(server, client);
 
@@ -203,9 +205,20 @@ class StatusTests {
                 }
                 Assertions.assertEquals(frame.readableBytes() - 4, frame.readInt());
                 Assertions.assertEquals(16, frame.readUnsignedByte());
-                Assertions.assertEquals(1, frame.readUnsignedByte());
-                frame.readUnsignedByte();
-                Assertions.assertEquals(before, frame.readInt());
+                Assertions.assertEquals(version, frame.readUnsignedByte());
+                if (version == 1) {
+                    frame.readUnsignedByte();
+                    Assertions.assertEquals(before, frame.readInt());
+                } else {
+                    byte[] bytes = new byte[frame.readableBytes()];
+                    frame.readBytes(bytes);
+                    InputBuffer info = new InputBuffer(bytes);
+                    info.readString();
+                    Assertions.assertFalse(info.readString().isBlank());
+                    Assertions.assertEquals(before, info.readInt());
+                    Assertions.assertEquals(0, info.readInt());
+                    Assertions.assertEquals(Status.details(), ServerDetails.read(info));
+                }
                 frame.release();
                 Assertions.assertEquals(before, SessionRegistry.getCount());
             } finally {

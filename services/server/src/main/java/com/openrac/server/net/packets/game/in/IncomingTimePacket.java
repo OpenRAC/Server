@@ -5,6 +5,7 @@ import com.openrac.net.packets.out.TimePacket;
 import com.openrac.server.Session;
 import com.openrac.server.net.Connection;
 import com.openrac.server.net.packets.model.IncomingPacket;
+import com.openrac.server.party.ScorePings;
 import com.openrac.utils.Clock;
 
 /**
@@ -37,6 +38,7 @@ public class IncomingTimePacket extends IncomingPacket {
         }
         TimePacket reply = new TimePacket(mark, now);
         if (session.filters()) reply.writeLong(session.latency.challenge(now));
+        ScorePings.append(session, reply, now);
         session.send(reply);
     }
 }

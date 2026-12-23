@@ -69,7 +69,15 @@ class Client extends EmbeddedPeer {
      */
 
     InputBuffer readGreeting() {
-        id = receive(Packets.HELLO).readInt();
+        InputBuffer hello = receive(Packets.HELLO);
+        id = hello.readInt();
+        Session session = SessionRegistry.get(id);
+        if (session != null && session.getChannel() == channel && session.adminProtocol()) {
+            Assertions.assertEquals(1, hello.readUnsignedByte());
+            Assertions.assertEquals(Constants.MIN_CLIENT_PROTOCOL, hello.readUnsignedShort());
+            Assertions.assertEquals(Constants.MAX_CLIENT_PROTOCOL, hello.readUnsignedShort());
+        }
+        Assertions.assertEquals(0, hello.size());
 
         InputBuffer udp = receive(Packets.UDP);
 

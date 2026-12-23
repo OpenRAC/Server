@@ -20,6 +20,17 @@ public class PostgresAccountStore implements AccountStore {
 
     private final Sql sql;
 
+    /** @return Only pairs with both accounts already bound. */
+    @Override
+    public List<Friendship> friendships() {
+        return sql.queryAll("""
+                SELECT f.first_id, f.second_id FROM legacy_friendships f
+                JOIN accounts a ON a.id = f.first_id AND a.player_key IS NOT NULL
+                JOIN accounts b ON b.id = f.second_id AND b.player_key IS NOT NULL
+                ORDER BY f.first_id, f.second_id
+                """, row -> new Friendship(row.getLong(1), row.getLong(2)));
+    }
+
     /** @return The social store paired with this account directory. */
 
     @Override

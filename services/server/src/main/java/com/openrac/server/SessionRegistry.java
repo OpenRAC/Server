@@ -75,6 +75,12 @@ public class SessionRegistry {
         return sessions.get(id);
     }
 
+    /** @return Whether another active login has already replaced a held identity. */
+    public static boolean replaced(Session held) {
+        return !held.getPlayerKey().isEmpty() && sessions.values().stream()
+                .anyMatch(s -> s != held && held.getPlayerKey().equals(s.getPlayerKey()));
+    }
+
     /** @return Connected sessions and slots awaiting resume, once each. */
 
     public static List<Session> members() {

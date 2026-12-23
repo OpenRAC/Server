@@ -44,12 +44,18 @@ public class IncomingPartyPacket extends IncomingPacket {
         Opcodes.Party opcode = Opcodes.Party.get(payload.readUnsignedByte());
 
         Session session = connection.getSession();
-        if (opcode != Opcodes.Party.CHANNEL2 && !AdmissionPolicy.admitted(session)) {
+        if (opcode != Opcodes.Party.CHANNEL2 && opcode != Opcodes.Party.RESUME && !AdmissionPolicy.admitted(session)) {
             AdmissionPolicy.refuse(session, Opcodes.Error.PARTY_NOT_FOUND);
             return;
         }
         if (session.filters() && (opcode == Opcodes.Party.CREATE || opcode == Opcodes.Party.FIND || opcode == Opcodes.Party.JOIN)) {
             AdmissionPolicy.refuse(session, Opcodes.Error.POLICY_CHANGED);
+            return;
+        }
+        // Verified identities share the same cooldown across old and new clients.
+        if (!session.getPlayerKey().isEmpty() && (opcode == Opcodes.Party.CREATE || opcode == Opcodes.Party.FIND || opcode == Opcodes.Party.JOIN)
+                && !AdmissionPolicy.begin(session, com.openrac.utils.Clock.now())) {
+            AdmissionPolicy.refuse(session, Opcodes.Error.PARTY_NOT_FOUND);
             return;
         }
         switch (opcode) {
@@ -183,7 +189,9 @@ public class IncomingPartyPacket extends IncomingPacket {
 
     private void handleResume(Connection connection, InputBuffer payload) {
         Session session = connection.getSession();
-        Session held = PartyController.resume(session, payload.readString().toUpperCase(Locale.ROOT), payload.readInt(), payload.readLong());
+        String code = payload.readStrictString(6).toUpperCase(Locale.ROOT);
+        if (payload.size() != 12) throw new java.nio.BufferUnderflowException();
+        Session held = PartyController.resume(session, code, payload.readInt(), payload.readLong());
 
         // A slot given up on, or a token not this player's.
         if (held == null) AdmissionPolicy.refuse(session, Opcodes.Error.RESUME_REFUSED);

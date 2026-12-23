@@ -24,6 +24,18 @@ dependencies {
 }
 
 tasks {
+    // The operator fixture loads its own process-wide identity and private storage.
+    val testOperator = register<Test>("testOperator") {
+        testClassesDirs = sourceSets.test.get().output.classesDirs
+        classpath = sourceSets.test.get().runtimeClasspath
+        include("**/OperatorTests.class")
+    }
+
+    named<Test>("test") {
+        exclude("**/OperatorTests.class")
+        dependsOn(testOperator)
+    }
+
     // Run from the repository root, where the .env files are.
     named<JavaExec>("run") {
         workingDir = rootProject.projectDir
@@ -40,9 +52,11 @@ tasks {
     }
 
     // One jar with every dependency inside, run by scripts/run_server.sh.
-    register("buildServerJar") {
+    register<Copy>("buildServerJar") {
         group = "build"
         description = "Builds the server jar."
         dependsOn(shadowJar)
+        from(rootProject.file(".env.defaults"))
+        into(layout.buildDirectory.dir("libs"))
     }
 }

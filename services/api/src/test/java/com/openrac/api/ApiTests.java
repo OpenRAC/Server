@@ -4,6 +4,12 @@ import at.favre.lib.crypto.bcrypt.BCrypt;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import io.netty.buffer.Unpooled;
+import io.netty.channel.embedded.EmbeddedChannel;
+import io.netty.handler.codec.http.DefaultFullHttpRequest;
+import io.netty.handler.codec.http.FullHttpResponse;
+import io.netty.handler.codec.http.HttpMethod;
+import io.netty.handler.codec.http.HttpVersion;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
@@ -20,7 +26,10 @@ import com.openrac.identity.PlayerKeys;
 import com.openrac.identity.ServerKey;
 import com.openrac.net.packets.DiscRegion;
 import com.openrac.net.packets.MatchState;
+import com.openrac.net.packets.Packets;
 import com.openrac.net.packets.model.Admin;
+import com.openrac.net.packets.model.InputBuffer;
+import com.openrac.net.packets.model.OutgoingPacket;
 import com.openrac.net.packets.model.Roles;
 
 import java.security.KeyPairGenerator;
@@ -45,6 +54,23 @@ class ApiTests {
     private Router router;
     private Sql sql;
     private String auth = "";
+
+    @Test
+    @DisplayName("Only submitted evidence can show a private message")
+    void testWhisperReceipt() {
+        OutgoingPacket echo = new OutgoingPacket(Packets.WHISPER.ordinal(), 1);
+        echo.writeInt(3);
+        echo.writeString("Sender");
+        echo.writeLong(4);
+        echo.writeInt(5);
+        echo.writeInt(6);
+        echo.writeBytes("Hello".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        byte[] frame = echo.toByteArray();
+        Assertions.assertNull(ChatText.read(new InputBuffer(frame), 128));
+        Assertions.assertEquals("Whisper · Session 3 · Hello", ChatText.describe(java.util.Base64.getEncoder().encodeToString(frame)));
+        frame[6] = 1;
+        Assertions.assertEquals("Unreadable receipt", ChatText.describe(java.util.Base64.getEncoder().encodeToString(frame)));
+    }
 
     @BeforeEach
     void prepare() throws Exception {
@@ -260,7 +286,11 @@ class ApiTests {
             String stored = sql.queryOne("SELECT token_hash FROM admin_sessions", row -> row.getString(1));
             Assertions.assertTrue(Factors.equal(PlayerKeys.hash(auth.substring(7)), stored));
             Assertions.assertEquals("owner", get("auth/me").get("role").getAsString());
-            clock.now += 1_800_000;
+            router.live.poll();
+            clock.now += 1_799_000;
+            Assertions.assertEquals(200, router.handle("GET", "/v1/sessions/live", PEER, auth, false, "", false).status());
+            Assertions.assertEquals(200, router.handle("GET", "/v1/events/stream", PEER, auth, false, "").status());
+            clock.now += 1000;
             request(401, "GET", "auth/me", null);
             sql.update("UPDATE admin_sessions SET issued = ?, touched = ?", clock.now - 43_200_000, clock.now);
             request(401, "GET", "auth/me", null);
@@ -352,6 +382,10 @@ class ApiTests {
             Assertions.assertDoesNotThrow(() -> AdminService.target(sql, owner, 2, second));
             AdminService.assign(sql, second, 1, Roles.OWNER);
             sql.update("INSERT INTO admin_roles VALUES (?, ?, ?, ?)", 2, "OWNER", null, System.currentTimeMillis());
+            Admin.Policy policy = com.openrac.hub.admin.Policies.load(sql);
+            Assertions.assertEquals(Roles.OWNER, policy.forScope(second).protection(2));
+            Assertions.assertEquals(Roles.PLAYER, policy.forScope(second).role(2));
+            Assertions.assertEquals(Roles.PLAYER, policy.forScope("").protection(2));
             Assertions.assertEquals("FORBIDDEN", AdminService.accept(sql, game(second, Admin.Operation.KICK, "", List.of()), System.currentTimeMillis()));
         }
 
@@ -373,6 +407,18 @@ class ApiTests {
             Assertions.assertEquals(10, saved.get("reporterSession").getAsInt());
             Assertions.assertEquals(20, saved.get("subjectSession").getAsInt());
             Assertions.assertFalse(get("audit").toString().contains(proof.record()));
+            Assertions.assertEquals("PENDING", saved.get("status").getAsString());
+            String path = "reports/" + saved.get("id").getAsString() + "/review";
+            Map<String, String> verdict = Map.of("decision", "accept", "reason", "Confirmed");
+            role(Role.MODERATOR);
+            request(403, "POST", path, verdict);
+            role(Role.ADMIN);
+            sql.update("UPDATE player_reports SET reporter = 1");
+            request(403, "POST", path, verdict);
+            sql.update("UPDATE player_reports SET reporter = 0, subject = 2");
+            Assertions.assertEquals("REPORT_ACCEPT", post(path, verdict).get("status").getAsString());
+            request(409, "POST", path, Map.of("decision", "dismiss", "reason", "Duplicate"));
+            Assertions.assertEquals("REPORT_ACCEPT", get("reports").getAsJsonArray("items").get(0).getAsJsonObject().get("status").getAsString());
             role(Role.VIEWER);
             request(403, "GET", "reports", null);
             AdminService.expire(sql, now + 90 * AdminService.DAY);
@@ -763,6 +809,148 @@ class ApiTests {
         @Override
         public Instant instant() {
             return Instant.ofEpochMilli(now);
+        }
+    }
+
+    @Nested
+    @DisplayName("Embedded admin page")
+    class BrowserTests {
+        private String cookies = "";
+        private String csrf = "";
+
+        /** Send through the browser adapter and capture cookies as a browser would. */
+
+        private String exchange(int status, String path, Object fields, boolean web) {
+            EmbeddedChannel channel = new EmbeddedChannel(new HttpHandler(router, Runnable::run, new java.util.concurrent.Semaphore(2), web));
+            HttpMethod method = fields == null ? HttpMethod.GET : HttpMethod.POST;
+            String body = fields == null ? "" : Router.json.toJson(fields);
+            DefaultFullHttpRequest req = new DefaultFullHttpRequest(HttpVersion.HTTP_1_1, method, path,
+                    Unpooled.copiedBuffer(body, java.nio.charset.StandardCharsets.UTF_8));
+            req.headers().set("Content-Type", "application/json").set("Cookie", cookies).set("X-OpenRAC-Admin", "1");
+            if (!csrf.isEmpty()) req.headers().set("X-CSRF-Token", csrf);
+
+            channel.writeInbound(req);
+            FullHttpResponse response = channel.readOutbound();
+            try {
+                Assertions.assertEquals(status, response.status().code(), path);
+                Assertions.assertTrue(response.headers().get("Content-Security-Policy").contains("frame-ancestors 'none'"));
+                Assertions.assertEquals("no-store", response.headers().get("Cache-Control"));
+                String cookie = response.headers().get("Set-Cookie");
+                if (cookie != null) {
+                    Assertions.assertTrue(cookie.contains("Secure; HttpOnly; SameSite=Strict"));
+                    cookies += (cookies.isEmpty() ? "" : "; ") + cookie.split(";", 2)[0];
+                }
+                return response.content().toString(java.nio.charset.StandardCharsets.UTF_8);
+            } finally {
+                response.release();
+                channel.finishAndReleaseAll();
+            }
+        }
+
+        private JsonObject browser(int status, String path, Object fields) {
+            return JsonParser.parseString(exchange(status, "/admin/api/" + path, fields, true)).getAsJsonObject();
+        }
+
+        @Test
+        @DisplayName("The panel uses local scripts, a session-bound CSRF token and API grants")
+        void testPanel() {
+            Assertions.assertTrue(exchange(200, "/admin/", null, true).contains("/admin/admin.js"));
+            String script = exchange(200, "/admin/admin.js", null, true);
+            for (String sink : List.of("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "localStorage", "sessionStorage"))
+                Assertions.assertFalse(script.contains(sink));
+            exchange(404, "/admin/../admin.js", null, true);
+            Map<String, String> credentials = Map.of("username", "Operator", "password", password);
+            browser(403, "auth/login", credentials);
+            String anonymous = JsonParser.parseString(exchange(200, "/admin/csrf", null, true)).getAsJsonObject().get("csrf").getAsString();
+            csrf = anonymous;
+            JsonObject challenge = browser(200, "auth/login", credentials);
+            JsonObject signed = browser(200, "auth/totp/setup", Map.of("challenge", challenge.get("challenge").getAsString(),
+                    "code", Factors.code(seed(challenge), clock.millis() / 30_000)));
+            Assertions.assertFalse(signed.has("token"));
+            Assertions.assertEquals(10, signed.getAsJsonArray("recoveryCodes").size());
+            browser(403, "auth/logout", Map.of());
+            csrf = signed.get("csrf").getAsString();
+            Assertions.assertNotEquals(anonymous, csrf);
+            Assertions.assertEquals("owner", browser(200, "auth/me", null).get("role").getAsString());
+            exchange(401, "/v1/auth/me", null, false);
+            role(Role.VIEWER);
+            browser(403, "reports", null);
+            browser(403, "events/stream?chat=true", null);
+            browser(403, "players/2/mute", Map.of("duration", 60));
+            browser(200, "auth/logout", Map.of());
+            browser(401, "auth/me", null);
+        }
+
+        @Test
+        @DisplayName("Browser projection preserves long ids and readable evidence")
+        void testProjection() {
+            Panel panel = new Panel(new io.netty.handler.codec.http.DefaultHttpHeaders());
+            String payload = Router.json.toJson(Map.of("account", 999999999999999999L,
+                    "items", List.of(Map.of("digest", "hash", "record", "AA=="))));
+            Panel.Asset asset = panel.response("/v1/reports", new Router.Response(200, payload));
+            JsonObject body = JsonParser.parseString(new String(asset.bytes(), java.nio.charset.StandardCharsets.UTF_8)).getAsJsonObject();
+            Assertions.assertTrue(body.getAsJsonPrimitive("account").isString());
+            Assertions.assertEquals("999999999999999999", body.get("account").getAsString());
+            Assertions.assertEquals("Unknown receipt", body.getAsJsonArray("items").get(0).getAsJsonObject().get("description").getAsString());
+        }
+
+        @Test
+        @DisplayName("Tabs share one sampler and only opted-in channels receive live chat")
+        void testStreamLifetime() throws Exception {
+            EmbeddedChannel overview = new EmbeddedChannel();
+            EmbeddedChannel messages = new EmbeddedChannel();
+            java.util.concurrent.CountDownLatch started = new java.util.concurrent.CountDownLatch(1);
+            java.util.concurrent.CountDownLatch resume = new java.util.concurrent.CountDownLatch(1);
+            try (java.util.concurrent.ScheduledThreadPoolExecutor executor = new java.util.concurrent.ScheduledThreadPoolExecutor(1)) {
+                // Hold the worker so the queue count is deterministic.
+                executor.setRemoveOnCancelPolicy(true);
+                executor.submit(() -> {
+                    started.countDown();
+                    resume.await();
+                    return null;
+                });
+                try {
+                    started.await();
+                    router.live.pulse.configure(executor, null, false);
+                    Assertions.assertEquals(0, executor.getQueue().size());
+                    router.live.subscribe(overview, "viewer", false);
+                    router.live.subscribe(messages, "operator", true);
+                    Assertions.assertEquals(1, executor.getQueue().size());
+                    router.live.chat(new LiveFeed.Line("Player", "", 0, "<b>hello</b>"));
+                    Assertions.assertEquals(1, overview.outboundMessages().size());
+                    Assertions.assertEquals(2, messages.outboundMessages().size());
+                    messages.finishAndReleaseAll();
+                    Assertions.assertFalse(router.live.watchingChat());
+                    Assertions.assertEquals(1, executor.getQueue().size());
+                    overview.finishAndReleaseAll();
+                    Assertions.assertEquals(0, executor.getQueue().size());
+                    Assertions.assertFalse(router.live.watching());
+                } finally {
+                    router.live.pulse.stop();
+                    resume.countDown();
+                    overview.finishAndReleaseAll();
+                    messages.finishAndReleaseAll();
+                }
+            }
+        }
+
+        @Test
+        @DisplayName("Private metrics require opt-in and count each committed event once")
+        void testMetrics() {
+            exchange(404, "/metrics", null, false);
+            try (java.util.concurrent.ScheduledExecutorService executor = java.util.concurrent.Executors.newSingleThreadScheduledExecutor()) {
+                router.live.pulse.configure(executor, null, true);
+                router.live.poll();
+                router.live.poll();
+                String result = exchange(200, "/metrics", null, false);
+                Assertions.assertTrue(result.contains("openrac_players 1\n"));
+                Assertions.assertTrue(result.contains("openrac_games 1\n"));
+                Assertions.assertTrue(result.contains("openrac_drops_total 5\n"));
+                Assertions.assertTrue(result.contains("openrac_flags_total 1\n"));
+                Assertions.assertFalse(result.contains(PEER));
+                exchange(404, "/metrics", null, true);
+                router.live.pulse.stop();
+            }
         }
     }
 

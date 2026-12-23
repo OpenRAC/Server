@@ -129,6 +129,12 @@ public final class NameLog implements AutoCloseable {
         return certificates.path(device);
     }
 
+    /** Check historical signatures without granting a directory name or active membership. */
+    public static boolean delegated(String path, String authority, String root, String device) {
+        Profile signer = Certificates.offline(path, authority);
+        return signer.root().equals(root) && signer.devices().contains(device);
+    }
+
     /**
      * @param proof A verified challenge answer.
      * @return The authorized player or null for a revoked or unknown device.

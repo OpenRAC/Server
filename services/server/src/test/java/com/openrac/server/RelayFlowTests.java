@@ -181,30 +181,31 @@ public class RelayFlowTests {
         @Test
         @DisplayName("Movement past its rate is dropped and counted, and the sender stays")
         public void testReplaceable() {
-            Client[] party = pair();
-            int count = Constants.RELAY_BURST + 10;
-
-            for (int i = 0; i < count; i++) party[0].send(new RelayPacket(NetworkConstants.BROADCAST, movement(0, i)));
-
-            int got = party[1].receiveRelays().size();
-
-            Assertions.assertTrue(got >= Constants.RELAY_BURST && got < count);
-            Assertions.assertEquals(count - got, stats(party[0]).getDrops(DropReason.RATE));
-            Assertions.assertTrue(party[0].channel.isActive());
+            checkMovement(tag -> movement(0, tag));
         }
 
         @Test
         @DisplayName("Typed movement without reliable flags is replaceable like plain movement")
         public void testTypedReplaceable() {
+            checkMovement(tag -> typedMovement(0, tag));
+        }
+
+        private void checkMovement(java.util.function.IntFunction<byte[]> frame) {
             Client[] party = pair();
-            int count = Constants.RELAY_BURST + 10;
+            RelayStats sender = stats(party[0]);
+            int sent = 0;
+            // Credits refill while the pipeline runs. Stop before the independent flood limit.
+            while (sender.getDrops(DropReason.RATE) < 10 && sent < Constants.RELAY_FLOOD_BURST) {
+                party[0].send(new RelayPacket(NetworkConstants.BROADCAST, frame.apply(sent)));
+                sent++;
+            }
 
-            for (int i = 0; i < count; i++) party[0].send(new RelayPacket(NetworkConstants.BROADCAST, typedMovement(0, i)));
-
-            int got = party[1].receiveRelays().size();
-
-            Assertions.assertTrue(got >= Constants.RELAY_BURST && got < count);
-            Assertions.assertEquals(count - got, stats(party[0]).getDrops(DropReason.RATE));
+            int received = party[1].receiveRelays().size();
+            Assertions.assertTrue(received >= Constants.RELAY_BURST);
+            Assertions.assertEquals(10, sender.getDrops(DropReason.RATE));
+            Assertions.assertEquals(0, sender.getDrops(DropReason.FLOOD));
+            Assertions.assertEquals(sent, received + sender.getDrops(DropReason.RATE));
+            Assertions.assertTrue(party[0].channel.isActive());
         }
 
         @Test

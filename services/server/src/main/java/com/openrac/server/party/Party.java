@@ -57,8 +57,28 @@ public class Party {
     private final Flags flags = new Flags(Environment.getBoolean("FAIRPLAY_AFK", false));
     private final VoiceRouter voice = new VoiceRouter();
     private final Map<Integer, Admin.Participant> participants = new HashMap<>();
+    private final Set<String> startingKeys = new HashSet<>();
+    private final Map<String, Long> hostActions = new HashMap<>();
     private long started;
     private final long created = System.currentTimeMillis();
+    private final String reportGroup = java.util.UUID.randomUUID().toString();
+
+    /**
+     * @return Unique report group, independent of reusable party codes.
+     */
+
+    public String reportGroup() {
+        return reportGroup;
+    }
+
+    /**
+     * @return The current movement generation, or zero while staging.
+     */
+
+    public synchronized int generation() {
+        return stateGeneration;
+    }
+
     private final String code;
     private volatile Session host; // Read from other members' threads, written under the party lock.
     private final String description;
@@ -66,7 +86,8 @@ public class Party {
     IntegrityRound integrity; // Under the party lock for one started match.
     private volatile MatchTracker match;
     private int epoch; // One more at each change of host.
-    private volatile byte[] advert = new byte[0]; // Opaque to the server, set by the host.
+    private volatile byte[] advert = new byte[0];
+    private volatile int admissionSize;
     private final Rac3Relay gameRelay;
     private final int size; // Game slots it holds: what its host asked for, within its family's.
     private volatile MatchState state = MatchState.STAGING; // As the host last said.
@@ -77,9 +98,44 @@ public class Party {
     private final List<Session> members = new CopyOnWriteArrayList<>();
     private static final AtomicInteger revisions = new AtomicInteger();
     final int creator;
+    final String creatorIdentity;
+    final String creatorAddress;
     PartyPolicy policy = PartyPolicy.OPEN;
     boolean versioned;
+    boolean extendedPolicy;
     int revision = revisions.incrementAndGet();
+    private final Set<String> textMutes = ConcurrentHashMap.newKeySet();
+    private final Set<String> voiceMutes = ConcurrentHashMap.newKeySet();
+
+    /**
+     * Retains a mute through host migration and rejoins.
+     * @param target Affected member.
+     * @param microphone True for voice, false for text.
+     */
+
+    public void mute(Session target, boolean microphone) {
+        (microphone ? voiceMutes : textMutes).add(AdmissionPolicy.identity(target));
+    }
+
+    /**
+     * @param target Current member.
+     * @param microphone True for voice, false for text.
+     * @return Whether the creator muted this member in this game.
+     */
+
+    public boolean muted(Session target, boolean microphone) {
+        Set<String> muted = microphone ? voiceMutes : textMutes;
+        return !muted.isEmpty() && muted.contains(AdmissionPolicy.identity(target));
+    }
+
+    /**
+     * @return Voice mode selected by the creator or the legacy open default.
+     */
+
+    public int voicePolicy() {
+        return extendedPolicy ? policy.voice() : 1;
+    }
+
     private final Set<String> kicked = new HashSet<>(); // Only touched under the controller's lock.
     private final Set<Integer> declined = new HashSet<>(); // Only touched under the controller's lock.
     private List<Integer> successors = List.of(); // Only touched under the controller's lock.
@@ -98,10 +154,13 @@ public class Party {
     public Party(String code, Session host, String description, String family, int size) {
         this.code = code;
         creator = host.getId();
+        creatorIdentity = AdmissionPolicy.identity(host);
+        creatorAddress = com.openrac.net.packets.model.Admin.address(host.getChannel().remoteAddress());
         this.host = host;
         this.description = description;
         this.family = family;
         this.size = size;
+        admissionSize = size;
         // Only RAC3 families have relay rules to enforce.
         this.gameRelay = switch (family) {
             case "rac3-60-1", "rac3-pal-1", "rac3-ntsc-1" -> new Rac3Relay(this);
@@ -129,6 +188,25 @@ public class Party {
         if (flags.idle(member, seats(), System.nanoTime())) return PartyController.KickReason.HOST_IDLE;
 
         return PartyController.KickReason.HOST;
+    }
+
+    /** Record only discretionary kicks, never removal by a server operator or an idle timeout. */
+    synchronized void hostAction(Session actor, long now) {
+        if (state != MatchState.STARTED || host != actor) return;
+        if (!actor.getPlayerKey().isEmpty()) hostActions.put(AdmissionPolicy.identity(actor), now);
+        if (match != null) match.hostAction(actor, now);
+    }
+
+    synchronized void useIdleRule() {
+        flags.enableIdle();
+    }
+
+    synchronized boolean unstableHost(long now) {
+        return state == MatchState.STARTED && flags.unstable(host, now);
+    }
+
+    synchronized boolean removeIdle(Session target, long now) {
+        return policy.removeIdle() && state == MatchState.STARTED && !target.isAway() && flags.idle(target, seats(), now);
     }
 
     /** Serialize observations with departures, migration and validated seat assignments. */
@@ -239,6 +317,8 @@ public class Party {
         if (gameRelay != null && !gameRelay.accept(sender, target, data)) return false;
 
         observeMovement(sender, frame);
+        if (stateGeneration != 0 && frame.getChannel() == RoomChannel.PLAYER_STATE_STREAM && reaches(sender, target))
+            sender.reports.movement(stateGeneration, data, System.currentTimeMillis());
         // A kinds frame marks its sender as speaking typed frames.
         if (gameRelay != null && frame.getKind() == RelayKind.KINDS) typed.add(sender);
 
@@ -290,6 +370,8 @@ public class Party {
         if (!window.accept(state.sequence(), (int) (frame.getKey() & 1))) return DropReason.STALE;
 
         observeMovement(sender, frame);
+        if (stateGeneration != 0 && frame.getChannel() == RoomChannel.PLAYER_STATE_STREAM && reaches(sender, target))
+            sender.reports.movement(stateGeneration, data, System.currentTimeMillis());
         RelayState.Delivery delivery = state.new Delivery(frame, data);
         boolean paired = sender == host && gameRelay.pendingPair();
         recipients(sender, target, member -> delivery.send(member, typed.contains(member), paired));
@@ -415,6 +497,7 @@ public class Party {
     }
 
     synchronized void remove(Session session, Opcodes.Participation reason) {
+        if (reason == Opcodes.Participation.LEFT || reason == Opcodes.Participation.AWAY) hostAction(session, Clock.now());
         if (match != null) match.leave(session, reason, Clock.now());
         // Seats and votes must forget the leaver.
         if (gameRelay != null) gameRelay.leave(session);
@@ -554,6 +637,20 @@ public class Party {
         Admin.Room room = snapshot();
         Telemetry.complete(this, new Admin.Completed(family, room.map(), room.mode(), (System.nanoTime() - started) / 1_000_000L,
                 List.copyOf(participants.values())));
+        if (participants.size() > 1 && room.map() >= 40 && room.map() <= 55) {
+            Set<String> played = new HashSet<>();
+            // Short games can incur a loss without unlocking free chat.
+            if (System.nanoTime() - started >= 30_000_000_000L) {
+                for (Session member : members) {
+                    String key = AdmissionPolicy.identity(member);
+                    if (startingKeys.contains(key) && !member.isAway()) played.add(key);
+                }
+            }
+            hostActions.values().removeIf(at -> Clock.now() - at > 60_000);
+            com.openrac.server.moderation.ModerationStore.local.completed(played, hostActions.keySet());
+        }
+        startingKeys.clear();
+        hostActions.clear();
         participants.clear();
     }
 
@@ -702,7 +799,12 @@ public class Party {
      */
 
     public void setAdvert(byte[] advert) {
+        admissionSize = gameRelay != null && advert.length != 0 ? Rac3Advert.limit(advert, size) : size;
         this.advert = advert;
+    }
+
+    int admissionSize() {
+        return admissionSize;
     }
 
     /**
@@ -719,7 +821,10 @@ public class Party {
 
                 started = System.nanoTime();
                 startResults();
-                for (Session member : members) record(member);
+                for (Session member : members) {
+                    record(member);
+                    if (!member.getPlayerKey().isEmpty()) startingKeys.add(AdmissionPolicy.identity(member));
+                }
             } else finish();
         }
 
@@ -858,14 +963,16 @@ public class Party {
 
     public OutputBuffer serializeListingWithAdvert() {
         OutputBuffer buffer = serializeListing();
+        appendAdvert(buffer);
+        return buffer;
+    }
 
+    void appendAdvert(OutputBuffer buffer) {
         // One read, as the host may replace it meanwhile.
         byte[] bytes = advert;
 
         buffer.writeShort((short) bytes.length);
         buffer.writeBytes(bytes);
-
-        return buffer;
     }
 
     /**

@@ -6,6 +6,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
+import com.openrac.net.NetworkConstants;
 import com.openrac.net.packets.Opcodes;
 import com.openrac.net.packets.Packets;
 import com.openrac.net.packets.out.ErrorPacket;
@@ -36,10 +37,21 @@ public class AdmissionPolicyTests {
         }
 
         @Test
+        @DisplayName("Extended clients cannot omit their mod declaration")
+        void requireDeclaration() {
+            EmbeddedChannel channel = new EmbeddedChannel();
+            Assertions.assertFalse(AdmissionPolicy.admit(channel, new InputBuffer(new byte[0]), NetworkConstants.CLIENT_EXTENDED));
+            ErrorPacket error = channel.readOutbound();
+            Assertions.assertEquals(Opcodes.Error.MODS, error.getReason());
+            Assertions.assertFalse(channel.isActive());
+            channel.finishAndReleaseAll();
+        }
+
+        @Test
         @DisplayName("A mod declaration gets the MODS error and a close")
         void testRefusesBeforeLogin() {
             EmbeddedChannel channel = new EmbeddedChannel();
-            Assertions.assertFalse(AdmissionPolicy.admit(channel, new InputBuffer(new byte[]{0, 0})));
+            Assertions.assertFalse(AdmissionPolicy.admit(channel, new InputBuffer(new byte[]{0, 0}), 0));
             ErrorPacket error = channel.readOutbound();
             InputBuffer reply = new InputBuffer(error.toByteArray());
             Assertions.assertEquals(Packets.ERROR.ordinal(), reply.readUnsignedByte());

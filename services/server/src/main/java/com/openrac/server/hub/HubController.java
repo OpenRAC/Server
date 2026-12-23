@@ -16,6 +16,8 @@ import io.netty.handler.ssl.SslHandler;
 import io.netty.util.AttributeKey;
 
 import com.openrac.net.packets.model.Admin;
+import com.openrac.net.packets.model.ServerDetails;
+import com.openrac.server.discovery.Status;
 import com.openrac.net.packets.out.AdminPacket;
 import com.openrac.system.Environment;
 import com.openrac.net.netty.PacketChannelInitializer;
@@ -348,6 +350,7 @@ public class HubController {
         if (link != channel) return;
 
         extensions = bits;
+        if ((bits & ServerDetails.CAPABILITY) != 0) link.writeAndFlush(getStatus());
         // The menu set is static for the lifetime of this process.
         if ((bits & Admin.UI_DESCRIPTIONS) != 0) AdminPacket.send(link, Admin.Op.MENUS, UiController.menus());
     }
@@ -397,7 +400,7 @@ public class HubController {
     public static OutgoingPacket getRegistration() {
         RegisterPacket registration = new RegisterPacket(Constants.REGION_KEY, Constants.REGION.name(), Constants.REGION_HOST, Constants.PORT,
                 SessionRegistry.getCount(), Constants.SERVER_NAME);
-        int bits = Admin.TELEMETRY_V1 | Admin.UI_DESCRIPTIONS;
+        int bits = Admin.TELEMETRY_V1 | Admin.UI_DESCRIPTIONS | ServerDetails.CAPABILITY;
         // Only opted-in regions can receive the hub's private projections.
         if (RegionAdmin.enabled()) {
             bits |= Admin.ACTIONS | Admin.GAME_ACTIONS;
@@ -414,7 +417,9 @@ public class HubController {
      */
 
     public static OutgoingPacket getStatus() {
-        return new HubPacket(SessionRegistry.getCount(), PartyController.getCount());
+        HubPacket packet = new HubPacket(SessionRegistry.getCount(), PartyController.getCount());
+        if ((extensions & ServerDetails.CAPABILITY) != 0) Status.details().write(packet);
+        return packet;
     }
 
     /**

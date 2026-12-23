@@ -6,6 +6,7 @@ import com.openrac.hub.servers.ServerController;
 import com.openrac.net.packets.Opcodes;
 import com.openrac.net.packets.Packets;
 import com.openrac.net.packets.model.InputBuffer;
+import com.openrac.net.packets.model.ServerDetails;
 
 /**
  * Starts a client's watch on the server list.
@@ -37,6 +38,9 @@ public class IncomingServersPacket extends IncomingPacket {
             return;
         }
 
-        ServerController.watch(connection.getChannel());
+        if (payload.size() > 0) payload.readStrictString(32);
+        boolean extended = payload.size() == 1 && payload.readUnsignedByte() == ServerDetails.VERSION;
+        if (payload.size() != 0) connection.reject("sent an invalid watch");
+        else ServerController.watch(connection.getChannel(), extended);
     }
 }

@@ -1,8 +1,11 @@
 # Multiplayer administration
 
-The API serves [the v1 contract](api/openapi.yaml) over TLS 1.3. Only the server side of the
-panel should connect. Start one API per hub. A poller consumes the hub's event cursor and
-maintains the historical tables. The game server is independent of PostgreSQL.
+The embedded admin page and [private v1 API](api/openapi.yaml) have separate TLS 1.3 listeners.
+Both use the same authorization, rate limits and audit log. Start one API per hub. A poller
+consumes the hub's event cursor and maintains the historical tables. The game server
+can run without PostgreSQL.
+
+For game menus, private region policy and list publishing, see [In-game moderation](game-moderation.md).
 
 ## One machine
 
@@ -12,14 +15,79 @@ Use an access-controlled credential file or the service manager's secret store. 
 out of command lines and logs.
 
 ```sh
-./gradlew :api:buildApiJar :server:buildServerJar :hub:buildHubJar
-./scripts/run_server.sh --mode all
+./gradlew --max-workers=4 :api:runAdmin
 ```
 
 This starts a hub, an opted-in game server and the API on `127.0.0.1:7180`. Registration and
 admin traffic use real TLS connections over loopback. The local hub trusts this process's
 API identity and verifies a process-local region credential. No public port is needed for
 operator access. Use `GET /v1/health` to check the API, DB and hub individually.
+
+Register an account with this hub. In another terminal at the repository root run
+`./scripts/admin.sh grant account-name owner` with that name. See [First owner and roles](#first-owner-and-roles)
+for password setup. Open **https://127.0.0.1:7771/admin/** on the server machine.
+Use the hub username and admin password. Enter the displayed setup key in an authenticator,
+enter its current six digits and save all ten recovery codes offline. The next sign-in takes
+a fresh authenticator code or a single recovery code.
+
+Both listeners use the API certificate. For the generated certificate compare the SHA-256
+fingerprint in the browser with the output below on the server. Trust the verified public
+certificate in your local browser or supply a trusted chain and private key using
+`TLS_CERT` and `TLS_KEY`. The generated leaf covers localhost, 127.0.0.1 and ::1.
+Keep all private keys on the host.
+
+```sh
+openssl x509 -in data/tls/api/public/cert.pem -noout -fingerprint -sha256
+```
+
+The page defaults to `ADMIN_WEB_BIND=127.0.0.1` and `ADMIN_WEB_PORT=7771`. The launcher
+also uses 7771 for mod sets. The command above sets `HTTP_PORT=7772` for that store.
+Keep the store on 7771 if existing clients need it. With an unchanged `--mode all` and
+both ports set to 7771, the page moves to **https://127.0.0.1:7772/admin/**. The startup
+log prints its address. With separate processes on one host set the ports explicitly.
+
+For a packaged deployment the equivalent commands are
+
+```sh
+./gradlew --max-workers=4 :api:buildApiJar :server:buildServerJar :hub:buildHubJar
+java -Dio.netty.bootstrap.extensions=serviceload -jar services/server/build/libs/openrac-server-1.0.0.jar --mode all --http-port 7772
+```
+
+Gradle compiles strict TypeScript with a pinned build dependency. It uses installed Node
+or downloads a local distribution. The resulting page, styles and script ship in both jars.
+The browser needs only the page's origin. No JavaScript runtime or package manager is
+required on the deployed server.
+
+## Using the page
+
+- **Overview** shows current players, games, incoming and outgoing traffic, speakers and
+  the registered regions. Player and game counts cover the hub. Local measurements cover
+  the game server in the same process.
+- **Games** expands each roster for kicks. Closing ends the room. A broadcast reaches
+  everyone on the named managed server. The panel hides commands on read-only regions.
+- **Players** lists ping, self-reported platform and controls, party and time online.
+  Private cards display Hidden. A web role grants panel access. A game role applies only to the selected registration.
+  Choose the mute channel, duration and reason, or ban an account. Guest kicks use
+  the current session. The server rechecks authority before committing each change.
+- **Reports** shows pending submissions first. Expand a receipt to inspect the message
+  or party event and digest. An uninvolved admin or owner can accept or dismiss once
+  with a reason. This records a decision in the audit log. Any sanction is a separate action.
+- **Bans** adds and lifts bans. It shows subscribed issuers and their freshness.
+  Owners can subscribe and unsubscribe. **Log** pages through the audit trail.
+- **Live chat** shows accepted messages and quick replies as they arrive. Only an
+  authorized open view receives text. The tab keeps up to 80 rows and clears them when
+  leaving the view. There is no server transcript, replay or audio capture. Reports
+  separately preserve the evidence a player submits. Speakers reflect accepted voice
+  frames in the last half-second sample.
+- **Settings** lets owners change the message of the day, signups, capacity limits and
+  maintenance. Game admission passwords, locks and rules remain startup settings
+  (`SERVER_PASSWORD`, `SERVER_LOCKED` and `SERVER_RULES`).
+
+Each tab has one event stream. The last disconnect removes the traffic observers and
+stops sampling unless metrics are enabled. Hub policy synchronization, report handling,
+history and expiry continue independently. A separate API process lacks the local game
+feed. It shows unknown card fields and unavailable traffic and speakers, and has no live
+chat text. Use the combined server for the local views.
 
 ## Separate services
 
@@ -88,8 +156,8 @@ last owner.
 | Role | Additional access |
 |---|---|
 | `viewer` | Read operational resources, settings and audit with masked addresses |
-| `moderator` | Kick, notice, chat or voice mute, player notes, bans and unbans up to seven days |
-| `admin` | Longer and permanent bans, close room, drain, personal data, clan moderation and managing moderators and viewers |
+| `moderator` | Live chat, kick, notice, chat or voice mute, player notes, bans and unbans up to seven days |
+| `admin` | Longer and permanent bans, close room, drain, report decisions, personal data, clan moderation and managing moderators and viewers |
 | `owner` | Manage admins and other owners, reset another operator's factor, veto pending recoveries and edit settings |
 
 Player addresses are masked by default. A role with personal-data access receives them only when
@@ -114,8 +182,12 @@ without exceptions and a region policy receipt.
 ## Login and recovery
 
 Every mutation, including login, requires `X-OpenRAC-Admin: 1`. Send JSON using
-`Content-Type: application/json`. The panel must independently verify double-submit CSRF
-on its browser routes. Send the username and password to `POST /v1/auth/login`.
+`Content-Type: application/json`. Native clients send the username and password to
+`POST /v1/auth/login` and use a bearer after the second factor. The browser uses the
+same operations below `/admin/api/`. It first obtains a nonce cookie and a session-bound
+token from `GET /admin/csrf`. Every browser write also requires `X-CSRF-Token`. The token
+changes after login. The page keeps it in memory and never exposes the bearer to scripts.
+The private port ignores browser cookies.
 
 - `totp_setup_required` returns `challenge` and `provisioningUri`. Render the URI locally
   without a third-party QR service. Send `challenge` and the six-digit string `code` to
@@ -124,7 +196,7 @@ on its browser routes. Send the username and password to `POST /v1/auth/login`.
   `POST /v1/auth/totp`. Challenges last five minutes and are consumed on an attempt. A code
   step cannot be reused. Synchronize clocks. A second owner may reset a lost factor through
   `POST /v1/admins/{id}/totp/reset` with a reason, invalidating recovery codes and sessions.
-- Keep the resulting opaque token in a Secure, HttpOnly, SameSite=Strict cookie with
+- The page stores the opaque token in a Secure, HttpOnly, SameSite=Strict cookie with
   `Path=/admin`. The server forwards it as a bearer credential. Use `GET /v1/auth/me` for
   the account and permission list. `POST /v1/auth/logout` ends the session. The maximum
   lifetime is 12 hours and the idle deadline is 30 minutes. SSE heartbeats do not renew it.
@@ -132,19 +204,76 @@ on its browser routes. Send the username and password to `POST /v1/auth/login`.
   ten-minute window. Challenge and password requests also share a cap of 40 per name and
   100 per peer per window. Throttles and pending challenges are local to this process.
 
+## Opening a port
+
+For local use leave the firewall closed. For a private management network set
+`ADMIN_WEB_BIND` to the host's management address in `.env`, set `ADMIN_WEB_PORT` to
+an unused port and restart. Install a trusted certificate for the name you will use.
+Allow inbound TCP on that port only from operator addresses. For example, on a host
+using UFW with the page on 7771 and the operator at 192.0.2.12, run
+`sudo ufw allow from 192.0.2.12 to any port 7771 proto tcp` after substituting the real
+operator address. Keep the private JSON API port 7180 off the public network.
+
 ## Reverse proxy
+
+The [Compose override](admin/compose.yml) adds a loopback mapping on host port 7772.
+The game server keeps its existing public mod-set port. Follow [Docker Compose](#docker-compose)
+to authorize the API and [First owner and roles](#first-owner-and-roles) to grant access.
+Run the following from the repository root for local access at **https://127.0.0.1:7772/admin/**.
+
+```sh
+docker compose -f docker-compose.yml -f docs/admin/compose.yml up -d --build
+```
+
+For automatic HTTPS point a dedicated DNS name to the host and put
+`ADMIN_HOST=admin.example.org` in `.env` with that name. Allow inbound TCP 80 and 443
+for certificate issuance and HTTPS, and restrict panel access to operators at your edge.
+After the API creates its certificate, copy only its public leaf and start the optional
+[Caddy service](admin/Caddyfile). The example uses the generated upstream certificate.
+
+```sh
+mkdir -p data/admin-proxy
+docker compose cp api:/app/data/tls/api/public/cert.pem data/admin-proxy/cert.pem
+docker compose -f docker-compose.yml -f docs/admin/compose.yml --profile proxy up -d caddy
+```
+
+Open `https://admin.example.org/admin/` with your hostname. Refresh the pinned public
+file and recreate Caddy on upstream certificate changes. If using a managed upstream
+chain, configure its CA and set `tls_server_name` to the certificate name.
 
 Publish only the site's `/admin` routes. Keep the API on loopback, an isolated service network
 or a private tunnel. Restrict the reverse proxy to the panel server. Verify the API's certificate
 and hostname with a private CA or use an explicit pin. Use a matching private DNS certificate
-when the proxy requires a hostname. Never disable certificate validation. Forward Authorization
-and the mutation header, allow DELETE bodies and disable buffering and caching for the event
+when the proxy requires a hostname. Never disable certificate validation. Forward cookies
+and both mutation headers, allow DELETE bodies and disable buffering and caching for the event
 stream. Allow more than 15 seconds between SSE reads. Never capture bodies, cookies, query
 strings or credentials in access or error logs.
 
 The API uses the TCP peer for rate limiting and audit by default. Set `API_TRUSTED_PROXIES`
 only for exact, controlled immediate peers. Configure that peer to **overwrite** X-Forwarded-For
 with one verified numeric address. Address chains and untrusted peers are ignored.
+
+## Prometheus
+
+Set `ADMIN_METRICS=true` and restart to serve Prometheus text 0.0.4 on the **private API port**.
+The path returns 404 by default. Scraping requires no session, so restrict the listener to
+trusted peers. Caddy does not proxy it. For a generated certificate, check it locally with
+
+```sh
+curl --cacert data/tls/api/public/cert.pem https://127.0.0.1:7180/metrics
+```
+
+`openrac_players`, `openrac_games` and `openrac_hub_up` reflect the latest hub snapshot.
+`openrac_drops_total` counts reported refusal events including their multiplicity, and
+`openrac_flags_total` counts fair-play flags. These process counters reset on restart.
+They exclude unreported network loss. No series contains names, addresses, chat or account ids.
+
+When `openrac_local_feed_up` is 1, the exporter also reports `openrac_speakers`,
+`openrac_incoming_bytes_per_second`, `openrac_outgoing_bytes_per_second` and
+`openrac_udp_measured`. Half-second rates count connected game TCP frames above TLS.
+The Java option `-Dio.netty.bootstrap.extensions=serviceload` also includes sealed game
+datagrams, excluding IP and UDP headers. The page labels TCP-only rates explicitly.
+See the [relay load test](relay-load.md) for measured wire costs including IPv4 headers.
 
 ## Region authority and player reports
 
@@ -166,30 +295,34 @@ for host changes once a minute.
 |---|---|
 | Owner | Delegate and revoke region admins, ban a network, and perform admin actions |
 | Delegated admin | Ban a public key or installation, mute text or voice independently and kick |
-| Original game creator | Kick lower ranks from that game while a member |
-| Current simulation host | Kick ordinary players from that game |
+| Original game creator | Remove lower ranks and mute their chat or voice for the current game |
+| Current simulation host | Remove ordinary players and change sides during staging |
 | Player | Report another member of the same lobby or party |
 
-A sanction requires a lower-ranked target. A web kick checks the affected
-region. Hub-wide sanctions check all regions. Web owners are protected from
-in-game sanctions, and only a region owner can sanction a web moderator or
-admin in game. Reports may concern any other rank.
-Election changes only the host. Creator rights stay with the original session
-through a verified resume and lapse on departure. A split-screen kick removes
-the target connection. The region binds actions to current session ids. The API
-serializes them with panel and CLI decisions, checks durable ranks again and
-writes the result to the existing audit transactionally. A retry of the same
-request returns the recorded outcome. A standalone deployment without the
-authenticated admin link supports only its existing host kick and local log.
+The game server rechecks membership and rank when an action arrives. A split-screen
+kick removes the whole connection. The original creator keeps game rights through
+host election and a verified resume. Creator mutes end with the game. A delegated
+admin can change a team in staging, require a rename, close games and review cases.
+An owner can also restrict an exact IPv4 address or a network.
 
-In-game mutes and bans last at most seven days and apply only to that scope.
-The current menus use one hour for a mute and one day for a ban. An installation
-ban follows that installation id. A new device has a different id. Use a key
-ban for a signed player across devices. Network bans affect shared addresses.
-In-game network bans use /24 for IPv4 and /64 for IPv6. The panel accepts
-numeric CIDR, normalizes host bits and requires owner access. The panel masks
-device and address values for viewers and moderators. An empty scope indicates
-a hub-wide decision.
+Panel roles and game grants are independent. A web owner is protected from
+in-game sanctions. Only a regional owner can sanction a web moderator or admin
+in game. A web kick checks the affected region. A hub-wide sanction checks all
+regions. Players can report any other rank. A report alone never applies a sanction.
+
+The [TLS game commands](protocol.md#game-administration) enforce the region's
+own policy and write its local audit. A verified `SERVER_OWNER_KEY` works even
+on a standalone installation. Local restrictions can be permanent or last
+10 minutes, one hour, one day, one week or 30 days. A managed restriction from
+the hub remains under hub control. The older PARTY ACTION protocol sends managed
+decisions to the API for a second rank check and a transactional audit. Its
+duration field is in seconds and caps restrictions at seven days.
+
+An installation ban follows that installation id. Use a key ban for a signed
+player across devices. Network bans can affect unrelated households. The game
+uses /24 for IPv4 and /64 for IPv6. The panel accepts numeric CIDR, normalizes
+host bits and requires owner access. It masks device and address values for
+viewers and moderators. An empty scope indicates a hub-wide decision.
 
 Staff with ban permission can transcribe an appeal using `POST /v1/appeals`
 with a ban id and message. An admin or owner decides it once with the appeal
@@ -198,21 +331,37 @@ the policy. A banned player needs no account on the administration service.
 
 ### Report evidence and retention
 
-Ordinary chat stays out of telemetry and durable storage. For each participating
-recipient the region holds a rolling two-minute ledger of at most 10 KiB of
-encoded evidence, including an allowance for framing. The server stamps each
-forwarded CHAT2 message before local language and content filters run. A report
-can cite up to twenty displayed messages from the target. The region verifies
-the ids and digests against that recipient's ledger. Recent membership events
-can fill remaining space for up to sixty seconds. Voice audio never enters the
-ledger. Report submission is the exception to ordinary chat privacy.
+In combined mode, game reports and quick reports enter one queue in
+`player_reports`. The game and panel use the same audit decision. The first
+successful review closes the case in both places. Game case numbers, grouping
+and movement samples live in `game_report_details`. A region holds at most
+256 pending game cases. For 24 hours it accepts one per game and target, or
+one per reporter and target in the lobby. A review adjusts regional trust.
+Neither party to a case may decide it.
 
-`GET /v1/reports` requires personal-data access and records a reveal. Evidence
-is confined to this installation's authorized staff. The recorded bytes use
-standard Base64 with SHA-256 over that encoded string. The action audit contains
-the reason, scope, room and identifiers, without the message bodies. Reports
-also preserve both session ids to distinguish guests with account id zero. Duplicate
-submissions with the same reporter, target, reason and evidence share one report.
+The region keeps a two-minute receipt ledger of at most 10 KiB per recipient.
+A quick report cites up to twenty displayed messages from the target by id
+and digest. Recent membership events can fill remaining space for up to
+sixty seconds. Packet 31 returns the original displayed bytes with each id.
+The region verifies delivery before saving evidence. A game reviewer can see
+CHAT2 and validated movement observations. The panel can display submitted
+chat, private-message receipts and membership events. Live chat excludes
+whispers. Voice audio never enters the ledger. See [game evidence](game-moderation.md#review-evidence)
+for observation limits and explicit forwarding to a signed list issuer.
+
+`GET /v1/reports` requires personal-data access and records a reveal. The
+recorded bytes use standard Base64 with SHA-256 over the encoded string.
+Ordinary telemetry and action audits exclude message bodies. Reports preserve
+both session ids to distinguish guests with account id zero. Submit a web
+decision with `POST /v1/reports/{id}/review`, `decision` set to `accept` or
+`dismiss`, and a `reason`. The list returns `PENDING`, `REPORT_ACCEPT` or
+`REPORT_DISMISS`. A repeated web decision returns 409. A participant receives 403.
+
+A separate region keeps its own game queue under `MODERATION_DIR`. A managed
+region can send legacy reference reports to the hub. Those are deduplicated
+by reporter, target, reason and evidence. Keep regional files private and
+back up the policy and audit together.
+
 The API removes submitted evidence after 90 days and request ids after
 365 days on its minute sweep. V61 restores unconditional audit protection
 after V31. All audit rows are permanent. Apply equivalent retention to backups. Keep peer
@@ -224,6 +373,11 @@ transactions and policy reload on startup cover crash recovery. The local H2
 mode retains the existing process-lifetime limitation.
 
 ## Telemetry and retention
+
+The page reads `GET /admin/api/events/stream`. Native clients can open
+`GET /v1/events/stream` with their bearer. Append `?chat=true` to request the separate
+`LIVE_CHAT` permission check. `PULSE` carries counts and traffic, `CHAT` carries new
+messages for those subscribers, and `EXPIRED` ends a revoked or timed-out session.
 
 The API polls every two seconds. Region heartbeats default to five seconds. The live
 dashboard can lag by both intervals. The hub holds 4,096 recent events. A reconnect uses its

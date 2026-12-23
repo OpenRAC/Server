@@ -58,9 +58,23 @@ import javax.net.ssl.TrustManagerFactory;
 
 @DisplayName("Full local network")
 class NetworkTests {
-    @TempDir
+    @TempDir(factory = ShortDirectory.class)
     Path root;
+
+    /** Keep the host role socket below the macOS path limit. */
+
+    static final class ShortDirectory implements org.junit.jupiter.api.io.TempDirFactory {
+        /** @return An isolated directory removed by JUnit. */
+
+        @Override
+        public Path createTempDirectory(org.junit.jupiter.api.extension.AnnotatedElementContext element,
+                                        org.junit.jupiter.api.extension.ExtensionContext context) throws java.io.IOException {
+            return Files.createTempDirectory(Path.of("services/api/build"), "net");
+        }
+    }
+
     private int apiPort;
+    private int pagePort;
     private int hubPort;
     private int gamePort;
     private String bearer = "";
@@ -72,14 +86,16 @@ class NetworkTests {
         @Timeout(60)
         @DisplayName("TLS client appears live, gets kicked, then cannot reuse a banned account")
         void testNetwork() throws Exception {
-            try (ServerSocket first = new ServerSocket(0); ServerSocket second = new ServerSocket(0); ServerSocket third = new ServerSocket(0)) {
+            try (ServerSocket page = new ServerSocket(0); ServerSocket first = new ServerSocket(0); ServerSocket second = new ServerSocket(0); ServerSocket third = new ServerSocket(0)) {
+                pagePort = page.getLocalPort();
                 apiPort = first.getLocalPort();
                 hubPort = second.getLocalPort();
                 gamePort = third.getLocalPort();
             }
             Path directory = Path.of("").toAbsolutePath().relativize(root.toAbsolutePath());
-            Environment.load(new String[]{"--mode", "all", "--trusted-min-score", "50", "--api-port", Integer.toString(apiPort), "--hub-port", Integer.toString(hubPort),
+            Environment.load(new String[]{"--mode", "all", "--admin-web-port", Integer.toString(pagePort), "--trusted-min-score", "50", "--api-port", Integer.toString(apiPort), "--hub-port", Integer.toString(hubPort),
                     "--port", Integer.toString(gamePort), "--region-report-seconds", "1", "--tls-directory", directory.toString(),
+                    "--moderation-dir", directory.resolve("moderation").toString(),
                     "--names-export", directory.resolve("names").toString(), "--result-file", directory.resolve("results.mv").toString(),
                     "--database-url", "", "--tls-cert", "", "--tls-key", "", "--allow-plain", "true"});
             MemoryAccountStore accounts = new MemoryAccountStore();
@@ -90,6 +106,8 @@ class NetworkTests {
             accounts.create("Player", hash);
             accounts.create("Staff", hash);
             accounts.create("Subject", hash);
+            accounts.create("Webowner", hash);
+            accounts.create("Watcher", hash);
             String credential = Factors.token();
             accounts.addSession(PlayerKeys.hash(credential), 2, Instant.now().plusSeconds(120));
 
@@ -108,7 +126,7 @@ class NetworkTests {
                     Assertions.assertTrue(https(resource, null).has("items"));
 
                 try (Socket events = socket("api", apiPort); Socket player = socket("server", gamePort)) {
-                    events.getOutputStream().write(("GET /v1/events/stream HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer "
+                    events.getOutputStream().write(("GET /v1/events/stream?chat=true HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer "
                             + bearer + "\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
                     BufferedReader stream = new BufferedReader(new InputStreamReader(events.getInputStream(), StandardCharsets.UTF_8));
                     event(stream, "READY");
@@ -117,6 +135,12 @@ class NetworkTests {
                     Assertions.assertEquals(Opcodes.Party.INFO.ordinal(), receive(player, Packets.PARTY).readUnsignedByte());
                     JsonObject room = waitForRoom();
                     event(stream, "JOIN");
+                    if (Boolean.getBoolean("browserCheck")) {
+                        checkBrowser(password);
+                        InputBuffer motd = receive(player, Packets.UI);
+                        Assertions.assertEquals(Opcodes.Ui.NOTICE.ordinal(), motd.readUnsignedByte());
+                        Assertions.assertEquals("Welcome <b>friends</b>", motd.readString());
+                    }
                     Assertions.assertEquals(2, room.getAsJsonArray("members").get(0).getAsJsonObject().get("account").getAsLong());
                     Assertions.assertEquals(2, https("sessions/live", null).getAsJsonArray("items").get(0).getAsJsonObject().get("account").getAsLong());
                     String region = room.get("server").getAsString();
@@ -150,7 +174,7 @@ class NetworkTests {
                     InputBuffer secondRoom = receive(player, Packets.PARTY);
                     Assertions.assertEquals(Opcodes.Party.INFO.ordinal(), secondRoom.readUnsignedByte());
                     String address = region + "-" + secondRoom.readString();
-                    gameActions(accounts, region);
+                    gameActions(accounts, region, stream);
                     https("servers/" + region + "/drain", Map.of());
                     https("rooms/" + address + "/close", Map.of("reason", "Maintenance"));
                     Assertions.assertEquals(Opcodes.Party.END.ordinal(), receive(player, Packets.PARTY).readUnsignedByte());
@@ -170,21 +194,58 @@ class NetworkTests {
         }
     }
 
+    /** Optional acceptance run on the same ephemeral, loopback-only TLS fixture. */
+
+    private void checkBrowser(String password) throws Exception {
+        Assertions.assertEquals("OK", AdminCli.local(new String[]{"grant", "Webowner", "owner", ""}));
+        Assertions.assertEquals("OK", AdminCli.local(new String[]{"grant", "Watcher", "viewer", ""}));
+        Process process = new ProcessBuilder("node", "services/api/src/test/browser.cjs", Integer.toString(pagePort))
+                .redirectErrorStream(true).start();
+        try {
+            try (java.io.OutputStream pipe = process.getOutputStream()) {
+                pipe.write(password.getBytes(StandardCharsets.UTF_8));
+            }
+            Assertions.assertTrue(process.waitFor(25, java.util.concurrent.TimeUnit.SECONDS));
+            Assertions.assertEquals(0, process.exitValue(), new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8));
+        } finally {
+            process.destroyForcibly();
+        }
+    }
+
     /** Exercise the region, hub, policy distribution and API poll over real TLS connections. */
-    private void gameActions(MemoryAccountStore accounts, String region) throws Exception {
+    private void gameActions(MemoryAccountStore accounts, String region, BufferedReader stream) throws Exception {
         String scope = https("servers/" + region, null).get("scope").getAsString();
         https("server-roles", Map.of("scope", scope, "account", 3, "role", "admin"));
         try (Socket staff = socket("server", gamePort); Socket subject = socket("server", gamePort)) {
-            enterLobby(staff, accounts, 3);
-            int target = enterLobby(subject, accounts, 4);
+            int hidden = enterLobby(staff, accounts, 3, false);
+            int target = enterLobby(subject, accounts, 4, true);
             party(staff, Opcodes.Party.ROLES);
             party(staff, Opcodes.Party.ROLES);
+            // Wait until the region publishes the new card and the observer joins.
+            JsonObject participant = null;
+            JsonObject privateCard = null;
+            for (int attempt = 0; attempt < 60 && (participant == null || privateCard == null); attempt++) {
+                for (com.google.gson.JsonElement row : https("sessions/live", null).getAsJsonArray("items")) {
+                    JsonObject item = row.getAsJsonObject();
+                    if (item.get("session").getAsInt() == target && item.has("platform")) participant = item;
+                    if (item.get("session").getAsInt() == hidden && item.has("platform")) privateCard = item;
+                }
+                Thread.sleep(100);
+            }
+            Assertions.assertNotNull(privateCard);
+            Assertions.assertEquals("Hidden", privateCard.get("platform").getAsString());
+            Assertions.assertEquals("Hidden", privateCard.get("input").getAsString());
+            Assertions.assertNotNull(participant);
+            Assertions.assertEquals("Linux", participant.get("platform").getAsString());
+            Assertions.assertEquals("Xbox", participant.get("input").getAsString());
             OutgoingPacket line = new OutgoingPacket(Packets.CHAT2.ordinal());
             line.writeUnsignedByte(0);
             line.writeUnsignedByte(0);
             line.writeInt(123);
             line.writeBytes("Test message".getBytes(StandardCharsets.UTF_8));
             send(subject, line);
+            event(stream, "CHAT");
+            Assertions.assertTrue(stream.readLine().contains("Test message"));
             InputBuffer proof = party(staff, Opcodes.Party.EVIDENCE);
             Assertions.assertEquals(target, proof.readInt());
             Assertions.assertEquals(123, proof.readInt());
@@ -221,6 +282,33 @@ class NetworkTests {
             JsonObject stored = https("reports", null).getAsJsonArray("items").get(0).getAsJsonObject();
             Assertions.assertEquals(4, stored.get("subject").getAsLong());
             Assertions.assertEquals(1, stored.getAsJsonArray("evidence").size());
+            String record = stored.getAsJsonArray("evidence").get(0).getAsJsonObject().get("record").getAsString();
+            Assertions.assertEquals("City · Session " + target + " · Test message", ChatText.describe(record));
+            try (Socket modern = socket("server", gamePort)) {
+                int observer = enterLobby(modern, accounts, 6, false, NetworkConstants.EXT_ADMIN);
+                party(modern, Opcodes.Party.ROLES);
+                OutgoingPacket report = new OutgoingPacket(Packets.REPORT.ordinal(), 0);
+                report.writeInt(target);
+                report.writeUnsignedByte(3);
+                report.writeUnsignedByte(0);
+                report.writeString("Spam");
+                report.writeUnsignedByte(0);
+                report.writeInt(0);
+                report.writeUnsignedByte(255);
+                report.writeUnsignedByte(0);
+                send(modern, report);
+                InputBuffer reply = receive(modern, Packets.GAME_ADMIN);
+                Assertions.assertEquals(0, reply.readUnsignedByte());
+                Assertions.assertEquals(1, reply.readUnsignedByte());
+                JsonObject submitted = https("reports", null).getAsJsonArray("items").get(0).getAsJsonObject();
+                Assertions.assertEquals(observer, submitted.get("reporterSession").getAsInt());
+                Assertions.assertEquals(target, submitted.get("subjectSession").getAsInt());
+                Assertions.assertEquals(scope, submitted.get("scope").getAsString());
+                https("reports/" + submitted.get("id").getAsString() + "/review",
+                        Map.of("decision", "dismiss", "reason", "Reviewed"));
+                send(modern, report);
+                Assertions.assertEquals(0, receive(modern, Packets.GAME_ADMIN).readUnsignedShort());
+            }
             trustedInvite(staff, subject);
         }
     }
@@ -275,12 +363,16 @@ class NetworkTests {
         return packet;
     }
 
-    private int enterLobby(Socket socket, MemoryAccountStore accounts, long account) throws Exception {
+    private int enterLobby(Socket socket, MemoryAccountStore accounts, long account, boolean visible) throws Exception {
+        return enterLobby(socket, accounts, account, visible, 0);
+    }
+
+    private int enterLobby(Socket socket, MemoryAccountStore accounts, long account, boolean visible, int extensions) throws Exception {
         String token = Factors.token();
         accounts.addSession(PlayerKeys.hash(token), account, Instant.now().plusSeconds(60));
         HelloPacket hello = new HelloPacket("1", "Player", NetworkConstants.CLIENT_CHAT | NetworkConstants.CLIENT_EXTENDED, 1, "build", DiscRegion.PAL, 8);
         hello.writeString("none");
-        hello.writeInt(NetworkConstants.EXT_FILTERS);
+        hello.writeInt(NetworkConstants.EXT_FILTERS | extensions);
         send(socket, hello);
         int id = receive(socket, Packets.HELLO).readInt();
         receive(socket, Packets.UDP);
@@ -294,7 +386,7 @@ class NetworkTests {
         card.writeString("build");
         card.writeUnsignedByte(0);
         card.writeString("none");
-        card.writeUnsignedByte(1);
+        card.writeUnsignedByte(visible ? 1 : 0);
         send(socket, card);
         receive(socket, Packets.ROSTER);
         return id;
@@ -322,7 +414,7 @@ class NetworkTests {
      */
 
     private void event(BufferedReader stream, String name) throws Exception {
-        for (int lines = 0; lines < 64; lines++) {
+        for (int lines = 0; lines < 256; lines++) {
             String line = stream.readLine();
             if (line == null) break;
             if (line.equals("event: " + name)) return;

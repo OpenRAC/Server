@@ -13,6 +13,7 @@ import com.openrac.net.packets.model.OutgoingPacket;
 import com.openrac.net.packets.model.OutputBuffer;
 import com.openrac.net.packets.out.RegionsPacket;
 import com.openrac.net.packets.out.ServersPacket;
+import com.openrac.net.packets.model.ServerDetails;
 import com.openrac.utils.logger.Log;
 
 import java.util.ArrayList;
@@ -36,6 +37,7 @@ public class ServerController {
     private static final Map<GameServer, Offer> pending = new HashMap<>();
 
     // Closed channels leave the group on their own.
+    private static final ChannelGroup browsers = new DefaultChannelGroup(GlobalEventExecutor.INSTANCE);
     private static final ChannelGroup watchers = new DefaultChannelGroup(GlobalEventExecutor.INSTANCE);
 
     private static int nextId = 1; // Under the class lock.
@@ -83,7 +85,8 @@ public class ServerController {
 
         pending.remove(server);
         long now = System.currentTimeMillis();
-        if (deadline <= now || (server.getCapabilities() & Admin.ACTIONS) == 0) {
+        Admin.Server region = server.snapshot();
+        if (!Eligibility.published(region.host(), region.port()) || deadline <= now || (server.getCapabilities() & Admin.ACTIONS) == 0) {
             withdraw(server);
             return 0;
         }
@@ -120,6 +123,7 @@ public class ServerController {
     private static void publish(GameServer server, long deadline) {
         published.put(server, deadline);
         watchers.writeAndFlush(new ServersPacket(Opcodes.Servers.ADDED, server.serialize()));
+        browsers.writeAndFlush(new ServersPacket(Opcodes.Servers.ADDED, server.listing(true)));
         Log.info("SERVER_PUBLISHED server=" + server.getId() + ".");
     }
 
@@ -129,6 +133,7 @@ public class ServerController {
         if (published.remove(server) == null) return;
 
         watchers.writeAndFlush(new ServersPacket(server.getId()));
+        browsers.writeAndFlush(new ServersPacket(server.getId()));
         Log.info("SERVER_WITHDRAWN server=" + server.getId() + ".");
     }
 
@@ -149,14 +154,24 @@ public class ServerController {
      */
 
     public static synchronized void status(GameServer server, int players, int parties, long now) {
+        status(server, players, parties, now, null);
+    }
+
+    /** A changed admin count or capability also refreshes the extended browser. */
+    public static synchronized void status(GameServer server, int players, int parties, long now, ServerDetails details) {
         // A status may still arrive after the sweep dropped the server.
         if (servers.get(server.getId()) != server) return;
 
         // Only a change is worth a packet to every watcher.
-        if (server.setStatus(players, parties, now) && published.containsKey(server)) {
-            if (published.get(server) <= System.currentTimeMillis()) withdraw(server);
-            else watchers.writeAndFlush(new ServersPacket(Opcodes.Servers.CHANGED, server.serializeCounts()));
+        boolean counts = server.setStatus(players, parties, now);
+        boolean changed = server.updateDetails(details);
+        if ((!counts && !changed) || !published.containsKey(server)) return;
+        if (published.get(server) <= System.currentTimeMillis()) {
+            withdraw(server);
+            return;
         }
+        if (counts) watchers.writeAndFlush(new ServersPacket(Opcodes.Servers.CHANGED, server.serializeCounts()));
+        browsers.writeAndFlush(new ServersPacket(Opcodes.Servers.CHANGED, server.listing(false)));
     }
 
     /**
@@ -202,14 +217,22 @@ public class ServerController {
      */
 
     public static synchronized void watch(Channel channel) {
+        watch(channel, false);
+    }
+
+    /** Keep the original snapshot and count frames exact for unextended watchers. */
+    public static synchronized void watch(Channel channel, boolean extended) {
         expireListings();
-        for (GameServer server : servers.values())
-            if (published.containsKey(server)) channel.write(new ServersPacket(Opcodes.Servers.ADDED, server.serialize()));
+        for (GameServer server : servers.values()) {
+            if (!published.containsKey(server)) continue;
+            channel.write(new ServersPacket(Opcodes.Servers.ADDED, extended ? server.listing(true) : server.serialize()));
+        }
 
         channel.flush();
 
         // Under the lock, so no change slips between snapshot and notices.
-        watchers.add(channel);
+        (extended ? watchers : browsers).remove(channel);
+        (extended ? browsers : watchers).add(channel);
     }
 
     /**

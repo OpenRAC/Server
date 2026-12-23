@@ -10,6 +10,7 @@ import com.openrac.hub.stats.StatsController;
 import com.openrac.net.packets.Opcodes;
 import com.openrac.net.packets.model.GameResult;
 import com.openrac.net.packets.model.InputBuffer;
+import com.openrac.net.packets.model.ServerDetails;
 import com.openrac.utils.Clock;
 import com.openrac.utils.Utils;
 
@@ -41,7 +42,14 @@ public class IncomingHubPacket extends IncomingPacket {
         }
 
         switch (Opcodes.Hub.get(payload.readUnsignedByte())) {
-            case STATUS -> ServerController.status(connection.getServer(), payload.readInt(), payload.readInt(), Clock.now());
+            case STATUS -> {
+                int players = payload.readInt();
+                int games = payload.readInt();
+                boolean extended = (connection.getServer().getCapabilities() & ServerDetails.CAPABILITY) != 0;
+                ServerDetails details = extended && payload.size() > 0 ? ServerDetails.read(payload) : null;
+                if (players < 0 || games < 0 || payload.size() != 0) connection.reject("sent invalid status");
+                else ServerController.status(connection.getServer(), players, games, Clock.now(), details);
+            }
             case CLOSING -> ServerController.remove(connection.getServer());
             case VERIFY -> handleVerify(connection, payload);
             case NAMES -> NameFeed.send(connection.getChannel(), payload.readLong());

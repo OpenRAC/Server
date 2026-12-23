@@ -41,7 +41,7 @@ public class Constants {
     public static final int FEATURES = NetworkConstants.FEATURE_KICK | NetworkConstants.FEATURE_RESUME | NetworkConstants.FEATURE_ADVERT
             | NetworkConstants.FEATURE_RELAY | NetworkConstants.FEATURE_UI;
 
-    public static final int MAX_NAME_LENGTH = 32;
+    public static final int MAX_NAME_LENGTH = 16;
     public static final int MAX_CHAT_LENGTH = 128; // Encoded bytes.
     public static final int MAX_FAMILY_LENGTH = 32;
     public static final int MAX_UI_KEY_LENGTH = 32; // A UI action key, an identifier of the description.
@@ -114,7 +114,9 @@ public class Constants {
     public static final int LOAD_IDLE_SECONDS = Environment.getInt("LOAD_IDLE_SECONDS", 120); // The longest silence LOADING asks for.
 
     // HELLO's relay protocol below this is told to update.
-    public static final int MIN_CLIENT_PROTOCOL = Environment.getInt("MIN_CLIENT_PROTOCOL", 0);
+    public static final int MIN_CLIENT_PROTOCOL = Math.clamp(Environment.getInt("MIN_CLIENT_PROTOCOL", 0), 0, 65535);
+    public static final int MAX_CLIENT_PROTOCOL = Math.clamp(Environment.getInt("MAX_CLIENT_PROTOCOL", 65535), MIN_CLIENT_PROTOCOL, 65535);
+    public static final int MAX_GAMES_PER_IP = Math.max(1, Environment.getInt("MAX_GAMES_PER_IP", 4));
     public static final int MAX_BUILD_LENGTH = 32;
 
     // Mod sets behind short codes: request sizes, and what is kept.

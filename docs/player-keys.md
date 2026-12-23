@@ -28,7 +28,11 @@ a hub stops registering new passwords. Old clients can still use `LOGIN` over
 TLS for unmigrated accounts and present their tokens to a game server. Conversion
 checks the exact old name and bcrypt password, keeps the numeric id used by
 stats, clears the hash, ends old sessions and invalidates existing stats grants.
-The database migration is V4. No friend store exists in this version of the hub.
+V4 migrates the account. V64 stages confirmed legacy pairs for [social homes](SOCIAL_HOMES.md).
+Import only confirmed numeric ids from the old service, with the smaller id in
+`first_id` and the larger in `second_id`. The hub attempts the import at startup
+and after migration. Both accounts must have bound a key. A removed pair stays
+removed. The old account table alone has no evidence that two people were friends.
 
 ## Signing a login
 
@@ -118,9 +122,9 @@ the account. Reserve old moderator keys for historical verification.
 The root can immediately `recover` onto a new device, replacing all other
 devices, or veto a weaker recovery. The launcher polls public state while
 unlocked and reports recovery or removal. `RecoveryWait` defines one 72-hour
-wait and a seven-day cooldown after a veto. Future home-server or trusted-friend
-verifiers must authorize and persist a request before starting a wait. No
-client operation can start one directly.
+wait and a seven-day cooldown after a veto. The home validates the restricted backup
+signature or three eligible trustee approvals before it journals a wait.
+The candidate signs again to finish it.
 
 ## Replicas and archives
 

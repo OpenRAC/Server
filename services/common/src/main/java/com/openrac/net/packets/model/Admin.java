@@ -109,7 +109,12 @@ public final class Admin {
 
     /** A stable region identity independent of registration order. Only authenticated regions get grants. */
     public static String scope(Server server) {
-        return PlayerKeys.hash(server.region() + "/" + server.name() + "/" + server.port());
+        return scope(server.region(), server.name(), server.port());
+    }
+
+    /** @return The same authority for a local region and its hub registration. */
+    public static String scope(String region, String name, int port) {
+        return PlayerKeys.hash(region + "/" + name + "/" + port);
     }
 
     /** Event names shared by reports, history and subscriptions. */
@@ -222,7 +227,13 @@ public final class Admin {
 
     /** Only a digest of the subject crosses the region link. */
 
-    public record Rule(String subject, long expires, boolean ban, boolean chat, boolean voice, String scope, int prefix) {
+    public record Rule(String subject, long expires, boolean ban, boolean chat, boolean voice, String scope, int prefix,
+                       String author, String reason, String appeal) {
+        /** A scoped restriction without a public explanation. */
+        public Rule(String subject, long expires, boolean ban, boolean chat, boolean voice, String scope, int prefix) {
+            this(subject, expires, ban, chat, voice, scope, prefix, null, null, null);
+        }
+
         /** Creates a hub-wide restriction for an exact subject digest. */
 
         public Rule(String subject, long expires, boolean ban, boolean chat, boolean voice) {
@@ -232,7 +243,18 @@ public final class Admin {
 
     /** Full replacement permits expiry, revocation and reconnect without replaying commands. */
 
-    public record Policy(Settings settings, List<Rule> rules, List<Grant> grants) {
+    public record Policy(Settings settings, List<Rule> rules, List<Grant> grants, Map<String, Roles> protections) {
+        /** Creates a region policy without protected operator accounts. */
+        public Policy(Settings settings, List<Rule> rules, List<Grant> grants) {
+            this(settings, rules, grants, Map.of());
+        }
+
+        /** A web role limits sanctions without granting game authority. */
+        public Roles protection(long account) {
+            if (account <= 0 || protections == null || protections.isEmpty()) return Roles.PLAYER;
+            return protections.getOrDefault(PlayerKeys.hash("ACCOUNT:" + account), Roles.PLAYER);
+        }
+
         /** Creates a policy without scoped roles. */
 
         public Policy(Settings settings, List<Rule> rules) {
@@ -246,8 +268,9 @@ public final class Admin {
 
         public Policy forScope(String scope) {
             return new Policy(settings, rules.stream().filter(r -> r.scope == null || r.scope.isEmpty() || scope.equals(r.scope))
-                    .map(r -> new Rule(r.subject, r.expires, r.ban, r.chat, r.voice, "", r.prefix)).toList(),
-                    grants == null ? List.of() : grants.stream().filter(g -> scope.equals(g.scope)).toList());
+                    .map(r -> new Rule(r.subject, r.expires, r.ban, r.chat, r.voice, "", r.prefix, r.author, r.reason, r.appeal)).toList(),
+                    grants == null ? List.of() : grants.stream().filter(g -> scope.equals(g.scope)).toList(),
+                    scope.isEmpty() || protections == null ? Map.of() : protections);
         }
 
         /**

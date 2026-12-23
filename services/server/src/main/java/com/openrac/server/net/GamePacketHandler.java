@@ -102,12 +102,12 @@ public class GamePacketHandler extends PacketHandler {
         if (connection.getAddress() != null) ConnectionLimit.close(connection.getAddress());
 
         // A session that moved to a newer connection has not gone anywhere.
-        if (session != null && session.isOn(ctx.channel())) {
-            // Datagrams naming a closed session are dropped until it comes back.
-            Telemetry.event(Admin.Kind.DISCONNECT, session, session.getParty(), session.metrics.disconnect, 0);
-            SessionRegistry.remove(session);
-
-            PartyController.dropped(session, Clock.now());
+        synchronized (PartyController.class) {
+            if (session != null && session.isOn(ctx.channel())) {
+                Telemetry.event(Admin.Kind.DISCONNECT, session, session.getParty(), session.metrics.disconnect, 0);
+                SessionRegistry.remove(session);
+                PartyController.dropped(session, Clock.now());
+            }
         }
 
         // Without a hello there is only the channel to name.
@@ -144,6 +144,7 @@ public class GamePacketHandler extends PacketHandler {
             return;
         }
 
+        if (connection.getSession() != null && !connection.getSession().isOn(ctx.channel())) return;
         if (connection.getSession() != null) connection.getSession().touch();
 
         RateLimit limit = incoming.getRateLimit(connection);

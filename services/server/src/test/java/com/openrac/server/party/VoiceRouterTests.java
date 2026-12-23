@@ -183,7 +183,7 @@ class VoiceRouterTests {
             ByteBuffer packet = ByteBuffer.wrap(setup.toByteArray());
             Assertions.assertEquals(20, packet.get());
             Assertions.assertEquals(1, packet.get());
-            Assertions.assertEquals(session.extensions(), packet.getInt());
+            Assertions.assertEquals(session.extensions() & 7, packet.getInt());
             Assertions.assertEquals(id, packet.getInt());
             packet.getInt();
             generation = packet.getInt();
@@ -591,6 +591,44 @@ class VoiceRouterTests {
             peer.send(old);
             Assertions.assertNull(udp.readOutbound());
             peer.bind(1);
+        }
+
+        @Test
+        @DisplayName("Lobby voice uses a flat authenticated audience and expires on departure")
+        void testLobbyVoice() throws Exception {
+            Peer a = new Peer(131);
+            Peer b = new Peer(131);
+            Peer c = new Peer();
+            try {
+                com.openrac.server.chat.LobbyRooms.enter(a.session);
+                a.packet(Packets.ROOMS);
+                a.packet(Packets.ROSTER);
+                a.packet(Packets.VOICE_ROSTER);
+                com.openrac.server.chat.LobbyRooms.enter(b.session);
+                b.packet(Packets.ROOMS);
+                b.packet(Packets.ROSTER);
+                ByteBuffer roster = ByteBuffer.wrap(b.packet(Packets.VOICE_ROSTER));
+                int revision = roster.getInt();
+                Assertions.assertEquals(0, roster.get());
+                Assertions.assertEquals(2, roster.get());
+                a.bind(1);
+                b.bind(1);
+                c.bind(1);
+                byte[] frame = ByteBuffer.allocate(9).putInt(revision).putInt(1).put((byte)7).array();
+                a.send(a.seal(1, 1, frame));
+                Assertions.assertEquals(a.id, ByteBuffer.wrap(b.read(1)).getInt());
+                Assertions.assertNull(udp.readOutbound());
+                a.session.setVoiceMuted(true);
+                a.send(a.seal(1, 2, frame));
+                Assertions.assertArrayEquals(new byte[]{2}, a.read(3));
+                a.session.setVoiceMuted(false);
+                com.openrac.server.chat.LobbyRooms.leave(b.session);
+                a.send(a.seal(1, 3, frame));
+                Assertions.assertNull(udp.readOutbound());
+            } finally {
+                com.openrac.server.chat.LobbyRooms.leave(a.session);
+                com.openrac.server.chat.LobbyRooms.leave(b.session);
+            }
         }
 
         @Test

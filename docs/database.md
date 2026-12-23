@@ -65,6 +65,8 @@ The hub applies the following additional versions in numeric order. Version gaps
 | V61 | Permanent statement-level protection against audit deletion |
 | V62 | Optional signed match reference on retained fair-play events |
 | V63 | Hub result receipts and conflicts grouped by signature, outcome and source, deleted with the indexed match |
+| V64 | Legacy friendship pairs and the one-time import into signed social profiles |
+| V65 | Game case number, grouping digest and private details linked to a single `player_reports` row. Expiry cascades to these details |
 
 Give the API an independent database user in production. Grant reads on account, game and signed result
 tables, reads and writes on administration, moderation, ban-list and telemetry tables, sequence usage

@@ -36,7 +36,7 @@ public final class Recovery {
 
     private static boolean eligible(ProfileStore.State state, String root, long now) {
         ProfileStore.Pair pair = state.friends.get(root);
-        return pair != null && now >= pair.since() + MIN_AGE;
+        return !state.carried.containsKey(root) && pair != null && !pair.invite().isEmpty() && now >= pair.since() + MIN_AGE;
     }
 
     /**

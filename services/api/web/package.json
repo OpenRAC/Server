@@ -1,0 +1,10 @@
+{
+  "name": "openrac-admin",
+  "private": true,
+  "scripts": {
+    "build": "tsc --strict --target es2022 --module none --noEmitOnError --removeComments --outFile ../build/web/admin.js admin.ts"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
+  }
+}

@@ -62,7 +62,13 @@ public final class AdmissionPolicy {
                 && (!session.filters() || session.canChat()) && session.refreshLimits();
     }
 
-    static boolean begin(Session session, long now) {
+    /**
+     * @param session Joining or hosting player.
+     * @param now Monotonic milliseconds.
+     * @return Whether the identity may make another admission attempt.
+     */
+
+    public static synchronized boolean begin(Session session, long now) {
         churn.values().removeIf(until -> until <= now);
         /* A fast loop of cancellations must not pin the last place in a game. */
         return churn.size() < 8192 && churn.putIfAbsent(identity(session), now + 750) == null;
@@ -83,6 +89,8 @@ public final class AdmissionPolicy {
      */
 
     public static boolean secureChannel(Channel channel) {
+        com.openrac.identity.ServerKey key = com.openrac.identity.ServerKeys.forChannel(channel);
+        if (key != null) return key.secure(channel);
         SslHandler tls = channel.pipeline().get(SslHandler.class);
         return tls != null && tls.handshakeFuture().isSuccess();
     }
@@ -98,23 +106,34 @@ public final class AdmissionPolicy {
 
     static ErrorPacket check(Party party, Session session, int players, boolean passwordGrant, boolean resume, boolean creator) {
         /* A verified creator renewing its own seat was never a guest on its invitation list. */
-        boolean eligible = creator && resume ? party.policy.admitsTrust(session) : party.policy.permits(session);
+        boolean eligible = creator && resume || party.policy.permits(session);
         if (!admitted(session) || party.hasKicked(session) || !eligible
-                || !resume && party.isWaiting())
+                || !resume && (party.isWaiting() || party.admissionSize() == 0))
             return new ErrorPacket(Opcodes.Error.PARTY_NOT_FOUND);
         if (session.getProtocol() != party.getHost().getProtocol())
             return new ErrorPacket(Opcodes.Error.INCOMPATIBLE, "protocol " + party.getHost().getProtocol());
         if (session.getWidth() < party.getSize() && (session.getWidth() != 0 || party.versioned))
             return new ErrorPacket(Opcodes.Error.INCOMPATIBLE, "width " + party.getSize());
-        if (!party.policy.matches(session.card())) return new ErrorPacket(session.filters() ? Opcodes.Error.FILTERED : Opcodes.Error.PARTY_NOT_FOUND);
+        int denial = party.policy.denial(session, party.getHost(), Clock.now());
+        if (denial != 0 && !(resume && (denial == 4 || denial == 5))) {
+            if (session.adminProtocol()) return new ErrorPacket(Opcodes.Error.FILTERED, switch (denial) {
+                case 1 -> "trust";
+                case 2 -> "platform";
+                case 3 -> "input";
+                case 4 -> "measuring";
+                default -> "ping";
+            });
+            return new ErrorPacket(session.filters() ? Opcodes.Error.FILTERED : Opcodes.Error.PARTY_NOT_FOUND);
+        }
         if (party.policy.password() != null) {
             if (!passwordGrant) return new ErrorPacket(Opcodes.Error.PARTY_NOT_FOUND);
-            if (!session.filters() || !secure(session)) return new ErrorPacket(Opcodes.Error.SECURE_ONLY);
+            if (!session.filters() || !(resume && session.reconnects()) && !secure(session))
+                return new ErrorPacket(Opcodes.Error.SECURE_ONLY);
         }
         if (resume) return null;
         if (party.getState() == MatchState.STARTED && (party.versioned || session.filters() || !party.admitsJoins()))
             return new ErrorPacket(Opcodes.Error.MATCH_STARTED);
-        if (party.getPlayers() + PartyController.reserved(party, session, Clock.now()) + players > party.getSize() || party.getFreeSlot() < 0)
+        if (party.getPlayers() + PartyController.reserved(party, session, Clock.now()) + players > party.admissionSize() || party.getFreeSlot() < 0)
             return new ErrorPacket(Opcodes.Error.PARTY_FULL);
         return null;
     }
@@ -189,6 +208,7 @@ public final class AdmissionPolicy {
             int capacity = in.readUnsignedByte();
             String name = in.readStrictString(64);
             PartyPolicy policy = PartyPolicy.read(in);
+            if (session.adminProtocol()) policy = policy.extended(in);
             String secret = password(in);
             if ((!policy.blocked().isEmpty() || !policy.allowed().isEmpty()) && !secure(session)) {
                 refuse(session, Opcodes.Error.SECURE_ONLY);

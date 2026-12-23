@@ -33,9 +33,11 @@ final class HttpHandler extends SimpleChannelInboundHandler<FullHttpRequest> {
     private final Router router;
     private final Executor workers;
     private final Semaphore capacity;
+    private final boolean web;
     private boolean received;
 
-    HttpHandler(Router router, Executor workers, Semaphore capacity) {
+    HttpHandler(Router router, Executor workers, Semaphore capacity, boolean web) {
+        this.web = web;
         this.router = router;
         this.workers = workers;
         this.capacity = capacity;
@@ -71,19 +73,58 @@ final class HttpHandler extends SimpleChannelInboundHandler<FullHttpRequest> {
             body = "!";
         }
         String content = body;
+        Panel panel = web ? new Panel(request.headers()) : null;
         if (!capacity.tryAcquire()) {
             reply(context, new Router.Response(429, Router.json.toJson(new Problem(429, "RATE_LIMITED", "Service busy.").body())));
             return;
         }
         workers.execute(() -> {
             try {
-                Router.Response response = router.handle(method, uri, ip, auth, header, content);
-                if (response.status() == 200 && uri.split("[?]", 2)[0].equals("/v1/events/stream")) context.executor().execute(() -> stream(context, auth));
-                else reply(context, response);
+                if (web) browser(context, panel, method, uri, ip, header, content);
+                else if (method.equals("GET") && uri.equals("/metrics") && content.isEmpty() && router.live.pulse.enabled())
+                    reply(context, 200, new Panel.Asset("text/plain; version=0.0.4; charset=utf-8", router.live.metrics().getBytes(StandardCharsets.UTF_8), null));
+                else api(context, null, method, uri, ip, auth, header, content);
             } finally {
                 capacity.release();
             }
         });
+    }
+
+    /** Only the browser prefix can turn a cookie into a bearer. */
+
+    private void browser(ChannelHandlerContext context, Panel panel, String method, String uri, String ip, boolean header, String body) {
+        if (method.equals("GET") && body.isEmpty()) {
+            Panel.Asset asset = Panel.asset(uri);
+            if (asset != null) {
+                reply(context, 200, asset);
+                return;
+            }
+            if (uri.equals("/admin/csrf") && panel.allows(method)) {
+                reply(context, 200, panel.challenge());
+                return;
+            }
+        }
+        if (!uri.startsWith(Panel.PREFIX)) {
+            reply(context, router.reject(method, ip, Problem.missing()));
+            return;
+        }
+        if (!panel.allows(method)) {
+            reply(context, router.reject(method, ip, new Problem(403, "CSRF", "Reload the page and try again.")));
+            return;
+        }
+        api(context, panel, method, "/v1/" + uri.substring(Panel.PREFIX.length()), ip, panel.bearer(), header, body);
+    }
+
+    /** Both paths pass through the same input, role, audit and rate checks. */
+
+    private void api(ChannelHandlerContext context, Panel panel, String method, String uri, String ip, String auth, boolean header, String content) {
+        Router.Response response = router.handle(method, uri, ip, auth, header, content, panel == null || panel.interactive);
+        String path = uri.split("[?]", 2)[0];
+        if (response.status() == 200 && path.equals("/v1/events/stream")) {
+            boolean chat = Router.json.fromJson(response.body(), com.google.gson.JsonObject.class).get("chat").getAsBoolean();
+            context.executor().execute(() -> stream(context, auth, chat));
+        } else if (panel == null) reply(context, response);
+        else reply(context, response.status(), panel.response(path, response));
     }
 
     /**
@@ -117,16 +158,17 @@ final class HttpHandler extends SimpleChannelInboundHandler<FullHttpRequest> {
      * @param auth Bearer header for deadline checks.
      */
 
-    private void stream(ChannelHandlerContext context, String auth) {
+    private void stream(ChannelHandlerContext context, String auth, boolean chat) {
         if (!context.channel().isActive()) return;
 
         context.pipeline().remove(ReadTimeoutHandler.class);
         HttpResponse response = new DefaultHttpResponse(HttpVersion.HTTP_1_1, HttpResponseStatus.OK);
         response.headers().set(HttpHeaderNames.CONTENT_TYPE, "text/event-stream").set(HttpHeaderNames.CACHE_CONTROL, "no-store")
                 .set("X-Accel-Buffering", "no");
+        Panel.protect(response.headers());
         HttpUtil.setTransferEncodingChunked(response, true);
         context.writeAndFlush(response);
-        router.live.subscribe(context.channel(), auth);
+        router.live.subscribe(context.channel(), auth, chat);
     }
 
     /**
@@ -136,11 +178,18 @@ final class HttpHandler extends SimpleChannelInboundHandler<FullHttpRequest> {
      */
 
     private static void reply(ChannelHandlerContext context, Router.Response result) {
-        byte[] bytes = result.body().getBytes(StandardCharsets.UTF_8);
-        HttpResponse response = new DefaultFullHttpResponse(HttpVersion.HTTP_1_1, HttpResponseStatus.valueOf(result.status()), Unpooled.wrappedBuffer(bytes));
-        response.headers().set(HttpHeaderNames.CONTENT_TYPE, "application/json; charset=utf-8").set(HttpHeaderNames.CACHE_CONTROL, "no-store")
-                .set(HttpHeaderNames.CONNECTION, "close").set("X-Content-Type-Options", "nosniff");
-        HttpUtil.setContentLength(response, bytes.length);
+        reply(context, result.status(), Panel.json(result.body(), null));
+    }
+
+    /** Static files and JSON share transport protections. */
+
+    private static void reply(ChannelHandlerContext context, int status, Panel.Asset asset) {
+        HttpResponse response = new DefaultFullHttpResponse(HttpVersion.HTTP_1_1, HttpResponseStatus.valueOf(status), Unpooled.wrappedBuffer(asset.bytes()));
+        Panel.protect(response.headers());
+        response.headers().set(HttpHeaderNames.CONTENT_TYPE, asset.type()).set(HttpHeaderNames.CONNECTION, "close");
+        if (asset.cookie() != null) response.headers().set(HttpHeaderNames.SET_COOKIE, asset.cookie());
+
+        HttpUtil.setContentLength(response, asset.bytes().length);
         context.writeAndFlush(response).addListener(ChannelFutureListener.CLOSE);
     }
 

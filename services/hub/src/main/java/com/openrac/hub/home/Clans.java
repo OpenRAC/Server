@@ -22,11 +22,16 @@ final class Clans {
     static void apply(Command c, Profile account, State state, Transaction tx, Map<String, State> players, long now) {
         Clan clan = state.clan;
         if (c.action().equals("clan")) {
-            ProfileStore.require(clan == null && account.id() > 0 && c.value().matches("[A-Za-z0-9 _-]{1,16}") && !c.value().isBlank(), "invalid");
+            String[] fields = c.value().split(",", -1);
+            String name = fields[0];
+            String tag = fields.length == 2 ? fields[1] : "";
+            ProfileStore.require(clan == null && account.id() > 0 && fields.length <= 2 && tag.matches("[A-Z0-9]{0,5}")
+                    && name.matches("[A-Za-z0-9 _-]{1,16}") && !name.isBlank(), "invalid");
             ProfileStore.require(players.values().stream().noneMatch(s -> s.clan != null &&
-                    (s.clan.id() == account.id() || s.clan.name().equalsIgnoreCase(c.value()))), "linked");
+                    (s.clan.id() == account.id() || s.clan.name().equalsIgnoreCase(name))), "linked");
             declineOthers(tx, c.root(), state);
-            state.clan = new Clan(account.id(), c.value(), c.root(), List.of(c.root()), 0, "");
+            state.tag = tag;
+            state.clan = new Clan(account.id(), name, c.root(), List.of(c.root()), 0, "");
             return;
         }
         ProfileStore.require(clan != null && (clan.leader().equals(c.root()) || c.action().equals("kick") && c.value().equals(c.root())), "owner");
@@ -108,6 +113,7 @@ final class Clans {
         ProfileStore.require(own.clan == null && clan != null && clan.name().equals(name) && clan.members().size() < 16, "owner");
         List<String> next = new ArrayList<>(clan.members());
         next.add(root);
+        own.tag = other.tag;
         declineOthers(tx, root, own);
         publish(tx, new Clan(clan.id(), clan.name(), clan.leader(), next, clan.messageId(), clan.message()));
     }
@@ -117,6 +123,7 @@ final class Clans {
         ProfileStore.require(next.remove(root), "missing");
         if (clan.leader().equals(root)) cancelInvites(tx, root);
         tx.edit(root).clan = null;
+        tx.edit(root).tag = "";
         if (next.isEmpty()) return;
         String leader = root.equals(clan.leader()) ? next.getFirst() : clan.leader();
         publish(tx, new Clan(clan.id(), clan.name(), leader, next, clan.messageId(), clan.message()));
@@ -129,7 +136,10 @@ final class Clans {
 
     static void disband(Transaction tx, Clan clan) {
         cancelInvites(tx, clan.leader());
-        clan.members().forEach(member -> tx.edit(member).clan = null);
+        for (String member : clan.members()) {
+            tx.edit(member).clan = null;
+            tx.edit(member).tag = "";
+        }
     }
 
     /**

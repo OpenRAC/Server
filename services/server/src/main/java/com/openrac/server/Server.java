@@ -24,6 +24,7 @@ import com.openrac.server.http.HttpChannelInitializer;
 import com.openrac.server.http.ModSetStore;
 import com.openrac.server.hub.HubController;
 import com.openrac.server.hub.Mode;
+import com.openrac.server.moderation.ModerationStore;
 import com.openrac.server.net.ServerChannelInitializer;
 import com.openrac.server.net.ServerDatagramHandler;
 import com.openrac.server.party.PartyController;
@@ -45,6 +46,7 @@ import java.util.concurrent.TimeUnit;
  */
 
 public class Server {
+    private final com.openrac.server.moderation.Subscriptions subscriptions = new com.openrac.server.moderation.Subscriptions();
     // One thread accepts connections, the workers run their pipelines.
     private final EventLoopGroup bossGroup = new MultiThreadIoEventLoopGroup(1, NioIoHandler.newFactory());
     private final EventLoopGroup workerGroup = new MultiThreadIoEventLoopGroup(NioIoHandler.newFactory());
@@ -153,9 +155,11 @@ public class Server {
             ServerTls identity = ServerTls.load("api");
             HubController.setLocalCredential(AdminController.local(identity.getIdentity().publicKey()));
             api = new Api(identity, hub.getTls(), HubController.getAddress(Mode.ALL));
+            ModerationStore.local.attach(api);
             api.start();
         }
 
+        subscriptions.start();
         results = ResultOutbox.open(ServerKeys.resolve(tls.getIdentity()),
                 Path.of(Environment.getString("RESULT_FILE", "data/results.mv")), NameReplica.current());
 
@@ -250,6 +254,7 @@ public class Server {
             saveModSets();
         }
 
+        subscriptions.close();
         saver.shutdownNow();
         sweeper.shutdownNow();
 
@@ -263,7 +268,10 @@ public class Server {
         if (results != null) results.close();
 
         // Only "all" mode runs a hub of its own.
-        if (api != null) api.close();
+        if (api != null) {
+            ModerationStore.local.detach();
+            api.close();
+        }
         if (hub != null) hub.stop();
 
         Log.notice(Constants.NAME + " stopped.");

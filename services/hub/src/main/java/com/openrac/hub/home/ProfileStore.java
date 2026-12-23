@@ -3,6 +3,7 @@ package com.openrac.hub.home;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 
+import com.openrac.hub.accounts.AccountStore.Friendship;
 import com.openrac.hub.accounts.identity.Change;
 import com.openrac.hub.accounts.identity.NameLog;
 import com.openrac.hub.accounts.identity.Profile;
@@ -35,7 +36,7 @@ public final class ProfileStore {
     private final String address;
     private final Set<String> destinations;
     private final Set<String> authorities;
-    private final Map<String, State> players = new LinkedHashMap<>();
+    private final Map<String, State> players = java.util.Collections.synchronizedMap(new LinkedHashMap<>());
     private final Map<String, MirrorHealth> health = new HashMap<>();
     private final Map<String, String> mirrors = new HashMap<>();
     private final Presence presence = new Presence();
@@ -44,7 +45,15 @@ public final class ProfileStore {
 
     /** The two signed decisions establishing a friendship. */
 
-    record Pair(long since, String invite, String accept) {}
+    record Pair(long since, String invite, String accept, String inviter, String recipient) {
+        Pair(long since, String invite, String accept) {
+            this(since, invite, accept, "", "");
+        }
+    }
+
+    /** Extra columns are separate so old readers still fit the account frame. */
+    record Details(long revision, List<Person> outgoing, Set<String> devices, Map<String, Presence.Activity> activity,
+                   Map<String, String> proofs, String tag, Map<String, String> carried) {}
 
     /** Private clan membership and the latest bulletin. */
 
@@ -79,11 +88,16 @@ public final class ProfileStore {
         EncryptedBlobStore blob = new EncryptedBlobStore(0, "");
         Recovery recovery = new Recovery();
         Map<String, Pair> friends = new LinkedHashMap<>();
+        Map<String, String> carried = new LinkedHashMap<>();
+        Set<String> imported = new LinkedHashSet<>();
         Set<String> blocks = new LinkedHashSet<>();
         Inbox inbox = new Inbox();
         boolean visible;
         long lastSent;
         Clan clan;
+        String tag = "";
+        Map<String, Long> outgoing = new LinkedHashMap<>();
+        Map<String, String> approval = new LinkedHashMap<>();
         Map<String, Long> invited = new LinkedHashMap<>();
         Map<String, Clans.Challenge> challenges = new LinkedHashMap<>();
     }
@@ -167,6 +181,45 @@ public final class ProfileStore {
         }
     }
 
+    /** Read committed profiles without waiting for journal or mirror I/O. */
+    public boolean blocked(String first, String second) {
+        if (first.isEmpty() || second.isEmpty()) return false;
+        synchronized (players) {
+            State a = players.get(first);
+            State b = players.get(second);
+            return a != null && a.blocks.contains(second) || b != null && b.blocks.contains(first);
+        }
+    }
+
+    /** Import both sides once. A restart cannot undo a removal or block. */
+    public synchronized void importLegacy(List<Friendship> pairs, long now) {
+        for (Friendship pair : pairs) {
+            if (pair.first() <= 0 || pair.first() >= pair.second()) continue;
+            String left;
+            String right;
+            try {
+                left = log.lookup("#" + pair.first()).root();
+                right = log.lookup("#" + pair.second()).root();
+            } catch (IllegalArgumentException unbound) {
+                continue;
+            }
+            State previous = players.get(left);
+            if (previous != null && previous.imported.contains(right)) continue;
+            Transaction tx = new Transaction();
+            State a = tx.edit(left);
+            State b = tx.edit(right);
+            if (a.friends.size() >= 32 || b.friends.size() >= 32) continue;
+            a.imported.add(right);
+            b.imported.add(left);
+            if (!a.blocks.contains(right) && !b.blocks.contains(left) && !a.friends.containsKey(right)) {
+                Pair legacy = new Pair(now, "", "");
+                a.friends.put(right, legacy);
+                b.friends.put(left, legacy);
+            }
+            tx.commit();
+        }
+    }
+
     private static List<String> secondaries(List<String> homes) {
         return homes.isEmpty() ? List.of() : homes.subList(1, homes.size());
     }
@@ -204,7 +257,7 @@ public final class ProfileStore {
         if (account.deleted()) {
             for (String other : List.copyOf(players.keySet())) {
                 State peer = players.get(other);
-                if (peer.friends.containsKey(root) || peer.blocks.contains(root) || peer.invited.containsKey(root)
+                if (peer.friends.containsKey(root) || peer.blocks.contains(root) || peer.invited.containsKey(root) || peer.outgoing.containsKey(root)
                         || peer.inbox.items.values().stream().anyMatch(m -> m.from().equals(root))) {
                     unlink(tx.edit(other), root);
                     tx.edit(other).blocks.remove(root);
@@ -428,6 +481,22 @@ public final class ProfileStore {
     public synchronized String request(String request, long now, BiConsumer<String, String> journal) {
         require(request.length() <= 31500 && request.matches("[ -~]+"), "invalid");
         if (request.startsWith("lookup:")) return info(log.lookup(request.substring(7)), now);
+        if (request.startsWith("publish:")) return Relocation.publish(request.substring(8), mirrors, storage);
+        if (request.equals("features")) return "4," + key.publicKey() + "," + now;
+        if (request.startsWith("move:")) {
+            Relocation.Route route = Relocation.read(request.substring(5));
+            Profile account = log.lookup(route.root());
+            require(key.publicKey().equals(route.hub()) && account.devices().contains(route.device())
+                    && (address.isEmpty() || address.equals(route.address())), "owner");
+            Transaction tx = new Transaction();
+            State own = tx.edit(route.root());
+            require(own.revision < route.version() && account.waitState().candidate().isEmpty(), "stale");
+            own.revision = route.version() - 1;
+            own.visible = false;
+            tx.commit();
+            presence.poll(route.root(), false, now);
+            return info(account, now);
+        }
         if (request.startsWith("clan:")) {
             String query = request.substring(5);
             for (State player : players.values()) {
@@ -445,6 +514,8 @@ public final class ProfileStore {
         if (request.startsWith("copy:")) return mirrors.getOrDefault(request.substring(5), "missing");
         String[] f = request.split("\\|", -1);
         require(f.length >= 2 && PlayerKeys.valid(f[1]), "invalid");
+        if (f.length == 7 && f[3].equals("visit"))
+            return Relocation.visit(Command.parse(request, f), log, players, mirrors, presence, now);
         Profile account = log.lookup(f[1]);
         reconcile(account.root());
         State state = players.getOrDefault(account.root(), new State());
@@ -456,6 +527,31 @@ public final class ProfileStore {
         }
         Command command = Command.parse(request, f);
         require(account.devices().contains(command.author), "owner");
+        if (command.action.equals("rank") || command.action.equals("receipt"))
+            return PlayerIndex.request(command, account.id(), now);
+        if (Set.of("details", "proof", "pulse").contains(command.action)) {
+            require(Math.abs(now - command.version) <= 90, "expired");
+            if (command.action.equals("pulse")) {
+                presence.pulse(command.root, state.visible, now, command.value);
+                return view(state, now);
+            }
+            if (command.action.equals("proof")) {
+                Pair pair = state.friends.get(command.value);
+                require(pair != null && !pair.invite.isEmpty(), "missing");
+                return json.toJson(new Pair(pair.since, pair.invite, pair.accept, certificate(pair.inviter, pair.invite),
+                        certificate(pair.recipient, pair.accept)));
+            }
+            require(command.value.matches("[0-9a-f]{32}"), "invalid");
+            Map<String, Presence.Activity> activity = new LinkedHashMap<>();
+            Map<String, String> proofs = new LinkedHashMap<>();
+            state.friends.forEach((id, pair) -> {
+                activity.put(id, mutual(command.root, id) ? presence.get(id, now) : Presence.offline());
+                proofs.put(id, pair.invite.isEmpty() ? "legacy" : PlayerKeys.hash(pair.invite));
+            });
+            List<Person> sent = state.outgoing.entrySet().stream().filter(e -> e.getValue() > now)
+                    .map(e -> person(e.getKey(), 0, now)).toList();
+            return json.toJson(new Details(state.revision, sent, account.devices(), activity, proofs, state.tag, state.carried));
+        }
         if (command.action.equals("poll") || command.action.equals("read") || command.action.equals("fetch")) {
             require(Math.abs(now - command.version) <= 90 && command.value.matches("[0-9a-f]{32}"), "expired");
             if (command.action.equals("fetch")) return json.toJson(state.blob);
@@ -477,9 +573,14 @@ public final class ProfileStore {
         return view(own, now);
     }
 
+    private String certificate(String saved, String signed) {
+        return saved == null || saved.isEmpty() ? log.certificate(signed.split("\\|", -1)[2]) : saved;
+    }
+
     private void apply(Command c, Profile account, State own, Transaction tx, long now) {
-        require(c.action.equals("blob") || c.signed.length() <= 4096, "quota");
+        require(c.action.equals("blob") || c.action.equals("pair") || c.signed.length() <= 4096, "quota");
         switch (c.action) {
+            case "pair" -> Relocation.restore(c, own, now);
             case "profile" -> {
                 String[] data = c.value.split(";", -1);
                 require(data.length == 2 && data[0].equals(HexFormat.of().formatHex(account.display().getBytes(StandardCharsets.US_ASCII))), "owner");
@@ -505,6 +606,8 @@ public final class ProfileStore {
             case "dismiss", "accept" -> {
                 Inbox.Message item = own.inbox.take(c.value, now);
                 if (item.kind().equals("clanInvite")) tx.edit(item.from()).invited.remove(c.root);
+                String approval = item.kind().equals("invite") ? own.approval.remove(item.from()) : null;
+                if (item.kind().equals("invite")) tx.edit(item.from()).outgoing.remove(c.root);
                 if (c.action.equals("dismiss")) return;
                 State other = tx.edit(item.from());
                 require(!own.blocks.contains(item.from()) && !other.blocks.contains(c.root), "owner");
@@ -514,19 +617,31 @@ public final class ProfileStore {
                 } else {
                     require(item.kind().equals("invite") && !own.friends.containsKey(item.from()), "invalid");
                     require(own.friends.size() < 32 && other.friends.size() < 32, "quota");
-                    Pair pair = new Pair(now, item.signed(), c.signed);
+                    Pair pair = new Pair(now, item.signed(), c.signed, certificate(approval, item.signed()), log.certificate(c.author));
+                    own.outgoing.remove(item.from());
+                    other.approval.remove(c.root);
                     own.friends.put(item.from(), pair);
                     other.friends.put(c.root, pair);
                     other.inbox.items.remove("invite" + c.root);
                 }
             }
             case "revoke", "block", "unblock" -> {
-                Profile target = log.lookup(c.value);
-                require(!target.root().equals(c.root), "owner");
+                require(PlayerKeys.valid(c.value) && !c.value.equals(c.root), "owner");
                 if (c.action.equals("unblock")) {
-                    require(own.blocks.remove(target.root()), "missing");
+                    require(own.blocks.remove(c.value), "missing");
                     return;
                 }
+                if (own.carried.containsKey(c.value) && !mutual(c.root, c.value)) {
+                    unfriend(own, c.value);
+                    if (c.action.equals("block")) require(own.blocks.size() < 64 && own.blocks.add(c.value), "quota");
+                    return;
+                }
+                if (c.action.equals("block") && log.profile(c.value) == null) {
+                    require(own.blocks.size() < 64 && own.blocks.add(c.value), "quota");
+                    return;
+                }
+                Profile target = log.lookup(c.value);
+                require(!target.root().equals(c.root), "owner");
                 State other = tx.edit(target.root());
                 if (c.action.equals("revoke")) {
                     // Cancelling a friendship does not cancel unrelated clan invitations.
@@ -544,7 +659,7 @@ public final class ProfileStore {
                 unfriend(own, target.root());
                 unfriend(other, c.root);
                 if (c.action.equals("block")) {
-                    require(own.blocks.size() < 32, "quota");
+                    require(own.blocks.size() < 64, "quota");
                     own.blocks.add(target.root());
                 }
             }
@@ -568,7 +683,7 @@ public final class ProfileStore {
         require(own.lastSent == 0 || now >= own.lastSent + 5, "quota");
         String text = "";
         if (join) {
-            require(own.friends.containsKey(peer), "owner");
+            require(own.friends.containsKey(peer) && mutual(c.root, peer), "owner");
             require(data[2].matches("[0-9a-f]{2,512}"), "invalid");
             text = new String(HexFormat.of().parseHex(data[2]), StandardCharsets.US_ASCII);
             String[] invitation = text.split(" ", -1);
@@ -582,6 +697,14 @@ public final class ProfileStore {
             own.invited.put(peer, Long.parseLong(data[1]));
             text = own.clan.name;
         } else require(!own.friends.containsKey(peer), "linked");
+        if (c.action.equals("invite")) {
+            own.outgoing.values().removeIf(expires -> expires <= now);
+            require(own.outgoing.size() < Inbox.LIMIT, "quota");
+            own.outgoing.put(peer, Long.parseLong(data[1]));
+            target.approval.keySet().removeIf(id -> !target.inbox.items.containsKey("invite" + id)
+                    || target.inbox.items.get("invite" + id).expires() <= now);
+            target.approval.put(c.root, log.certificate(c.author));
+        }
         target.inbox.send(c, text, now, Long.parseLong(data[1]));
         own.lastSent = now;
     }
@@ -595,7 +718,10 @@ public final class ProfileStore {
     private static void unfriend(State state, String root) {
         state.inbox.items.remove("invite" + root);
         state.inbox.items.remove("join" + root);
+        state.outgoing.remove(root);
+        state.approval.remove(root);
         state.friends.remove(root);
+        state.carried.remove(root);
         if (state.recovery.trustees.contains(root)) {
             state.recovery.trustees = List.of();
             state.recovery.policy = state.revision + 1;
@@ -605,14 +731,14 @@ public final class ProfileStore {
     /** Public identity and recovery status returned by account lookup. */
 
     record Info(String root, String name, long id, long version, long revision, long policy, String candidate, long ready, long blocked,
-                long recovered, String backup, String hub, long now, String profile) {}
+                long recovered, String backup, String hub, long now, String profile, int features) {}
 
     private String info(Profile p, long now) {
         reconcile(p.root());
         State s = players.getOrDefault(p.root(), new State());
         return json.toJson(new Info(p.root(), p.display(), p.id(), p.version(), s.revision, s.recovery.policy,
                 p.waitState().candidate(), p.waitState().ready(), p.waitState().blocked(), p.recovered(),
-                s.recovery.backup, key.publicKey(), now, s.profile));
+                s.recovery.backup, key.publicKey(), now, s.profile, com.openrac.hub.indexer.Ingest.current() == null ? 5 : 7));
     }
 
     /** A directory entry with visibility filtered for the requester. */
@@ -637,14 +763,24 @@ public final class ProfileStore {
     record View(long revision, long blob, String hash, boolean visible, List<Person> friends, List<Person> blocks,
                 List<Note> inbox, List<String> trusted, Roster clan, int unsynced) {}
 
+    private boolean mutual(String me, String peer) {
+        State other = players.get(peer);
+        return other != null && other.friends.containsKey(me) && !other.blocks.contains(me);
+    }
+
     private Person person(String root, long since, long now) {
+        if (log.profile(root) == null)
+            return new Person(root, (since == 0 ? "Guest #" : "Key #") + root.substring(0, 4), 0, since, false);
         Profile p = log.lookup(root);
         return new Person(root, p.display(), p.id(), since, since > 0 && presence.online(root, now));
     }
 
     private String view(State state, long now) {
         List<Person> friends = new ArrayList<>();
-        state.friends.forEach((id, pair) -> friends.add(person(id, pair.since, now)));
+        state.friends.forEach((id, pair) -> {
+            Person p = person(id, pair.since, now);
+            friends.add(state.carried.containsKey(id) ? new Person(id, p.name, p.id, p.since, false) : p);
+        });
         List<Person> blocks = state.blocks.stream().map(id -> person(id, 0, now)).toList();
         List<Note> inbox = state.inbox.items.values().stream().filter(m -> m.expires() > now)
                 .map(m -> new Note(person(m.from(), 0, now), m.id(), m.kind(), m.text(), m.expires())).toList();

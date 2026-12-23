@@ -18,7 +18,7 @@ import com.openrac.net.packets.model.OutputBuffer;
 public record PlayerCard(int platform, String label, int input, String version, String build, boolean official, String mods, boolean visible) {
     /**
      * @param in The entire CARD payload.
-     * @return The report, or null for invalid fields.
+     * @return The decoded report, or null for invalid fields. Admission checks the mod declaration before publication.
      */
 
     public static PlayerCard read(InputBuffer in) {
@@ -28,11 +28,11 @@ public record PlayerCard(int platform, String label, int input, String version, 
         String version = in.readStrictString(32);
         String build = in.readStrictString(32);
         int official = in.readUnsignedByte();
-        String mods = in.readStrictString(4);
+        String mods = in.readStrictString(512);
         int visible = in.readUnsignedByte();
 
         // Trailing bytes or out-of-range values reject the card.
-        if (in.size() != 0 || platform > 4 || input > 5 || official > 1 || visible > 1 || !mods.equals("none")) return null;
+        if (in.size() != 0 || platform > 4 || input > 5 || official > 1 || visible > 1) return null;
         // Only other platforms name their own build target.
         if (!printable(label) || (platform == 4 ? label.isBlank() : !label.isEmpty())) return null;
         // Version and build must be readable and present.

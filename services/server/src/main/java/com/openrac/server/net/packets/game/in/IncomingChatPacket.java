@@ -15,6 +15,7 @@ import java.nio.charset.StandardCharsets;
 
 public class IncomingChatPacket extends IncomingPacket {
     private final boolean extended;
+    private final boolean whisper;
 
     /**
      * Creates the packet, limited like chat.
@@ -22,7 +23,13 @@ public class IncomingChatPacket extends IncomingPacket {
      */
 
     public IncomingChatPacket(boolean extended) {
+        this(extended, false);
+    }
+
+    /** Whispers spend the same tokens as public messages. */
+    public IncomingChatPacket(boolean extended, boolean whisper) {
         super(true, Connection::getChatLimit);
+        this.whisper = whisper;
         this.extended = extended;
     }
 
@@ -35,6 +42,16 @@ public class IncomingChatPacket extends IncomingPacket {
     @Override
     public void handle(Connection connection, InputBuffer payload) {
         Session session = connection.getSession();
+
+        if (whisper) {
+            int target = payload.readInt();
+            int message = payload.readInt();
+            String text = payload.readUtf8(payload.size(), Constants.MAX_CHAT_LENGTH);
+            if (!session.social.rooms(session) || target <= 0 || message == 0 || !displayable(text))
+                connection.reject("sent an invalid whisper");
+            else ChatRouter.whisper(session, target, message, text);
+            return;
+        }
 
         // Legacy chat has no header and always goes to the party.
         int channel = extended ? payload.readUnsignedByte() : ChatRouter.PARTY;

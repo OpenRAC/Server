@@ -6,7 +6,13 @@ import io.netty.handler.ssl.SslHandler;
 import com.openrac.net.packets.Packets;
 import com.openrac.net.packets.model.InputBuffer;
 import com.openrac.net.packets.model.OutgoingPacket;
+import com.openrac.net.packets.model.Roles;
+import com.openrac.net.packets.model.ServerDetails;
+import com.openrac.server.moderation.AdminService;
+import com.openrac.server.party.PartyController;
+import com.openrac.server.results.ResultOutbox;
 import com.openrac.server.Constants;
+import com.openrac.server.Session;
 import com.openrac.server.SessionRegistry;
 import com.openrac.server.hub.Mode;
 import com.openrac.server.net.Connection;
@@ -29,6 +35,37 @@ import java.util.List;
 
 public final class Status extends IncomingPacket {
     private static final int VERSION = 1;
+    private static final String description = description(Environment.getString("SERVER_DESCRIPTION", "").strip());
+    private static final int modes = Math.clamp(Environment.getInt("SERVER_MODES", 7), 1, 7);
+    public static final int CAPACITY = 32 * 64;
+
+    private static String description(String text) {
+        if (text.getBytes(StandardCharsets.UTF_8).length > 192 || text.codePoints().anyMatch(Character::isISOControl))
+            throw new IllegalArgumentException("SERVER_DESCRIPTION must fit 192 printable UTF-8 bytes");
+        return text;
+    }
+
+    /** @return The current server capabilities and number of connected moderators. */
+    public static ServerDetails details() {
+        int flags = ServerDetails.VOICE;
+        if (serverSettings.locked()) flags |= ServerDetails.LOCKED;
+        if (ResultOutbox.current() != null) flags |= ServerDetails.RANKED;
+        int admins = 0;
+        for (Session session : SessionRegistry.members())
+            if (!session.isAway() && session.getChannel().isActive() && AdminService.role(session).compareTo(Roles.ADMIN) >= 0) admins++;
+        return new ServerDetails(description, CAPACITY, modes, flags, admins);
+    }
+
+    static OutgoingPacket browser(int players) {
+        OutgoingPacket reply = new OutgoingPacket(Packets.STATUS.ordinal(), ServerDetails.VERSION);
+        reply.writeString(Constants.SERVER_NAME);
+        reply.writeString(Constants.REGION.name());
+        reply.writeInt(players);
+        reply.writeInt(PartyController.getCount());
+        details().write(reply);
+        return reply;
+    }
+
     private static final Settings serverSettings = new Settings(Constants.MODE == Mode.PRIVATE, Environment.getBoolean("SERVER_LOCKED", false) || !Environment.getString("SERVER_PASSWORD", "").isEmpty(),
             Environment.getString("SERVER_RULES", "Respect other players. No cheating or harassment."),
             Environment.getString("SERVER_PRIVACY",
@@ -50,17 +87,19 @@ public final class Status extends IncomingPacket {
 
     @Override
     public void handle(Connection connection, InputBuffer payload) {
+        int version = payload.size() == 1 ? payload.readUnsignedByte() : 0;
         SslHandler tls = connection.getChannel().pipeline().get(SslHandler.class);
         // Only authenticated TLS clients sending one version byte get a reply.
         if (connection.getSession() != null || tls == null || !tls.handshakeFuture().isSuccess()
-                || payload.size() != 1 || payload.readUnsignedByte() != VERSION) {
+                || version != VERSION && version != ServerDetails.VERSION) {
             connection.reject("sent invalid STATUS");
             return;
         }
 
         int players = SessionRegistry.getCount();
         Log.info("Discovery status players=" + players + " hidden=" + serverSettings.hidden() + " locked=" + serverSettings.locked());
-        connection.getContext().writeAndFlush(serverSettings.snapshot(players)).addListener(ChannelFutureListener.CLOSE);
+        OutgoingPacket reply = version == VERSION ? serverSettings.snapshot(players) : browser(players);
+        connection.getContext().writeAndFlush(reply).addListener(ChannelFutureListener.CLOSE);
     }
 
     /**

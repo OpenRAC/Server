@@ -46,7 +46,8 @@ class BanListPublicationTests {
     @BeforeEach
     void configure() throws Exception {
         signer = new ServerKey.Jdk(KeyPairGenerator.getInstance("Ed25519").generateKeyPair());
-        Environment.load(new String[]{"--official-hub", "true", "--ban-list-authorities", "league=" + signer.publicKey()});
+        Environment.load(new String[]{"--official-hub", "true", "--ban-list-authorities", "league=" + signer.publicKey(),
+                "--official-deletion-policies", ":7770=https://league.example/delete"});
         ServerController.watch(watcher);
         optedIn = ServerController.add(channel, "CA", "Region", "", 7770, 0, Clock.now());
         optedIn.negotiate("1", Admin.TELEMETRY_V1 | Admin.ACTIONS, false);
@@ -64,7 +65,7 @@ class BanListPublicationTests {
         watcher.finishAndReleaseAll();
         AdminController.install(new Admin.Command(0, Admin.Action.POLICY, 0, "", 0, "", Admin.Policy.open));
         storage.close();
-        Environment.load(new String[]{"--official-hub", "false", "--ban-list-authorities", ""});
+        Environment.load(new String[]{"--official-hub", "false", "--ban-list-authorities", "", "--official-deletion-policies", ""});
     }
 
     private void update(long serial, List<BanList.Entry> entries) {
@@ -103,6 +104,15 @@ class BanListPublicationTests {
     @Nested
     @DisplayName("Official regions")
     class ListingTests {
+        @Test
+        @DisplayName("An approved feed alone cannot list a region without a deletion policy")
+        void testPolicyRequired() {
+            Environment.load(new String[]{"--official-deletion-policies", ""});
+            update(1, List.of());
+            Assertions.assertEquals(0, policy().request());
+            checkCount(0);
+        }
+
         @Test
         @DisplayName("Only a current receipt for the negotiated channel publishes a region, even when another has the official badge")
         void testPublication() {

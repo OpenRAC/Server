@@ -35,6 +35,35 @@ class AdmissionMatrixTests {
     private final String incorrect = java.util.UUID.randomUUID().toString().substring(0, 24);
     private final List<Session> users = new ArrayList<>();
 
+    @Test
+    @DisplayName("Adverts cannot exceed the negotiated capacity or select an unknown map")
+    void testAdvertLimits() {
+        java.nio.ByteBuffer settings = java.nio.ByteBuffer.allocate(362).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        settings.put(0, (byte)1).putInt(1, 1).putInt(5, 4).putInt(9, 2).putInt(29, 1 << 3);
+        byte[] wire = settings.array();
+        Assertions.assertEquals(4, Rac3Advert.limit(wire, 8));
+        Assertions.assertEquals(2, Rac3Advert.limit(wire, 2));
+        for (int length = 0; length < 361; length++)
+            Assertions.assertEquals(0, Rac3Advert.limit(java.util.Arrays.copyOf(wire, length), 8));
+        for (int packed : new int[]{0, 17 << 3, 1 << 3 | 3 << 11}) {
+            settings.putInt(29, packed);
+            Assertions.assertEquals(0, Rac3Advert.limit(wire, 8));
+        }
+        settings.putInt(29, 16 << 3 | 2 << 11);
+        Assertions.assertEquals(4, Rac3Advert.limit(wire, 8));
+        settings.put(361, (byte)1);
+        Assertions.assertEquals(0, Rac3Advert.limit(wire, 8));
+        Session host = user(), guest = user();
+        PartyController.create(host, "game", FAMILY, 1, 8);
+        Party party = host.getParty();
+        PartyController.advert(host, wire);
+        Assertions.assertNotNull(AdmissionPolicy.check(party, guest, 1, false, false));
+        settings.put(361, (byte)0);
+        PartyController.advert(host, wire);
+        Assertions.assertNotNull(AdmissionPolicy.check(party, guest, 4, false, false));
+        Assertions.assertNull(AdmissionPolicy.check(party, guest, 3, false, false));
+    }
+
     private Session user() {
         Session session = new Session(new EmbeddedChannel(), "user", true, false, true);
         session.setClient(1, "", DiscRegion.PAL, 8);
@@ -49,6 +78,83 @@ class AdmissionMatrixTests {
         InputBuffer input = new InputBuffer(out.toByteArray());
         input.readUnsignedByte();
         return input;
+    }
+
+    @Test
+    @DisplayName("Host RTT plus join RTT checked again on confirm, including expiry")
+    void testPingRule() {
+        Session host = user(), guest = user();
+        host.setExtensions(NetworkConstants.EXT_FILTERS | NetworkConstants.EXT_ADMIN);
+        guest.setExtensions(host.extensions());
+        PartyPolicy policy = PartyPolicy.OPEN.extended(new InputBuffer(new byte[]{0, 100, 0, 1}));
+        PartyController.create2(host, "", FAMILY, 1, 3, policy);
+        Party party = host.getParty();
+        long now = Clock.now();
+        Assertions.assertEquals(4, policy.denial(guest, host, now));
+        host.latency.echo(host.latency.challenge(now - 40), now);
+        guest.latency.echo(guest.latency.challenge(now - 60), now);
+        Assertions.assertEquals(0, policy.denial(guest, host, now));
+        Assertions.assertEquals(4, policy.denial(guest, host, now + 15001));
+        PartyController.request(guest, FAMILY, 1, party.getCode(), party.revision, "");
+        InputBuffer answer = packet(guest);
+        Assertions.assertEquals(Opcodes.Party.RESERVED.ordinal(), answer.readUnsignedByte());
+        guest.latency.echo(guest.latency.challenge(now - 61), now);
+        PartyController.confirm(guest, answer.readLong(), now);
+        Assertions.assertNull(guest.getParty());
+        InputBuffer refusal = packet(guest);
+        Assertions.assertEquals(Opcodes.Error.FILTERED.ordinal(), refusal.readUnsignedByte());
+        Assertions.assertEquals("ping", refusal.readString());
+        byte[] row = ListingV2.row(party, guest, 1, now).toByteArray();
+        Assertions.assertArrayEquals(new byte[]{-1, -1, 0, 100, 0, 1, 5}, java.util.Arrays.copyOfRange(row, row.length - 7, row.length));
+    }
+
+    @Test
+    @DisplayName("Platform subsets and pads with touch are independent")
+    void testSubsets() {
+        Session host = user(), guest = user();
+        PartyPolicy policy = new PartyPolicy(0, 5, 47, Set.of(), Set.of(), null);
+        for (int platform = 0; platform < 5; platform++) {
+            for (int input = 0; input < 6; input++) {
+                guest.setCard(new PlayerCard(platform, "", input, "", "", false, "none", false));
+                int expected = platform != 0 && platform != 2 ? 2 : input == 4 ? 3 : 0;
+                Assertions.assertEquals(expected, policy.denial(guest, host, 0));
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("Creator quotas and join cooldowns follow keys across connections")
+    void testCreatorQuota() {
+        Session first = user(), second = user();
+        String root = "cf".repeat(32);
+        first.identify("Host", root, "", 0);
+        second.identify("Host", root, "", 0);
+        PartyController.create(first, "", FAMILY, 1, 4);
+        PartyController.create(second, "", FAMILY, 1, 4);
+        Assertions.assertNotNull(first.getParty());
+        Assertions.assertNull(second.getParty());
+        long now = Clock.now();
+        Assertions.assertTrue(AdmissionPolicy.begin(first, now));
+        Assertions.assertFalse(AdmissionPolicy.begin(second, now + 749));
+        Assertions.assertTrue(AdmissionPolicy.begin(second, now + 750));
+    }
+
+    @Test
+    @DisplayName("Open games on a shared address have their own quota")
+    void testAddressQuota() {
+        for (int index = 0; index <= com.openrac.server.Constants.MAX_GAMES_PER_IP; index++) {
+            EmbeddedChannel channel = new EmbeddedChannel() {
+                /** @return A shared address for every host. */
+                @Override
+                protected java.net.SocketAddress remoteAddress0() {
+                    return new java.net.InetSocketAddress("192.0.2.5", 3550);
+                }
+            };
+            Session host = new Session(channel, "Guest", false, false, false);
+            users.add(host);
+            PartyController.create(host, "", FAMILY, 1, 4);
+            Assertions.assertEquals(index < com.openrac.server.Constants.MAX_GAMES_PER_IP, host.getParty() != null);
+        }
     }
 
     @AfterEach

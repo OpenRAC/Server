@@ -22,9 +22,20 @@ import java.net.InetAddress;
 public class Connection {
     private final ChannelHandlerContext context;
 
+    private final RateLimit roomLimit = new RateLimit(32, 12);
     private final RateLimit pingLimit = new RateLimit(12, 6);
     private final RateLimit cardLimit = new RateLimit(1, 0.5);
     private final RateLimit chatLimit = new RateLimit(Constants.CHAT_BURST, Constants.CHAT_PER_SECOND);
+    private final RateLimit reportLimit = new RateLimit(48, 25);
+
+    /**
+     * @return Budget shared by evidence samples and reports.
+     */
+
+    public RateLimit getReportLimit() {
+        return reportLimit;
+    }
+
     private final RateLimit admissionLimit = new RateLimit(Constants.PARTY_BURST, Constants.PARTY_PER_SECOND);
     private final RateLimit partyLimit = new RateLimit(Constants.PARTY_BURST, Constants.PARTY_PER_SECOND);
     private final RateLimit dataLimit = new RateLimit(Constants.DATA_BURST, Constants.DATA_PER_SECOND);
@@ -137,6 +148,11 @@ public class Connection {
 
     public InetAddress getAddress() {
         return address;
+    }
+
+    /** @return Enough replies for a host serving 23 peers. Each requester has a separate budget. */
+    public RateLimit getRoomLimit() {
+        return roomLimit;
     }
 
     /**

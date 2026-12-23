@@ -7,15 +7,17 @@ import com.openrac.net.packets.model.InputBuffer;
 import com.openrac.net.packets.model.IpPrefix;
 import com.openrac.net.packets.model.Roles;
 import com.openrac.net.packets.out.PartyPacket;
+import com.openrac.server.Constants;
 import com.openrac.server.Session;
 import com.openrac.server.SessionRegistry;
 import com.openrac.server.chat.LobbyRooms;
 import com.openrac.server.hub.HubController;
+import com.openrac.server.hub.Mode;
 import com.openrac.server.hub.RegionAdmin;
 import com.openrac.server.party.AdmissionPolicy;
 import com.openrac.server.party.Party;
-import com.openrac.server.party.PartyController;
 import com.openrac.server.party.PartyController.KickReason;
+import com.openrac.server.party.PartyController;
 import com.openrac.utils.logger.Log;
 
 import java.net.InetSocketAddress;
@@ -26,6 +28,7 @@ import java.util.Map;
 import java.util.UUID;
 
 /** Only an authenticated registration can deliver decisions to the hub's administrative store. */
+
 public final class AdminService {
     private static final Map<String, Pending> pending = new LinkedHashMap<>();
 
@@ -40,20 +43,27 @@ public final class AdminService {
 
     public static Roles role(Session session) {
         Party party = session.getParty();
-        return Roles.resolve(RegionAdmin.policy().role(session.getAccountId()), party != null && party.creator() == session.getId(),
+        return Roles.resolve(ModerationStore.local.role(session.getPlayerKey(), RegionAdmin.policy().role(session.getAccountId())), party != null && party.creator() == session.getId(),
                 party != null && party.isHost(session));
+    }
+
+    static Roles protectedRole(Session target) {
+        Roles game = role(target);
+        Roles web = RegionAdmin.policy().protection(target.getAccountId());
+        return game.compareTo(web) >= 0 ? game : web;
     }
 
     private static boolean permitted(Session actor, Session target, Admin.Operation op) {
         boolean same = actor == target || actor.getAccountId() > 0 && actor.getAccountId() == target.getAccountId();
-        if (!role(actor).permits(op, role(target), same)) return false;
+        Roles rank = op == Admin.Operation.GRANT || op == Admin.Operation.REVOKE ? role(target) : protectedRole(target);
+        if (!role(actor).permits(op, rank, same)) return false;
         if (op == Admin.Operation.KICK) return actor.getParty() != null && actor.getParty() == target.getParty();
+        if (op == Admin.Operation.REPORT) return !ModerationStore.identity(actor).equals(ModerationStore.identity(target));
         if (!HubController.moderates()) return false;
         return switch (op) {
             case BAN_KEY -> !target.getPlayerKey().isEmpty();
             case BAN_DEVICE -> !target.getInstallId().isEmpty();
             case BAN_PREFIX -> role(actor) == Roles.OWNER && target.getChannel().remoteAddress() instanceof InetSocketAddress;
-            case REPORT -> true;
             case GRANT -> target.getAccountId() > 0 && role(target) != Roles.ADMIN;
             case REVOKE -> role(target) == Roles.ADMIN;
             default -> target.getAccountId() > 0;
@@ -61,17 +71,37 @@ public final class AdminService {
     }
 
     /** No private enforcement identifiers in a roster. Rights are hints, rechecked on every request. */
+
     public static void roster(List<Session> members) {
-        for (Session viewer : members) {
+        roster(members, members);
+    }
+
+    private static List<Session> visibleRoles(List<Session> members, Session viewer) {
+        if (members.size() <= 32 || viewer.adminProtocol() && viewer.social.rooms(viewer)) return members;
+        List<Session> window = members.subList(0, 32);
+        if (window.contains(viewer)) return window;
+        List<Session> result = new java.util.ArrayList<>(window);
+        result.set(31, viewer);
+        return result;
+    }
+
+    /** Older role readers accept at most thirty-two entries, including their own. */
+    public static void roster(List<Session> members, List<Session> viewers) {
+        for (Session viewer : viewers) {
             if (!viewer.filters() || viewer.card() == null || viewer.isAway()) continue;
+            List<Session> visible = visibleRoles(members, viewer);
+            if (viewer.adminProtocol()) {
+                GameAdmin.roster(viewer, visible);
+                continue;
+            }
             PartyPacket packet = new PartyPacket(Opcodes.Party.ROLES);
-            packet.writeUnsignedByte(members.size());
-            for (Session member : members) {
+            packet.writeUnsignedByte(visible.size());
+            for (Session member : visible) {
                 int actions = 0;
                 for (Admin.Operation operation : Admin.Operation.values()) if (permitted(viewer, member, operation)) actions |= 1 << operation.ordinal();
                 packet.writeInt(member.getId());
                 packet.writeShort((short)actions);
-                packet.writeString(member.getPlayerKey());
+                packet.writeString(member.getContactKey());
             }
             viewer.send(packet);
         }
@@ -99,6 +129,7 @@ public final class AdminService {
         int op = in.readUnsignedByte();
         if (!actor.filters() || !AdmissionPolicy.secure(actor) || op >= Admin.Operation.values().length) throw new BufferUnderflowException();
         Admin.Operation operation = Admin.Operation.values()[op];
+        if (actor.adminProtocol() && operation != Admin.Operation.REPORT) throw new BufferUnderflowException();
         int id = in.readInt();
         int duration = in.readInt();
         String reason = in.readStrictString(NetworkConstants.ACTION_REASON_BYTES);
@@ -111,12 +142,19 @@ public final class AdminService {
             Session target = audience.stream().filter(member -> member.getId() == id).findFirst().orElse(null);
             List<Admin.Evidence> evidence = operation == Admin.Operation.REPORT ? actor.reports.match(id, in, System.currentTimeMillis()) : List.of();
             if (evidence != null && in.size() != 0) throw new BufferUnderflowException();
+            // A receipt proves delivery even outside the sender's room.
+            if (target == null && evidence != null && !evidence.isEmpty()) target = SessionRegistry.get(id);
             boolean ok = target != null && evidence != null && permitted(actor, target, operation);
-            if (!submit(actor, target, id, operation, duration, reason, evidence, ok)) receipt(actor, operation, false);
+            // Remote managed regions forward reference reports over their authenticated hub link.
+            if (operation == Admin.Operation.REPORT && (Constants.MODE == Mode.ALL
+                    || !HubController.requiresAudit() || actor.adminProtocol())) {
+                receipt(actor, operation, ok && Reports.references(actor, target, reason, evidence));
+            } else if (!submit(actor, target, id, operation, duration, reason, evidence, ok)) receipt(actor, operation, false);
         }
     }
 
     /** A legacy host kick goes through the same target hierarchy and audit path. */
+
     public static boolean kick(Session actor, Session target) {
         boolean ok = permitted(actor, target, Admin.Operation.KICK);
         return submit(actor, target, target.getId(), Admin.Operation.KICK, 1, "Host kick", List.of(), ok) && ok;
@@ -131,11 +169,15 @@ public final class AdminService {
         // Record the observed state even when the native reason is generic.
         if (kick == KickReason.HOST_IDLE || kick == KickReason.HOST_AWAY) reason = kick.name();
 
-        /* Standalone servers have no panel or durable roles. Preserve their native host kick. */
+        // Standalone host kicks use the local audit log.
         if (!HubController.moderates()) {
             // A disconnected managed region must not silently become a standalone moderator.
             if (HubController.requiresAudit()) return false;
-            if (kick != null) PartyController.eject(target, kick);
+            if (kick != null) {
+                if (!ModerationStore.local.log(ModerationStore.entry(actor, "KICK", ModerationStore.identity(target), 0, reason))) return false;
+                Sanctions.notice(target, 0, actor.getName(), reason, Long.MAX_VALUE, true);
+                PartyController.eject(target, kick);
+            }
             if (op == Admin.Operation.KICK) receipt(actor, op, ok);
             return op == Admin.Operation.KICK;
         }
@@ -183,7 +225,10 @@ public final class AdminService {
                 boolean conditional = request.reason() == KickReason.HOST_IDLE || request.reason() == KickReason.HOST_AWAY;
                 accepted = !conditional || request.reason() == current;
                 // Membership and observed state still authorize this removal.
-                if (accepted) PartyController.eject(target, current);
+                if (accepted) {
+                    Sanctions.notice(target, 0, actor.getName(), action.reason(), Long.MAX_VALUE, true);
+                    PartyController.eject(target, current);
+                }
             }
         }
         receipt(actor, action.operation(), accepted);

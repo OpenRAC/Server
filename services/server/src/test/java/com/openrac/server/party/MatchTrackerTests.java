@@ -160,6 +160,19 @@ class MatchTrackerTests {
     }
 
     @Test
+    @DisplayName("A kick in the final minute forfeits the host even before the first checkpoint")
+    void testHostForfeit() {
+        tracker.hostAction(host, 21_000);
+        tracker.leave(third, Participation.KICKED, 21_000);
+        tracker.partial(42_000);
+        Match partial = saved.getFirst();
+        Assertions.assertFalse(partial.complete());
+        Assertions.assertEquals(Participation.LEFT, partial.roster().getFirst().state());
+        Assertions.assertEquals(Participation.KICKED, partial.roster().getLast().state());
+        Assertions.assertTrue(partial.plausible(System.currentTimeMillis() + 42_000));
+    }
+
+    @Test
     @DisplayName("No final or checkpoint cannot invent aResult")
     void testNoFinalOrCheckpointCannotInventAResult() {
         tracker.partial(45_000);

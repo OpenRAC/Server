@@ -22,6 +22,8 @@ final class Router {
     private final HubLink hub;
     final Dashboard live;
 
+    GameReports reports;
+
     Router(Storage storage, ServerKey identity, HubLink hub, Clock clock) {
         this.storage = storage;
         this.hub = hub;
@@ -30,6 +32,12 @@ final class Router {
     }
 
     Response handle(String method, String uri, String ip, String authorization, boolean header, String content) {
+        return handle(method, uri, ip, authorization, header, content, true);
+    }
+
+    /** Automatic browser refreshes must respect the operator's idle deadline. */
+
+    Response handle(String method, String uri, String ip, String authorization, boolean header, String content, boolean interactive) {
         Input input = null;
         try {
             input = new Input(method, uri, ip, authorization, header, content);
@@ -40,7 +48,7 @@ final class Router {
 
             if (input.mutation && !header) throw new Problem(403, "ADMIN_HEADER_REQUIRED", "Missing administrative request header.");
             storage.refresh();
-            return perform(input);
+            return perform(input, interactive);
         } catch (Problem problem) {
             return failed(input, method, ip, problem);
         } catch (RuntimeException unavailable) {
@@ -66,7 +74,7 @@ final class Router {
      * @return The committed result after authorization and audit.
      */
 
-    private Response perform(Input input) {
+    private Response perform(Input input, boolean interactive) {
         Response[] result = new Response[1];
         storage.sql.transaction(tx -> {
             if (input.mutation) Operators.lock(tx);
@@ -76,7 +84,7 @@ final class Router {
                 input.action = input.path.substring(4).replace('/', '_').toUpperCase(java.util.Locale.ROOT);
                 body = auth.authenticate(input, tx);
             } else {
-                Auth.Principal principal = auth.session(input, tx, true);
+                Auth.Principal principal = auth.session(input, tx, input.mutation || interactive && !input.path.equals("/v1/events/stream"));
                 input.action = operation(input);
                 body = dispatch(input, tx, principal);
                 JsonElement safe = json.toJsonTree(body);
@@ -87,11 +95,14 @@ final class Router {
 
             result[0] = ok(body);
         });
+        if (reports != null && (input.action.equals("REPORT_ACCEPT") || input.action.equals("REPORT_DISMISS")))
+            reports.reviewed(input.target, input.actor, input.action.equals("REPORT_ACCEPT"));
         // Only committed policy is distributed. Reconnect retries an interrupted update.
         boolean listChange = input.mutation && input.action.startsWith("BAN_LIST_");
         if (listChange) Log.info("BAN_LIST_CHANGE action=" + input.action + " target=" + input.target + " actor=" + input.actor + ".");
-        if (listChange || Set.of("BAN", "UNBAN", "MUTE", "UPDATE_SETTINGS", "APPEAL", "SERVER_ROLE").contains(input.action)) live.refreshPolicy();
+        if (listChange || Set.of("BAN", "UNBAN", "MUTE", "UPDATE_SETTINGS", "APPEAL", "SERVER_ROLE", "GRANT", "REVOKE").contains(input.action)) live.refreshPolicy();
         if (input.mutation && !input.path.startsWith("/v1/auth/")) live.action(input);
+        if (Set.of("GRANT", "REVOKE", "RESET_TOTP", "LOGOUT").contains(input.action)) live.heartbeat(this);
 
         return result[0];
     }
@@ -103,6 +114,10 @@ final class Router {
 
     private String operation(Input input) {
         String path = input.path;
+        if (input.method.equals("POST") && path.matches("/v1/reports/[a-f0-9-]{36}/review")) {
+            input.target = input.parts[1];
+            return "REPORT_REVIEW";
+        }
         if (path.matches("/v1/fairplay/flags/[1-9][0-9]{0,17}/(review|evidence)")) {
             input.target = input.parts[2];
             path = "/v1/fairplay/flags/{}/" + input.parts[3];
@@ -192,7 +207,7 @@ final class Router {
      */
 
     private Object dispatch(Input input, Sql sql, Auth.Principal actor) {
-        if (!Set.of("ROOMS", "AUDIT", "PLAYERS", "MATCHES", "FAIRPLAY", "FAIRPLAY_FLAGS", "ANALYTICS").contains(input.action)) input.query();
+        if (!Set.of("STREAM", "ROOMS", "AUDIT", "PLAYERS", "MATCHES", "FAIRPLAY", "FAIRPLAY_FLAGS", "ANALYTICS").contains(input.action)) input.query();
 
         if (input.action.startsWith("BAN_LIST_")) return BanLists.dispatch(input, sql, actor.role());
 
@@ -223,6 +238,7 @@ final class Router {
             case "SETTINGS", "UPDATE_SETTINGS" -> Moderation.settings(input, sql, actor.role());
             case "MUTE", "NOTES" -> Moderation.player(input, sql, actor, input.action.equals("NOTES"));
             case "REPORTS" -> AdminService.reports(sql, input, actor);
+            case "REPORT_REVIEW" -> AdminService.review(sql, input, actor);
             case "APPEALS", "APPEAL" -> AdminService.appeals(sql, input, actor);
             case "SERVER_ROLES", "SERVER_ROLE" -> AdminService.roles(sql, input, actor);
             case "BAN" -> Moderation.ban(input, sql, actor);
@@ -239,7 +255,15 @@ final class Router {
             case "FAIRPLAY_EVIDENCE" -> FairPlay.evidence(input, sql, live, storage.memory());
             case "FAIRPLAY_REVIEW" -> FairPlay.review(input, sql, actor);
             case "ANALYTICS" -> Analytics.query(sql, input);
-            case "STREAM" -> Map.of("ready", true);
+            case "STREAM" -> {
+                input.query("chat");
+                if (!Set.of("", "false", "true").contains(input.get("chat"))) throw Problem.invalid();
+
+                boolean chat = input.get("chat").equals("true");
+                if (chat) actor.role().require(Role.Permission.LIVE_CHAT);
+
+                yield Map.of("ready", true, "chat", chat);
+            }
             case "CATALOG" -> Names.catalog();
             case "SERVER_UI" -> live.menus(input, actor.role());
             case "DRAIN", "NOTICE", "CLOSE_ROOM", "KICK" -> live.command(input, actor, sql);
@@ -326,10 +350,10 @@ final class Router {
         auth.expire(storage.sql);
     }
 
-    boolean active(String authorization) {
+    boolean active(String authorization, boolean chat) {
         try {
-            auth.session(new Input("GET", "/v1/events/stream", "", authorization, false, ""), storage.sql, false);
-            return true;
+            Auth.Principal principal = auth.session(new Input("GET", "/v1/events/stream", "", authorization, false, ""), storage.sql, false);
+            return !chat || principal.role().allows(Role.Permission.LIVE_CHAT);
         } catch (RuntimeException expired) {
             return false;
         }

@@ -1,0 +1,317 @@
+package com.openrac.server.net;
+
+import com.openrac.identity.PlayerKeys;
+import com.openrac.net.NetworkConstants;
+import com.openrac.net.packets.DiscRegion;
+import com.openrac.net.packets.MatchState;
+import com.openrac.net.packets.Opcodes;
+import com.openrac.net.packets.Opcodes.Datagram;
+import com.openrac.net.packets.Packets;
+import com.openrac.net.packets.model.InputBuffer;
+import com.openrac.net.packets.model.OutgoingPacket;
+import com.openrac.net.packets.out.AccountPacket;
+import com.openrac.net.packets.out.HelloPacket;
+import com.openrac.net.packets.out.PartyPacket;
+import com.openrac.net.packets.out.RelayPacket;
+
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.channels.DatagramChannel;
+import java.nio.channels.SelectionKey;
+import java.nio.channels.Selector;
+import java.util.Base64;
+import java.util.HashSet;
+import java.util.Set;
+import javax.crypto.Cipher;
+import javax.crypto.spec.IvParameterSpec;
+import javax.crypto.spec.SecretKeySpec;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLSocket;
+
+/** One loopback client. Every connection negotiates its own keys and subscribes to its party. */
+
+final class LoadBot implements AutoCloseable {
+    private static final String FAMILY = "rac3-60-1";
+    private static final int MASK = NetworkConstants.EXT_SECURE_UDP | NetworkConstants.EXT_VOICE | NetworkConstants.EXT_RELAY_STATE;
+    // One 440 Hz mono tone, 40 ms at 24 kbit/s.
+    private static final byte[] tone = Base64.getDecoder().decode("e0IBgaiwNgifwgHWbvff+toCWvP0lp7SiSoJleSHQvkGcEg9rXfH8KmnSRdXMf0IjEBxp7G5"
+            + "3gmK4W3cBKcZBC8kCFDjQ0l/kDkgoz5fiZVjSe9GewDKMNzofKdrYFzNCNYB1ru4rZH7hcXvEUpV7xK3KYalLV4A");
+    private final SSLSocket tcp;
+    private final DataInputStream input;
+    private final DataOutputStream output;
+    private final DatagramChannel udp;
+    private final ByteBuffer buffer = ByteBuffer.allocate(NetworkConstants.MAX_DATAGRAM_LENGTH + 1);
+    private final long[] sequence = new long[Datagram.values().length];
+    private final int width;
+    private SecretKeySpec sending;
+    private SecretKeySpec receiving;
+    private int link;
+    private int revision;
+    private int generation;
+    private int echo;
+    private int probe;
+    private int frame;
+    private int audio;
+
+    final Set<Integer> sources = new HashSet<>();
+    int id;
+    int origin;
+    int target;
+    boolean speaker;
+
+    LoadBot(SSLContext tls, int port, Selector selector, int width) throws Exception {
+        this.width = width;
+        tcp = (SSLSocket) tls.getSocketFactory().createSocket("127.0.0.1", port);
+        tcp.setTcpNoDelay(true);
+        tcp.setSoTimeout(8000);
+        tcp.startHandshake();
+        input = new DataInputStream(tcp.getInputStream());
+        output = new DataOutputStream(tcp.getOutputStream());
+        udp = DatagramChannel.open(java.net.StandardProtocolFamily.INET);
+        udp.bind(new InetSocketAddress("127.0.0.1", 0));
+        udp.connect(new InetSocketAddress("127.0.0.1", port));
+        udp.configureBlocking(false);
+        udp.register(selector, SelectionKey.OP_READ, this);
+    }
+
+    /** Release both paths even on a failed run. */
+
+    @Override
+    public void close() throws IOException {
+        try {
+            tcp.close();
+        } finally {
+            udp.close();
+        }
+    }
+
+    /** Enter as an unranked guest, using the standard challenge and card exchange. */
+
+    void login(int index) throws IOException {
+        String name = "Bot" + index;
+        HelloPacket hello = new HelloPacket("rac3-online-1", name, NetworkConstants.CLIENT_KEYS | NetworkConstants.CLIENT_CHAT | NetworkConstants.CLIENT_KEEPS_ALIVE
+                | NetworkConstants.CLIENT_EXTENDED | NetworkConstants.CLIENT_SLOTS, 1, "local-load", DiscRegion.PAL, width);
+        hello.writeString("none");
+        hello.writeInt(MASK);
+        send(hello);
+        id = until(Packets.HELLO).readInt();
+        until(Packets.UDP);
+        send(new AccountPacket(Opcodes.Account.BEGIN));
+        require(until(Packets.ACCOUNT).readUnsignedByte() == Opcodes.Account.CHALLENGE.ordinal(), "No challenge");
+        AccountPacket guest = new AccountPacket(Opcodes.Account.GUEST, name);
+        guest.writeString(PlayerKeys.hash("test/" + name));
+        send(guest);
+        require(until(Packets.ACCOUNT).readUnsignedByte() == Opcodes.Account.LOGGED_IN.ordinal(), "Login failed");
+        InputBuffer offer = until(Packets.SECURE_UDP);
+        require(offer.readUnsignedByte() == SecureDatagram.VERSION && offer.readInt() == MASK && offer.readInt() == id
+                && offer.readInt() == tcp.getPort() && offer.size() == 68, "Unexpected offer");
+        link = offer.readInt();
+        byte[] keys = offer.readRemainingBytes();
+        sending = new SecretKeySpec(keys, 0, 32, "ChaCha20");
+        receiving = new SecretKeySpec(keys, 32, 32, "ChaCha20");
+        OutgoingPacket card = new OutgoingPacket(Packets.CARD.ordinal());
+        card.writeUnsignedByte(2);
+        card.writeString("");
+        card.writeUnsignedByte(4);
+        card.writeString("1");
+        card.writeString("local");
+        card.writeUnsignedByte(0);
+        card.writeString("none");
+        card.writeUnsignedByte(1);
+        send(card);
+        until(Packets.ROSTER);
+    }
+
+    /** First client creates a room. The others use its actual join code. */
+
+    String join(String code) throws IOException {
+        boolean host = code.isEmpty();
+        PartyPacket request = new PartyPacket(host ? Opcodes.Party.CREATE : Opcodes.Party.JOIN, host ? "Local load" : code);
+        request.writeString(FAMILY);
+        request.writeUnsignedByte(1);
+        if (host) request.writeUnsignedByte(width);
+
+        send(request);
+        InputBuffer info = until(Packets.PARTY);
+        require(info.readUnsignedByte() == Opcodes.Party.INFO.ordinal(), "Join failed");
+        return info.readStrictString(6);
+    }
+
+    /** Publish valid base and wide settings before starting the movement generation. */
+
+    void start(int count) throws IOException {
+        if (width > 8) {
+            ByteBuffer wide = ByteBuffer.allocate(745).put((byte) 4).putInt(1).putInt(741, 3).order(ByteOrder.LITTLE_ENDIAN);
+            for (int slot = 8; slot < 24; slot++) wide.putShort(453 + 2 * (slot - 8), (short) (slot < count ? slot : -1));
+
+            send(new RelayPacket(NetworkConstants.BROADCAST, wide.array()));
+        }
+        ByteBuffer base = ByteBuffer.allocate(441).put((byte) 2).putInt(1).putInt(1).putInt(-1).putInt(0).putInt(437, 3);
+        base.order(ByteOrder.LITTLE_ENDIAN).putShort(397, (short) 41);
+        for (int slot = 0; slot < 8; slot++) base.putShort(241 + 2 * slot, (short) (slot < count ? slot : -1));
+        send(new RelayPacket(NetworkConstants.BROADCAST, base.array()));
+        PartyPacket state = new PartyPacket(Opcodes.Party.STATE);
+        state.writeUnsignedByte(MatchState.STARTED.ordinal());
+        send(state);
+    }
+
+    /** The last voice revision before STATE_GENERATION is the playing roster. */
+
+    void ready() throws IOException {
+        generation = until(Packets.STATE_GENERATION).readInt();
+        require(generation != 0 && revision != 0, "No active game");
+    }
+
+    /** Send one length-prefixed frame on the authenticated game connection. */
+
+    void send(OutgoingPacket packet) throws IOException {
+        output.writeInt(packet.size());
+        packet.writeTo(output);
+        output.flush();
+    }
+
+    /** Reject oversized or truncated frames before decoding their fields. */
+
+    InputBuffer until(Packets expected) throws IOException {
+        for (int n = 0; n < 1024; n++) {
+            int size = input.readInt();
+            require(size > 0 && size <= NetworkConstants.MAX_FRAME_LENGTH - Integer.BYTES, "Bad length");
+            byte[] data = input.readNBytes(size);
+            require(data.length == size, "Short frame");
+            InputBuffer message = new InputBuffer(data);
+            int packet = message.readUnsignedByte();
+            if (packet == expected.ordinal()) return message;
+            if (packet == Packets.ERROR.ordinal()) throw new IOException("Server refused " + expected + " with " + Opcodes.Error.get(message.readUnsignedByte()));
+            if (packet == Packets.VOICE_ROSTER.ordinal()) revision = message.readInt();
+        }
+        throw new IOException("Missing " + expected);
+    }
+
+    /** The echo validates the downlink independently of the bind. */
+
+    void subscribe() throws Exception {
+        datagram(Datagram.BIND, new byte[]{1});
+        datagram(Datagram.STATE, ByteBuffer.allocate(8).putInt(++probe).putInt(echo).array());
+    }
+
+    /** Sequences survive path changes. The server stamps the sender id. */
+
+    void move(boolean tcpOnly) throws Exception {
+        byte[] state = ByteBuffer.allocate(48).putInt(generation).putInt(++frame).putInt(target)
+                .put((byte) 10).put((byte) 0x80).put((byte) 2).put((byte) 9).array();
+        if (tcpOnly) {
+            OutgoingPacket packet = new OutgoingPacket(Packets.RELAY_STATE.ordinal());
+            packet.writeBytes(state);
+            send(packet);
+        } else datagram(Datagram.STATE, state);
+    }
+
+    /** @return The actual IPv4 packet size including UDP headers. */
+
+    int speak() throws Exception {
+        return datagram(Datagram.VOICE, ByteBuffer.allocate(8 + tone.length).putInt(revision).putInt(++audio).put(tone).array());
+    }
+
+    /** Voice is opaque to the relay. Accepted audio sizes run from one through 350. */
+
+    void voiceLimits() throws Exception {
+        for (int size : new int[]{0, 351, 1, 350})
+            datagram(Datagram.VOICE, ByteBuffer.allocate(8 + size).putInt(revision).putInt(++audio).array());
+    }
+
+    /** Encrypt a single negotiated datagram with its authenticated wire header. */
+
+    private int datagram(Datagram kind, byte[] body) throws Exception {
+        long serial = ++sequence[kind.ordinal()];
+        ByteBuffer wire = ByteBuffer.allocate(SecureDatagram.OVERHEAD + body.length).putInt(SecureDatagram.MAGIC)
+                .put((byte) SecureDatagram.VERSION).put((byte) kind.ordinal()).putInt(id).putInt(link).putLong(serial);
+        wire.put(cipher(Cipher.ENCRYPT_MODE, sending, kind, serial, wire).doFinal(body)).flip();
+        require(udp.write(wire) == wire.capacity(), "UDP send failed");
+        return wire.capacity() + 28;
+    }
+
+    /** Match the existing game datagram codec for the client direction. */
+
+    private static Cipher cipher(int mode, SecretKeySpec key, Datagram kind, long serial, ByteBuffer wire) throws Exception {
+        Cipher codec = Cipher.getInstance("ChaCha20-Poly1305");
+        codec.init(mode, key, new IvParameterSpec(ByteBuffer.allocate(12).putInt(kind.ordinal()).putLong(serial).array()));
+        codec.updateAAD(wire.array(), 0, SecureDatagram.HEADER);
+        return codec;
+    }
+
+    /** Time the same provider and framing on a fresh local key, outside the relay sample. */
+
+    static void measureCodec() throws Exception {
+        SecretKeySpec key = new SecretKeySpec(javax.crypto.KeyGenerator.getInstance("ChaCha20").generateKey().getEncoded(), "ChaCha20");
+        byte[] plain = new byte[180];
+        ByteBuffer wire = ByteBuffer.allocate(SecureDatagram.OVERHEAD + plain.length);
+        long encrypt = 0;
+        long decrypt = 0;
+        int warmup = 5000;
+        int count = 10000;
+        for (int serial = 1; serial <= count + warmup; serial++) {
+            wire.clear().putInt(SecureDatagram.MAGIC).put((byte) SecureDatagram.VERSION).put((byte) Datagram.VOICE.ordinal())
+                    .putInt(1).putInt(1).putLong(serial);
+            long start = System.nanoTime();
+            cipher(Cipher.ENCRYPT_MODE, key, Datagram.VOICE, serial, wire).doFinal(plain, 0, plain.length, wire.array(), SecureDatagram.HEADER);
+            long middle = System.nanoTime();
+            byte[] copy = cipher(Cipher.DECRYPT_MODE, key, Datagram.VOICE, serial, wire)
+                    .doFinal(wire.array(), SecureDatagram.HEADER, wire.remaining());
+            long end = System.nanoTime();
+            require(java.util.Arrays.equals(copy, plain), "Voice codec mismatch");
+            if (serial > warmup) {
+                encrypt += middle - start;
+                decrypt += end - middle;
+            }
+        }
+        System.out.printf(java.util.Locale.ROOT, "180-byte payload: encrypt %.3f us, decrypt %.3f us%n", encrypt / 1000.0 / count, decrypt / 1000.0 / count);
+    }
+
+    /** Authenticate every downlink before including it in delivery statistics. */
+
+    boolean read(RelayLoad.Sample sample) throws Exception {
+        buffer.clear();
+        int size = udp.read(buffer);
+        if (size == 0) return false;
+
+        buffer.flip();
+        require(size >= SecureDatagram.OVERHEAD && size <= NetworkConstants.MAX_DATAGRAM_LENGTH
+                && buffer.getInt() == SecureDatagram.MAGIC && buffer.get() == SecureDatagram.VERSION, "Unexpected UDP framing");
+        Datagram kind = Datagram.get(buffer.get());
+        require(kind != null && buffer.getInt() == id && buffer.getInt() == link, "Unexpected link");
+        long serial = buffer.getLong();
+        byte[] body = cipher(Cipher.DECRYPT_MODE, receiving, kind, serial, buffer).doFinal(buffer.array(), SecureDatagram.HEADER, buffer.remaining());
+        ByteBuffer message = ByteBuffer.wrap(body);
+        switch (kind) {
+            case VOICE -> {
+                require(body.length == tone.length + 12 && sources.contains(message.getInt()) && message.getInt() == revision
+                        && java.util.Arrays.equals(body, 12, body.length, tone, 0, tone.length), "Voice delivery mismatch");
+                // A warmup frame can still be waiting in the kernel.
+                if (message.getInt(8) <= sample.skip) return true;
+
+                sample.voices++;
+                sample.down += size + 28;
+            }
+            case STATE -> {
+                if (body.length == 8) echo = message.getInt(4);
+                else {
+                    require(body.length == 48 && message.getInt() == generation && message.getInt(8) == origin, "Wrong movement generation");
+                    if (message.getInt(4) > sample.skip) sample.arrival(id);
+                }
+            }
+            case BIND -> require(body.length == 8, "Bad bind acknowledgement");
+            case STATUS -> throw new IOException("Voice refused");
+        }
+        return true;
+    }
+
+    /** Reject invalid observations even without JVM assertions. */
+
+    static void require(boolean condition, String reason) throws IOException {
+        if (!condition) throw new IOException(reason);
+    }
+}

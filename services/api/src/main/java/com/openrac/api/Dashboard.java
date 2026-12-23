@@ -2,6 +2,8 @@ package com.openrac.api;
 
 import com.google.gson.JsonObject;
 import io.netty.channel.Channel;
+import io.netty.channel.ChannelFutureListener;
+import io.netty.handler.codec.http.LastHttpContent;
 import io.netty.handler.codec.http.DefaultHttpContent;
 import io.netty.buffer.Unpooled;
 
@@ -28,6 +30,8 @@ final class Dashboard {
     private final HubLink hub;
     private final Storage storage;
     private final Analytics analytics;
+    final Pulse pulse = new Pulse(this);
+    private final Set<Channel> chat = ConcurrentHashMap.newKeySet();
     private final Map<Channel, String> subscribers = new ConcurrentHashMap<>();
     private final Map<Integer, String> previous = new HashMap<>();
     private final Set<String> down = new HashSet<>();
@@ -105,6 +109,7 @@ final class Dashboard {
             analytics.sample(next, heard);
             for (Admin.Entry entry : next.events()) {
                 cursor = entry.sequence();
+                pulse.record(entry.event());
                 publish(entry.event().type().name(), Map.of("server", entry.server(), "event", History.event(entry.event())));
             }
 
@@ -150,18 +155,81 @@ final class Dashboard {
         return heard > System.currentTimeMillis() - 15_000;
     }
 
-    void subscribe(Channel channel, String authorization) {
+    /** Only subscribe to messages after separate authorization. */
+
+    void subscribe(Channel channel, String authorization, boolean messages) {
         subscribers.put(channel, authorization);
-        channel.closeFuture().addListener(ignored -> subscribers.remove(channel));
+        if (messages) chat.add(channel);
+
+        channel.closeFuture().addListener(ignored -> {
+            subscribers.remove(channel);
+            chat.remove(channel);
+            pulse.update();
+        });
         send(channel, "READY", "{}");
+        pulse.update();
     }
 
     void heartbeat(Router router) {
         subscribers.forEach((channel, authorization) -> {
             // Keeping a dashboard open must not extend the idle deadline.
-            if (router.active(authorization)) send(channel, "HEARTBEAT", "{}");
-            else channel.close();
+            if (router.active(authorization, chat.contains(channel))) send(channel, "HEARTBEAT", "{}");
+            else {
+                subscribers.remove(channel);
+                chat.remove(channel);
+                send(channel, "EXPIRED", "{}");
+                channel.writeAndFlush(LastHttpContent.EMPTY_LAST_CONTENT).addListener(ChannelFutureListener.CLOSE);
+            }
         });
+    }
+
+    boolean watching() {
+        return !subscribers.isEmpty();
+    }
+
+    boolean watchingChat() {
+        return !chat.isEmpty();
+    }
+
+    /** Never pass chat through the persisted telemetry path. */
+
+    void chat(LiveFeed.Line line) {
+        if (chat.isEmpty()) return;
+
+        String body = Router.json.toJson(line);
+        chat.forEach(channel -> send(channel, "CHAT", body));
+    }
+
+    /** A stream update reads the current snapshot without touching the login deadline. */
+
+    void pulse(Pulse.Reading reading) {
+        Admin.Snapshot snapshot = current;
+        publish("PULSE", Map.of("traffic", reading, "online", online(), "players", players(snapshot), "games", games(snapshot),
+                "servers", snapshot.servers().size()));
+    }
+
+    String metrics() {
+        Admin.Snapshot snapshot = current;
+        return pulse.prometheus(players(snapshot), games(snapshot), online());
+    }
+
+    private static int games(Admin.Snapshot snapshot) {
+        return snapshot.servers().stream().mapToInt(server -> rooms(server).size()).sum();
+    }
+
+    private static int players(Admin.Snapshot snapshot) {
+        Set<Long> seen = new HashSet<>();
+        int count = 0;
+        for (Admin.Server server : snapshot.servers()) {
+            for (Admin.Member member : members(server)) {
+                if (member.away()) continue;
+
+                count++;
+                seen.add(member.account());
+            }
+        }
+        for (Admin.Member login : snapshot.logins()) if (seen.add(login.account())) count++;
+        return count;
     }
 
     void action(Input input) {
@@ -175,6 +243,8 @@ final class Dashboard {
      */
 
     private void publish(String event, Object body) {
+        if (subscribers.isEmpty()) return;
+
         String data = Router.json.toJson(body);
         subscribers.keySet().forEach(channel -> send(channel, event, data));
     }
@@ -391,6 +461,7 @@ final class Dashboard {
 
                 Map<String, Object> dto = new LinkedHashMap<>();
                 dto.put("id", id);
+                dto.put("adminActions", (region.capabilities() & Admin.ACTIONS) != 0);
                 dto.put("server", region.id());
                 dto.put("code", room.code());
                 dto.put("state", room.state());
@@ -457,7 +528,17 @@ final class Dashboard {
         dto.put("build", member.build());
         dto.put("modSet", member.modSet());
         dto.put("modSetName", Names.modSet(member.modSet()));
-        if (server != 0) dto.put("serverName", serverName(server));
+        if (server != 0) {
+            dto.put("serverName", serverName(server));
+            for (Admin.Server region : current.servers()) {
+                if (region.id() != server) continue;
+
+                pulse.card(dto, member, region);
+                dto.put("scope", Admin.scope(region));
+                dto.put("adminActions", (region.capabilities() & Admin.ACTIONS) != 0);
+                break;
+            }
+        }
         dto.put("since", iso(member.since()));
         if (!member.room().isEmpty()) {
             dto.put("room", server + "-" + member.room());

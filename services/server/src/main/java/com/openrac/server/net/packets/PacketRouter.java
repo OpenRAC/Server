@@ -34,9 +34,14 @@ public class PacketRouter {
     private static final Map<Packets, com.openrac.net.packets.model.IncomingPacket<ChannelHandlerContext>> hub = new EnumMap<>(Packets.class);
 
     static {
+        game.put(Packets.GAME_ADMIN, new com.openrac.server.moderation.GameAdmin(false));
+        game.put(Packets.REPORT, new com.openrac.server.moderation.GameAdmin(true));
         game.put(Packets.STATUS, new Status());
         game.put(Packets.HELLO, new IncomingHelloPacket());
         game.put(Packets.PARTY, new IncomingPartyPacket());
+        game.put(Packets.INVITE, new com.openrac.server.party.GameInvites());
+        game.put(Packets.ROOMS, new com.openrac.server.chat.LobbyRooms());
+        game.put(Packets.WHISPER, new IncomingChatPacket(true, true));
         game.put(Packets.CHAT, new IncomingChatPacket(false));
         game.put(Packets.CHAT2, new IncomingChatPacket(true));
         game.put(Packets.CARD, new IncomingCardPacket());

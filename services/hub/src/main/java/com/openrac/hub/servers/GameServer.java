@@ -5,6 +5,7 @@ import io.netty.channel.Channel;
 import com.openrac.net.packets.model.Admin;
 import com.openrac.net.packets.model.OutgoingPacket;
 import com.openrac.net.packets.model.OutputBuffer;
+import com.openrac.net.packets.model.ServerDetails;
 
 /**
  * A game server the hub lists: it runs lobbies and game rooms in one region, and players connect
@@ -30,6 +31,19 @@ public class GameServer {
     private volatile Admin.Menus menus;
     private volatile int players;
     private volatile int parties;
+    private volatile ServerDetails details;
+
+    boolean updateDetails(ServerDetails sample) {
+        if (sample == null || sample.equals(details)) return false;
+        details = sample;
+        return true;
+    }
+
+    OutputBuffer listing(boolean added) {
+        OutputBuffer buffer = added ? serialize() : serializeCounts();
+        if (details != null) details.write(buffer);
+        return buffer;
+    }
     private volatile long heardAt; // Clock.now() of the last registration or status.
 
     /**

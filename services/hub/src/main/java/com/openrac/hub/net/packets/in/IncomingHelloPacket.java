@@ -66,7 +66,7 @@ public class IncomingHelloPacket extends IncomingPacket {
         // Clients the admission policy refuses get no guest session.
         if (!AdminController.admit(connection.getChannel())) return;
 
-        if (!AdmissionPolicy.admit(connection.getChannel(), payload)) {
+        if (!AdmissionPolicy.admit(connection.getChannel(), payload, details.features())) {
             AdminController.publish(0, new Admin.Event(Admin.Kind.MOD_REFUSAL, "", 0, 0, "MODS", "HELLO", 1, 0, System.currentTimeMillis()));
             return;
         }

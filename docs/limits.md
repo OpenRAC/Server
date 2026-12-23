@@ -19,13 +19,22 @@ Each connection has a rate per packet kind: a short burst, then a steady rate.
 
 | Kind | Burst | Per second | Settings |
 |---|---|---|---|
-| CHAT and CHAT2 together | 5 | 1 | `CHAT_BURST`, `CHAT_PER_SECOND` |
+| CHAT, CHAT2 and WHISPER together | 5 | 1 | `CHAT_BURST`, `CHAT_PER_SECOND` |
 | CARD | 1 | 0.5 | Per connection |
-| Party requests (including `LIST` and `ADVERT`) | 5 | 1 | `PARTY_BURST`, `PARTY_PER_SECOND` |
+| Ordinary party requests, game account login and INVITE | 5 | 1 | `PARTY_BURST`, `PARTY_PER_SECOND` |
+| LIST2, RESERVED, CHANNEL2, ACTION and GAME_ADMIN | 5 | 1 | Separate bucket using the same party settings |
+| ROOMS | 32 | 12 | Includes block updates and host probes |
+| PING | 12 | 6 | Per connection |
+| REPORT | 48 | 25 | Includes state samples. Manual cases and relay complaints also consume a control credit |
 | Game data (`DATA`) | 120 | 60 | `DATA_BURST`, `DATA_PER_SECOND` |
 | Relayed movement (`RELAY`, [replaceable](protocol.md#relay-payloads)) | 600 | 300 | `RELAY_BURST`, `RELAY_PER_SECOND` |
 | Clock requests (`TIME`) | 5 | 2 | `TIME_BURST`, `TIME_PER_SECOND` |
 | Lobby screen requests (`UI`) | 5 | 1 | `UI_BURST`, `UI_PER_SECOND` |
+
+[Room switches, invitations and probes](lobby.md) have additional session limits.
+All join paths share a 750 ms interval for a verified identity. A lobby holds
+64 connections. A game can have up to 24 seats. Reports allow 20 receipts
+and up to 60 one-second observations. See [moderation](game-moderation.md).
 
 A packet over its rate is dropped and counts as a strike. A connection may run up `STRIKE_BURST`
 (20) strikes, forgiven at `STRIKES_FORGIVEN_PER_SECOND` (1); one that keeps flooding is closed.

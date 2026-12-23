@@ -61,8 +61,44 @@ revision, and rejects lower social or identity revisions. A conflicting
 secondary stays pending until reconciled by a newer primary revision. A
 launcher may retrieve missing ciphertext from a mirror only when its hash,
 signature, recipient, identity and version match the current primary view.
-Moving the primary host requires preserving the identity, database and
-journal and republishing profiles at the new address.
+A server operator moving an existing namespace must preserve the hub identity,
+database and journal. A player can instead switch to another authority.
+
+## A player moves to an independent home
+
+The launcher reads its own sealed copy. A recovery-key signature binds
+`openrac-route-v1|root|version|hub|device|address`. The new hub requires
+a live device for that root, an increasing revision, its own hub key, the
+configured endpoint if present and no pending recovery. The launcher publishes
+a new signed profile and encrypted lists there. It restores each portable
+pair with both signed decisions and their original delegations. This updates
+the moving player's contacts only. Imported contacts cannot vote in recovery.
+The new authority owns its name directory, clans and recovery policies.
+
+A relay accepts a public route with the root's signed registration work,
+retains the highest version and rejects conflicting repeats. A signed
+`visit` returns public routes and friend-only activity. The owner must
+still list the visitor and not block them. A visitor unknown to the local
+directory must hold the original device key in the pair. Explicitly choosing
+another home for discovery shares the queried public keys with that home.
+
+## Launcher negotiation
+
+The existing ACCOUNT identity operation carries `home:` requests. The
+`home:lookup` response adds an optional `features` mask, zero if absent.
+
+| Mask | Use |
+| --- | --- |
+| 1 | Signed `details`, `proof` and `pulse` for requests, verified pairs, devices, clan tags and presence |
+| 2 | Signed `rank` reads and `receipt` ingestion when the verified result index is available |
+| 4 | Signed `pair` and `visit`, paper-signed `move` and relay `publish` |
+
+`home:features` reports relocation support, the destination key and time
+before registration. Extra data travels separately from the old view so a
+pair of delegation chains fits in one bounded reply. The private list payload
+is at most 12,288 bytes including its nonce and tag. The launcher accepts
+plain JSON or a bounded zlib stream after decryption and limits expansion to
+65,536 bytes.
 
 ## Privacy and limits
 
@@ -72,7 +108,7 @@ journal and republishing profiles at the new address.
   The portable list ciphertext has a separate player-held key. Mirrors
   receive the profile, encrypted lists, restricted backup and recovery
   decision. They receive no unencrypted contact list or inbox.
-* Each account has at most 32 friends, 32 blocked players, 16 inbox items
+* Each account has at most 32 friends, 64 blocked keys, 16 inbox items
   and 16 outgoing clan invitations. A clan has up to 16 members. Allow
   five seconds between sends and one pending item of each kind per sender.
   Friend and clan invitations last at most a week. Direct game invitations
@@ -86,8 +122,12 @@ journal and republishing profiles at the new address.
   inbox item. It cannot revoke knowledge of a public join code.
 * Presence defaults to invisible. Visible clients renew one lease per
   minute. The lease expires after 120 seconds and is shown only to accepted
-  friends. No room, address, account key or join code goes into presence
-  messages or presence logs. Normal connection logs still identify TCP peers.
+  friends. A visible game can include its stage, endpoint, joinability and
+  visible platform and input. A hidden card omits both enums and its label.
+  A normal poll renews online status while preserving any current activity.
+  Only a fresh pulse extends the lifetime of the address and join flag.
+  Going invisible clears last seen. Room codes stay in invitations.
+  Normal connection logs still identify TCP peers.
 * A restricted password signer or three separate preselected friends out of
   five can authorize a new device. The primary checks the 30-day friendship
   age at configuration and authorization. Removing a trustee clears the

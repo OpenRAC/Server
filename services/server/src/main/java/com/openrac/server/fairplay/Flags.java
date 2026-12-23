@@ -19,8 +19,13 @@ import java.util.Map;
 
 /** One party's review-only observation state. All methods run under its lock. */
 public final class Flags {
-    private final boolean detectIdle;
-    private final Map<Integer, Long> claims = new HashMap<>();
+    private boolean detectIdle;
+    /** A reporter can vote once per target. */
+    private record Vote(int target, String reporter) {}
+    /** The time and reasons of a recent vote. */
+    private record Claim(long time, int mask) {}
+    private final Map<Vote, Claim> claims = new HashMap<>();
+    private final Map<Integer, Long> corroborated = new HashMap<>();
     private TrafficGaps traffic = new TrafficGaps();
     private int generation;
 
@@ -33,6 +38,24 @@ public final class Flags {
         this.detectIdle = detectIdle;
     }
 
+    /**
+     * Asks capable players for activity summaries in this game.
+     */
+
+    public void enableIdle() {
+        detectIdle = true;
+    }
+
+    /**
+     * @param host Current host.
+     * @param now Monotonic nanoseconds.
+     * @return Whether repeated gaps call for a new host.
+     */
+
+    public boolean unstable(Session host, long now) {
+        return traffic.unstable(host.getId(), now);
+    }
+
     private static boolean capable(Session session) {
         return (session.extensions() & NetworkConstants.EXT_FAIRPLAY) != 0;
     }
@@ -41,7 +64,8 @@ public final class Flags {
     public void reset(int next, List<Session> present) {
         generation = next;
         traffic = new TrafficGaps();
-        if (next == 0) claims.clear();
+        claims.clear();
+        corroborated.clear();
         for (Session member : present) {
             if (!capable(member)) continue;
             OutgoingPacket packet = new OutgoingPacket(Packets.INTEGRITY.ordinal(), Opcodes.Integrity.OBSERVE.ordinal());
@@ -115,7 +139,7 @@ public final class Flags {
         int rows = body.readUnsignedByte();
         Session subject = party.getMembers().stream().filter(s -> s.getId() == target).findFirst().orElse(null);
         if (subject == null || subject == sender || subject.isAway() || subject.getParty() != party
-                || party.isHost(subject) == party.isHost(sender) || !seated(seats, subject, slot) || !seated(seats, sender, -1)
+                || !sender.adminProtocol() && party.isHost(subject) == party.isHost(sender) || !seated(seats, subject, slot) || !seated(seats, sender, -1)
                 || sender.getAccountId() > 0 && sender.getAccountId() == subject.getAccountId()
                 || overlay < 40 || overlay > 55 || overlay % 10 != map % 10 || game != mode) {
             drop(sender, slot, "audience");
@@ -130,13 +154,21 @@ public final class Flags {
             drop(sender, slot, "evidence");
             return;
         }
-        /* One incident per subject in a sliding minute, regardless of masks, seats or number of peers. */
-        Long last = claims.get(target);
-        if (last != null && now - last < 60_000_000_000L) {
-            drop(sender, slot, "correlated");
-            return;
+        // Count one independent observation per identity. Different reasons cannot confirm each other.
+        String who = !sender.getPlayerKey().isEmpty() ? "key:" + sender.getPlayerKey()
+                : !sender.getInstallId().isEmpty() ? "device:" + sender.getInstallId() : "session:" + sender.getId();
+        claims.values().removeIf(c -> now - c.time >= 60_000_000_000L);
+        Vote vote = new Vote(target, who);
+        if (claims.putIfAbsent(vote, new Claim(now, mask)) != null) return;
+        long reporters = claims.keySet().stream().filter(v -> v.target == target).count();
+        if (reporters > 1) {
+            boolean agrees = claims.entrySet().stream().anyMatch(e -> e.getKey().target == target && !e.getKey().equals(vote)
+                    && (e.getValue().mask & mask) != 0);
+            // Corroboration requires server-observed movement.
+            if (!agrees || !subject.reports.witnessed(generation, System.currentTimeMillis())
+                    || now - corroborated.getOrDefault(target, now - 60_000_000_000L) < 60_000_000_000L) return;
+            corroborated.put(target, now);
         }
-        claims.put(target, now);
         long reporter = sender.getPlayerKey().isEmpty() ? 0 : sender.getAccountId();
         emit(party, subject, Evidence.CLAIM, Evidence.checks(mask).getFirst(), new Evidence(generation, slot, overlay, mode,
                 reporter, sender.getId(), mask, 0, Base64.getEncoder().encodeToString(samples)));

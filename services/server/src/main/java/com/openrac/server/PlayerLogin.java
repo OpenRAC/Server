@@ -1,6 +1,6 @@
 package com.openrac.server;
 
-import com.openrac.server.hub.RegionAdmin;
+import com.openrac.server.moderation.Sanctions;
 import com.openrac.hub.accounts.identity.Profile;
 import com.openrac.hub.stats.StatsController;
 import com.openrac.identity.Login;
@@ -30,8 +30,7 @@ public final class PlayerLogin {
         Login.Proof proof = Login.consume(session.getChannel(), answer);
 
         // A key cannot be swapped underneath party members.
-        if (proof == null || session.getParty() != null || session.getAccountId() != 0 || blocked("BANNED_KEYS", proof.root())
-                || blocked("BANNED_DEVICES", proof.install())) {
+        if (proof == null || session.getParty() != null || session.getAccountId() != 0) {
             Login.refuse(session.getChannel());
             return;
         }
@@ -40,10 +39,14 @@ public final class PlayerLogin {
             Profile profile = NameReplica.current().authorize(proof);
 
             // A fresh signature from a cancelled device is still refused.
-            if (profile == null || RegionAdmin.policy().limits(profile.id(), proof.root(), proof.install(), session.getChannel().remoteAddress()).banned()) {
+            if (profile == null) {
                 Login.refuse(session.getChannel());
                 return;
             }
+
+            String label = profile.name().isEmpty() ? profile.display() : profile.name() + " #" + profile.tag();
+            if (Sanctions.refused(session.getChannel(), session.adminProtocol(), profile.id(), proof.root(), proof.install(), label,
+                    blocked("BANNED_KEYS", proof.root()) || blocked("BANNED_DEVICES", proof.install()))) return;
 
             // Only explicit signed consent can close an existing session.
             if (!SessionRegistry.claim(session, profile, proof)) {
@@ -75,13 +78,14 @@ public final class PlayerLogin {
     public static void guest(Session session, String name, String install) {
         // A guest cannot acquire a ranking or bypass a device ban.
         if (!Login.guest(session.getChannel()) || session.getParty() != null || !session.getPlayerKey().isEmpty() || session.getAccountId() != 0
-                || !PlayerKeys.valid(install) || RegionAdmin.policy().limits(0, "", install, session.getChannel().remoteAddress()).banned()
-                || blocked("BANNED_DEVICES", install)) {
+                || !PlayerKeys.valid(install)) {
             session.close();
             return;
         }
 
-        session.identify(NameReplica.current().guest(name, install), "", install, 0);
+        String label = NameReplica.current().guest(name, install);
+        if (Sanctions.refused(session.getChannel(), session.adminProtocol(), 0, "", install, label, blocked("BANNED_DEVICES", install))) return;
+        session.identify(label, "", install, 0);
         Log.info("Login accepted session=" + session.getId() + " account=0 method=guest");
         session.send(new AccountPacket(0, session.getName(), "", false));
         enableDatagrams(session);
@@ -95,7 +99,10 @@ public final class PlayerLogin {
     private static void enableDatagrams(Session session) {
         // Operators can silence a key or a device before voice starts.
         if ((!session.getPlayerKey().isEmpty() && blocked("VOICE_MUTED_KEYS", session.getPlayerKey()))
-                || blocked("VOICE_MUTED_DEVICES", session.getInstallId())) session.setVoiceMuted(true);
+                || blocked("VOICE_MUTED_DEVICES", session.getInstallId())) {
+            session.setVoiceMuted(true);
+            Sanctions.notice(session, 2, "Server operator", "Voice disabled by server rules.", Long.MAX_VALUE, false);
+        }
         SecureDatagram.offer(session);
     }
 

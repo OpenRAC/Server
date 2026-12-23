@@ -128,6 +128,59 @@ public class ResumeFlowTests {
         Assertions.assertEquals(id, host.receive(Packets.DATA).readInt());
     }
 
+    private Client modern() {
+        Client client = new Client();
+        clients.add(client);
+        com.openrac.net.packets.out.HelloPacket greeting = new com.openrac.net.packets.out.HelloPacket("1", "Guest", 255, 1, "abc",
+                com.openrac.net.packets.DiscRegion.PAL, 8);
+        greeting.writeString("none");
+        greeting.writeInt(0xfff);
+        client.send(greeting);
+        InputBuffer offer = client.readGreeting();
+        Assertions.assertTrue(SessionRegistry.get(client.id).adminProtocol());
+        Assertions.assertEquals(64, offer.readString().length());
+        Assertions.assertEquals(123, offer.readUnsignedByte());
+        Assertions.assertEquals(0, offer.size());
+        return client;
+    }
+
+    @Test
+    @DisplayName("TLS token restores the verified player without an account exchange")
+    void testTokenOnly() throws Exception {
+        com.openrac.identity.ServerKeys.install(com.openrac.TestKeys.create());
+        try {
+            Client original = modern();
+            Session owner = SessionRegistry.get(original.id);
+            owner.identify("Player", "a".repeat(64), "b".repeat(64), 23);
+            owner.setCard(new com.openrac.server.chat.PlayerCard(1, "", 0, "1", "abc", false, "none", true));
+            PartyController.create(owner, "Room", "rac3-60-1", 1, 8);
+            String room = owner.getParty().getCode();
+            int slot = owner.getParty().getSlot(owner);
+            original.channel.close();
+            Assertions.assertTrue(owner.isAway());
+            Client fresh = modern();
+            fresh.send(resume(room, original.id, original.resumeToken));
+            fresh.readGreeting();
+            Assertions.assertEquals(original.id, fresh.id);
+            Assertions.assertEquals(23, SessionRegistry.get(fresh.id).getAccountId());
+            fresh.receive(Packets.SECURE_UDP);
+            Assertions.assertEquals(room, fresh.receiveParty(Opcodes.Party.INFO).readString());
+            fresh.receiveParty(Opcodes.Party.SLOTS);
+            fresh.receive(Packets.ROSTER);
+            Assertions.assertEquals(slot, owner.getParty().getSlot(owner));
+            PartyController.leave(owner);
+            fresh.channel.close();
+            Client lobby = modern();
+            lobby.send(resume("", original.id, original.resumeToken));
+            lobby.readGreeting();
+            Assertions.assertEquals(original.id, lobby.id);
+            lobby.receive(Packets.SECURE_UDP);
+            lobby.receive(Packets.ROOMS);
+        } finally {
+            com.openrac.identity.ServerKeys.install(null);
+        }
+    }
+
     @Test
     @DisplayName("A wrong token takes nothing")
     public void testWrongToken() {

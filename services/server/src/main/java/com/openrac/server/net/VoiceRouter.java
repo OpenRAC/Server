@@ -32,13 +32,14 @@ public final class VoiceRouter {
 
     public void publish(Party party, boolean individual) {
         boolean playing = party.getState() == MatchState.STARTED;
+        boolean teams = !individual || party.voicePolicy() == 2;
         List<Party.Seat> seats = party.seats();
         List<Member> ready = new ArrayList<>();
         for (Session session : party.getMembers()) {
             SecureDatagram link = session.datagrams();
 
             // Only present voice clients with a card join the audience.
-            if (link == null || !link.voice() || session.isAway() || session.card() == null) continue;
+            if (party.voicePolicy() == 0 || link == null || !link.voice() || session.isAway() || session.card() == null) continue;
             int side = 0;
 
             // Sides only matter once the match runs.
@@ -49,11 +50,25 @@ public final class VoiceRouter {
                 if (count != session.getPlayers()) side = -1;
 
                 // Team matches separate the audience by team.
-                else if (!individual) side = party.team(session);
+                else if (teams) side = party.team(session);
             }
             ready.add(new Member(session, link, side));
         }
 
+        publish(ready, !playing ? 0 : teams ? 2 : 1);
+    }
+
+    /** Publish flat audio only to named room clients with authenticated links. */
+    public void lobby(List<Session> members) {
+        List<Member> ready = new ArrayList<>();
+        for (Session session : members) {
+            SecureDatagram link = session.datagrams();
+            if (session.social.voice == this && link != null && link.voice() && !session.isAway()) ready.add(new Member(session, link, 0));
+        }
+        publish(ready, 0);
+    }
+
+    private void publish(List<Member> ready, int mode) {
         // An empty roster over an empty audience changes nothing.
         if (ready.isEmpty() && current.members.isEmpty()) return;
 
@@ -64,7 +79,7 @@ public final class VoiceRouter {
         packet.writeInt(revision);
 
         // Mode 0 is the lobby, 1 free for all, 2 teams.
-        packet.writeUnsignedByte(!playing ? 0 : individual ? 1 : 2);
+        packet.writeUnsignedByte(mode);
         packet.writeUnsignedByte(ready.size());
         for (Member member : ready) {
             packet.writeInt(member.session.getId());
@@ -73,7 +88,7 @@ public final class VoiceRouter {
             packet.writeUnsignedByte(member.side >= 0 ? 1 : 0);
         }
         for (Member member : ready) member.session.send(packet);
-        Log.debug("Voice roster party=" + party.getCode() + " revision=" + revision + " members=" + ready.size() + ".");
+        Log.debug("Voice roster mode=" + mode + " revision=" + revision + " members=" + ready.size() + ".");
     }
 
     /**
@@ -88,17 +103,16 @@ public final class VoiceRouter {
     static void route(Channel udp, Session sender, SecureDatagram link, byte[] body, long now) {
         Party party = sender.getParty();
 
-        // Voice only travels inside a party.
-        if (party == null) {
+        VoiceRouter router = party == null ? sender.social.voice : party.voice();
+        if (router == null || body.length < 4) {
             drop(sender, "no-party");
             return;
         }
-        VoiceRouter router = party.voice();
         Audience audience = router.current;
         Member source = audience.find(sender);
 
         // The sender must be in the audience the frame was recorded against.
-        if (source == null || source.side < 0 || source.link != link || !source.present(party)
+        if (source == null || source.side < 0 || source.link != link || !source.present(party, router)
                 || ByteBuffer.wrap(body).getInt() != audience.revision) {
             drop(sender, "audience");
             return;
@@ -122,10 +136,10 @@ public final class VoiceRouter {
         byte[] message = ByteBuffer.allocate(4 + body.length).putInt(sender.getId()).put(body).array();
         for (Member listener : audience.members) {
             // Only listeners on the speaker's side hear it.
-            if (listener == source || source.side != listener.side || !listener.link.listening(now)) continue;
+            if (listener == source || com.openrac.server.chat.Social.blocked(sender, listener.session) || source.side != listener.side || !listener.link.listening(now)) continue;
 
             // A roster change mid-loop makes this audience stale.
-            if (router.current != audience || !source.present(party) || !listener.present(party)) continue;
+            if (router.current != audience || !source.present(party, router) || !listener.present(party, router)) continue;
             listener.link.send(udp, Opcodes.Datagram.VOICE, message);
 
             // Skip building the message unless verbose logging is on.
@@ -159,8 +173,8 @@ public final class VoiceRouter {
          * @return Whether the member is still in that party with the same link.
          */
 
-        boolean present(Party party) {
-            return session.getParty() == party && !session.isAway() && session.datagrams() == link;
+        boolean present(Party party, VoiceRouter router) {
+            return session.getParty() == party && (party != null || session.social.voice == router) && !session.isAway() && session.datagrams() == link;
         }
     }
 

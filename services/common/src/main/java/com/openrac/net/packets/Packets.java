@@ -32,7 +32,15 @@ public enum Packets {
     STATE_GENERATION,
     PING,
     RESULTS,
-    ADMIN;
+    ADMIN,
+    WHISPER,
+    GAME_ADMIN,
+    SANCTION,
+    INVITE,
+    REPORT;
+
+    // The hub and game links use separate routers.
+    public static final Packets ROOMS = ADMIN;
 
     /**
      * Resolves a packet from its id.

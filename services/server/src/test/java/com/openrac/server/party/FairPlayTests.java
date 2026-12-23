@@ -121,6 +121,33 @@ class FairPlayTests {
     }
 
     @Test
+    @DisplayName("Only an independent matching observation adds support")
+    void testIndependentWitness() {
+        start();
+        host.reports.movement(host.generation, new byte[]{1, 2}, System.currentTimeMillis());
+        party.observe(a, 5, claim(host.generation, host, 0, 3));
+        party.observe(a, 5, claim(host.generation, host, 0, 3));
+        party.observe(b, 5, claim(host.generation, host, 0, 1));
+        Assertions.assertEquals(2, Telemetry.report().flags().size());
+        Assertions.assertEquals(3, party.getMembers().size());
+    }
+
+    @Test
+    @DisplayName("Three gaps in one minute qualify the current host for migration")
+    void testRepeatedGaps() {
+        start();
+        Flags flags = new Flags(false);
+        flags.reset(42, party.getMembers());
+        for (int i = 0; i < 4; ++i) {
+            long now = i * 4_000_000_000L;
+            flags.movement(party, host, 41, 0, now);
+            Assertions.assertEquals(i == 3, flags.unstable(host, now));
+        }
+        flags.reset(43, party.getMembers());
+        Assertions.assertFalse(flags.unstable(host, 12_000_000_000L));
+    }
+
+    @Test
     @DisplayName("Legacy client and forged source")
     void testLegacyClientAndForgedSource() {
         b.setExtensions(0);

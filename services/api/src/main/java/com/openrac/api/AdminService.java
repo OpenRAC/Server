@@ -151,15 +151,52 @@ final class AdminService {
         return "OK";
     }
 
+    /** Successful decisions remain in the indexed audit beyond the evidence window. */
+
+    private static final String REPORTS = """
+            SELECT p.*, a.action AS decision FROM player_reports p LEFT JOIN admin_audit a
+            ON a.target = p.id AND a.action IN ('REPORT_ACCEPT', 'REPORT_DISMISS') AND a.result = 'OK'
+            WHERE p.issued > ?
+            """;
+
+    /** Evidence reads are privileged even when a report has already closed. */
+
     static Object reports(Sql tx, Input input, Auth.Principal actor) {
         actor.role().require(Role.Permission.PERSONAL_DATA);
         input.reveal = true;
-        return input.slice(tx.queryAll("SELECT * FROM player_reports WHERE issued > ? ORDER BY issued DESC, id LIMIT ? OFFSET ?",
-                row -> Map.of("id", row.getString("id"), "scope", row.getString("server_scope"), "reporter", row.getLong("reporter"),
-                        "subject", row.getLong("subject"), "reporterSession", row.getInt("reporter_session"),
-                        "subjectSession", row.getInt("subject_session"), "room", row.getString("room"), "reason", row.getString("reason"), "issuedAt", Dashboard.iso(row.getLong("issued")),
-                        "evidence", Router.json.fromJson(row.getString("evidence"), Admin.Evidence[].class)),
+        return input.slice(tx.queryAll(REPORTS + " ORDER BY CASE WHEN a.action IS NULL THEN 0 ELSE 1 END, p.issued DESC, p.id LIMIT ? OFFSET ?",
+                row -> Map.ofEntries(Map.entry("id", row.getString("id")), Map.entry("scope", row.getString("server_scope")),
+                        Map.entry("reporter", row.getLong("reporter")), Map.entry("subject", row.getLong("subject")),
+                        Map.entry("reporterSession", row.getInt("reporter_session")), Map.entry("subjectSession", row.getInt("subject_session")),
+                        Map.entry("room", row.getString("room")), Map.entry("reason", row.getString("reason")),
+                        Map.entry("issuedAt", Dashboard.iso(row.getLong("issued"))),
+                        Map.entry("status", java.util.Objects.toString(row.getString("decision"), "PENDING")),
+                        Map.entry("evidence", Router.json.fromJson(row.getString("evidence"), Admin.Evidence[].class))),
                 System.currentTimeMillis() - 90 * DAY, input.limit() + 1, input.offset()));
+    }
+
+    /** The router serializes review and audit together. Sanctions require separate decisions. */
+
+    static Object review(Sql tx, Input input, Auth.Principal actor) {
+        actor.role().require(Role.Permission.PERSONAL_DATA);
+        input.fields("decision", "reason");
+        input.reason = input.text("reason", 512);
+        String action = switch (input.text("decision", 7)) {
+            case "accept" -> "REPORT_ACCEPT";
+            case "dismiss" -> "REPORT_DISMISS";
+            default -> throw Problem.invalid();
+        };
+        String status = tx.queryOne(REPORTS + " AND p.id = ?", row -> {
+            // A party to the report cannot review it.
+            if (row.getLong("subject") == actor.id() || row.getLong("reporter") == actor.id()) throw Problem.forbidden();
+
+            return java.util.Objects.toString(row.getString("decision"), "PENDING");
+        }, System.currentTimeMillis() - 90 * DAY, input.target);
+        if (status == null) throw Problem.missing();
+        if (!status.equals("PENDING")) throw new Problem(409, "ALREADY_REVIEWED", "Another admin reviewed this report.");
+
+        input.action = action;
+        return Map.of("status", action);
     }
 
     /** Staff may transcribe appeals for banned players without granting game or panel access. */

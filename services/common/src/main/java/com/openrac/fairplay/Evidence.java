@@ -43,7 +43,7 @@ public record Evidence(int generation, int slot, int map, int mode, long reporte
 
     /** A region must also attest to a coherent source, subject and event shape. */
     public boolean matches(String source, String reason, int session) {
-        if (generation == 0 || slot < -1 || slot > 15 || map < 40 || map > 55 || mode < 0 || mode > 2
+        if (generation == 0 || slot < -1 || slot > 23 || map < 40 || map > 55 || mode < 0 || mode > 2
                 || samples == null || samples.length() > 4 * ((MAX_ROWS * ROW + 2) / 3) || session < 1) return false;
         if (CLAIM.equals(source)) {
             try {

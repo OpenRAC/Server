@@ -1,8 +1,12 @@
 package com.openrac.server;
 
+import com.openrac.identity.PlayerKeys;
+import com.openrac.identity.ServerKey;
+import com.openrac.identity.ServerKeys;
 import com.openrac.net.NetworkConstants;
 import com.openrac.server.party.Latency;
 import com.openrac.server.moderation.Reports;
+import com.openrac.server.moderation.Sanctions;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.Channel;
 import io.netty.channel.socket.DatagramPacket;
@@ -16,6 +20,7 @@ import com.openrac.net.packets.DiscRegion;
 import com.openrac.net.packets.model.OutgoingPacket;
 import com.openrac.net.packets.model.OutputBuffer;
 import com.openrac.net.packets.out.DataPacket;
+import com.openrac.net.packets.out.HelloPacket;
 import com.openrac.server.chat.PlayerCard;
 import com.openrac.server.net.SecureDatagram;
 import com.openrac.server.party.Party;
@@ -36,12 +41,29 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 
 public class Session {
+    public final com.openrac.server.chat.Social social = new com.openrac.server.chat.Social();
     public final Latency latency = new Latency();
     public volatile boolean unlocked;
     public final Reports reports = new Reports();
 
-    /** @return Whether the client negotiated room policies. */
+    /** @return Whether the secure link negotiated in-game moderation. */
 
+    public boolean adminProtocol() {
+        return (extensions & NetworkConstants.EXT_ADMIN) != 0;
+    }
+
+    /** Send the same negotiated protocol range on login and resume. */
+    public void greet() {
+        HelloPacket reply = new HelloPacket(id);
+        if (adminProtocol()) {
+            reply.writeUnsignedByte(1);
+            reply.writeShort((short) Constants.MIN_CLIENT_PROTOCOL);
+            reply.writeShort((short) Constants.MAX_CLIENT_PROTOCOL);
+        }
+        send(reply);
+    }
+
+    /** @return Whether the client speaks versioned admission. */
     public boolean filters() {
         return (extensions & NetworkConstants.EXT_FILTERS) != 0;
     }
@@ -64,6 +86,7 @@ public class Session {
     private boolean loginRequired;
     private volatile PlayerCard card;
     private volatile String playerKey = "";
+    private volatile String contactKey = "";
     private volatile String installId = "";
     private volatile Channel channel; // Replaced when the player resumes.
 
@@ -78,6 +101,18 @@ public class Session {
 
     private volatile InetSocketAddress udpAddress; // Null until a valid datagram arrives.
     private volatile long udpHeard; // System.nanoTime() of the last valid datagram.
+
+    private boolean reconnect;
+
+    /** Remember that the original offer went out over authenticated TLS. */
+    public void allowReconnect() {
+        reconnect = true;
+    }
+
+    /** @return Whether this session negotiated a TLS-only token rebind. */
+    public boolean reconnects() {
+        return reconnect;
+    }
 
     private final boolean resumes; // This client comes back with RESUME.
     private final boolean readsSlots; // This client understands SLOTS.
@@ -217,6 +252,11 @@ public class Session {
     public void identify(String name, String playerKey, String installId, long accountId) {
         this.name = name;
         this.playerKey = playerKey;
+        contactKey = playerKey;
+        if (playerKey.isEmpty() && accountId == 0 && PlayerKeys.valid(installId)) {
+            ServerKey service = ServerKeys.forChannel(channel);
+            if (service != null) contactKey = PlayerKeys.hash("openrac-guest-block-v1:" + service.publicKey() + ":" + installId);
+        }
         this.installId = installId;
         this.accountId = accountId;
         if (!refreshLimits()) close();
@@ -271,7 +311,7 @@ public class Session {
 
     public boolean refreshLimits() {
         Admin.Limits before = limits;
-        limits = RegionAdmin.policy().limits(accountId, playerKey, installId, channel.remoteAddress());
+        limits = Sanctions.refresh(this, before, RegionAdmin.policy().limits(accountId, playerKey, installId, channel.remoteAddress()));
         // An unchanged policy refresh has no new sanctions to report.
         if (!before.equals(limits))
             Log.info("Sanctions session=" + id + " banned=" + limits.banned() + " chatMuted=" + chatMuted() + " voiceMuted=" + voiceMuted() + ".");
@@ -281,7 +321,8 @@ public class Session {
     /** @return Whether the current mute covers both chat formats. */
 
     public boolean chatMuted() {
-        return limits.chat() > System.currentTimeMillis();
+        Party room = party;
+        return limits.chat() > System.currentTimeMillis() || room != null && room.muted(this, false);
     }
 
     /** @return A point-in-time projection without resume or datagram credentials. */
@@ -408,7 +449,8 @@ public class Session {
      */
 
     public boolean voiceMuted() {
-        return voiceMuted || limits.voice() > System.currentTimeMillis();
+        Party room = party;
+        return voiceMuted || limits.voice() > System.currentTimeMillis() || room != null && room.muted(this, true);
     }
 
     /**
@@ -441,6 +483,11 @@ public class Session {
 
     public String getPlayerKey() {
         return playerKey;
+    }
+
+    /** @return The public block identifier. Only a verified player key can grant rights. */
+    public String getContactKey() {
+        return contactKey;
     }
 
     /**

@@ -4,6 +4,7 @@ import com.openrac.hub.moderation.banlist.SubscriptionStore.Subscription;
 import com.openrac.identity.PlayerKeys;
 import com.openrac.system.Environment;
 
+import java.net.URI;
 import java.util.Arrays;
 
 /** The official hub chooses which issuer and key pairs qualify, independently of the API's subscription pins. */
@@ -13,6 +14,26 @@ public final class Eligibility {
 
     public static boolean required() {
         return Environment.getBoolean("OFFICIAL_HUB", false);
+    }
+
+    /** @return Whether the publisher lists a public deletion policy for this exact region. */
+    public static boolean published(String host, int port) {
+        return !required() || policy(Environment.getString("OFFICIAL_DELETION_POLICIES", ""), host, port);
+    }
+
+    static boolean policy(String policies, String host, int port) {
+        String endpoint = host + ":" + port;
+        for (String entry : policies.split(",")) {
+            String[] pair = entry.strip().split("=", 2);
+            if (pair.length != 2 || !pair[0].equalsIgnoreCase(endpoint) || pair[1].length() > 512) continue;
+            try {
+                URI url = URI.create(pair[1]);
+                if ("https".equals(url.getScheme()) && url.getHost() != null && url.getRawUserInfo() == null) return true;
+            } catch (IllegalArgumentException invalid) {
+                return false;
+            }
+        }
+        return false;
     }
 
     /** @return Whether a particular pin appears in the operator's approved set. */

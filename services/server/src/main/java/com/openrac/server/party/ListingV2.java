@@ -15,7 +15,7 @@ public final class ListingV2 {
         int reserved = PartyController.reserved(party, viewer, now);
         int flags = party.policy.flags();
         if (party.policy.password() != null) flags |= NetworkConstants.LIST_LOCKED;
-        if (party.getPlayers() + reserved + players > party.getSize() || party.getFreeSlot() < 0) flags |= NetworkConstants.LIST_FULL;
+        if (party.getPlayers() + reserved + players > party.admissionSize() || party.getFreeSlot() < 0) flags |= NetworkConstants.LIST_FULL;
         int local = viewer.latency.sample(now);
         int remote = host.latency.sample(now);
         OutputBuffer row = party.serializeListingWithAdvert();
@@ -27,7 +27,19 @@ public final class ListingV2 {
         row.writeUnsignedByte(party.policy.inputs());
         row.writeShort((short) remote);
         row.writeShort((short) (local < 0 || remote < 0 ? -1 : local + remote));
-        row.writeString(host.getPlayerKey());
+        row.writeString(host.getContactKey());
+        if (viewer.adminProtocol()) {
+            boolean visible = host.card() != null && host.card().visible();
+            row.writeUnsignedByte(visible ? host.card().platform() : 255);
+            row.writeUnsignedByte(visible ? host.card().input() : 255);
+            row.writeShort((short) party.policy.maxPing());
+            row.writeUnsignedByte(party.policy.voice());
+            row.writeUnsignedByte(party.policy.removeIdle() ? 1 : 0);
+            int denial = party.policy.denial(viewer, host, now);
+            if (viewer.getProtocol() != host.getProtocol()) denial = 6;
+            else if (viewer.getWidth() < party.getSize()) denial = 7;
+            row.writeUnsignedByte(denial);
+        }
         return row;
     }
 

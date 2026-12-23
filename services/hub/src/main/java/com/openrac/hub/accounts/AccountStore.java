@@ -16,6 +16,14 @@ public interface AccountStore {
     /** Private state lives as long as this account database. */
     HomeStorage homes();
 
+    /** A confirmed pair from a legacy export, ordered by numeric id. */
+    record Friendship(long first, long second) {}
+
+    /** @return Confirmed legacy pairs awaiting key binding. */
+    default List<Friendship> friendships() {
+        return List.of();
+    }
+
     /**
      * @param verified Fully replayed public log for an empty account store.
      */

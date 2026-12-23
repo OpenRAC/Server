@@ -3,6 +3,7 @@ package com.openrac.net.packets.model;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelFutureListener;
 
+import com.openrac.net.NetworkConstants;
 import com.openrac.net.packets.Opcodes;
 import com.openrac.net.packets.out.ErrorPacket;
 import com.openrac.system.Environment;
@@ -41,17 +42,27 @@ public final class AdmissionPolicy {
     /**
      * @param channel Connection that sent HELLO.
      * @param payload Optional mod state after the room width.
+     * @param features The flags from this HELLO.
      * @return Whether the service should proceed with admission.
      */
 
-    public static boolean admit(Channel channel, InputBuffer payload) {
-        // Operators need to see how many legacy clients still connect.
-        if (payload.size() == 0) Log.info("Missing mod state peer=" + channel.id().asShortText() + " allowed=" + ACCEPT_LEGACY + ".");
-        // A client declaring no mods is the only one let through.
-        if (accepts(payload, ACCEPT_LEGACY)) return true;
+    public static boolean admit(Channel channel, InputBuffer payload, int features) {
+        // Extended clients must send the declaration before their extension word.
+        boolean legacy = ACCEPT_LEGACY && (features & NetworkConstants.CLIENT_EXTENDED) == 0;
+        if (payload.size() == 0) Log.info("Missing mod state peer=" + channel.id().asShortText() + " allowed=" + legacy + ".");
+        if (accepts(payload, legacy)) return true;
 
+        refuseMods(channel);
+        return false;
+    }
+
+    /**
+     * The greeting and later card updates use the same player-facing error.
+     * @param channel Connection that declared a mod.
+     */
+
+    public static void refuseMods(Channel channel) {
         Log.warning("Admission refused peer=" + channel.id().asShortText() + " reason=MODS.");
         channel.writeAndFlush(new ErrorPacket(Opcodes.Error.MODS, "Turn off mods to play online.")).addListener(ChannelFutureListener.CLOSE);
-        return false;
     }
 }

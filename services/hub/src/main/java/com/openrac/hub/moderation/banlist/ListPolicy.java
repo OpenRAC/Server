@@ -27,7 +27,7 @@ public final class ListPolicy {
     public static String append(Sql sql, long now, List<Admin.Rule> rules) {
         StringJoiner candidates = new StringJoiner(",");
         SubscriptionStore store = new SubscriptionStore(sql);
-        Map<Subject, Long> decisions = new LinkedHashMap<>();
+        Map<Subject, Decision> decisions = new LinkedHashMap<>();
         for (Subscription source : store.all()) {
             BanList list = source.cached();
             // Transport failures cannot extend or shorten a signed deadline.
@@ -42,7 +42,8 @@ public final class ListPolicy {
                 long until = entry.deadline(list.expiresAt());
                 if (entry.revoked() || until <= now || exempt.contains(entry.account())) continue;
 
-                decisions.merge(new Subject(entry.account(), entry.action()), until, Math::max);
+                decisions.merge(new Subject(entry.account(), entry.action()), new Decision(until, list.issuer(), entry.reason(), entry.appeal()),
+                        (left, right) -> left.until >= right.until ? left : right);
             }
         }
         if (decisions.isEmpty()) return candidates.toString();
@@ -63,9 +64,13 @@ public final class ListPolicy {
 
     /** Keep chat, voice and admission deadlines independent even for one account. */
 
+    private record Decision(long until, String issuer, String reason, String appeal) {}
+
+    /** One action for a player root. */
     private record Subject(String root, BanList.Action action) {
-        Admin.Rule rule(String name, long until) {
-            return new Admin.Rule(PlayerKeys.hash(name), until, action == BanList.Action.BAN, action == BanList.Action.MUTE_CHAT, action == BanList.Action.MUTE_VOICE);
+        Admin.Rule rule(String name, Decision decision) {
+            return new Admin.Rule(PlayerKeys.hash(name), decision.until, action == BanList.Action.BAN, action == BanList.Action.MUTE_CHAT,
+                    action == BanList.Action.MUTE_VOICE, "", 0, decision.issuer, decision.reason, decision.appeal);
         }
     }
 }

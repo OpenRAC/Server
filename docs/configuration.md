@@ -46,6 +46,9 @@ The hub and game server each log their certificate and Ed25519 public key finger
 | `SERVER_ALLOW_KEYS` | empty | game server | comma-separated verified public player roots. A nonempty list excludes guests and legacy sessions without a root |
 | `HUB_ADDRESS` | `hub.openrac.dev:7177` | game server | The hub to register with |
 | `REGION` | `LOCAL` | game server | The region's code, from the [list below](#region-codes). An unknown code stops the server with an error. Clients turn it into a name ("United States") |
+| `SERVER_DESCRIPTION` | empty | game server | Public description, up to 192 printable UTF-8 bytes |
+| `SERVER_MODES` | `7` | game server | Advertised modes, add Siege 1, CTF 2 and Deathmatch 4 |
+| `LOBBY_ROOMS` | [14 names](lobby.md) | game server | Comma-separated public room names, up to 32 rooms of 64 players |
 | `SERVER_NAME` | empty | game server | The name clients show with the region, such as `Thyrannosis USA`: up to 32 printable ASCII characters (spaces allowed). Empty: clients show the region alone. Anything else stops the server with an error |
 | `REGION_NAME` | unset | game server | Deprecated, read for this release only: while `REGION` is `LOCAL`, a `REGION_NAME` holding a code stands in for it, with a warning. A free-text name (`Europe`) stops the server; set `REGION` instead |
 | `REGION_HOST` | empty | game server | The address players reach this server on. Empty: see [hub.md](hub.md#addresses) |
@@ -81,6 +84,9 @@ packets. The game server and API use the same certificate verification rules for
 
 | Setting | Default | Read by | Meaning |
 |---|---|---|---|
+| `ADMIN_WEB_BIND` | `127.0.0.1` | API | Address for the separate HTTPS page |
+| `ADMIN_WEB_PORT` | `7771` | API | Page port. When the combined server uses 7771 for mod sets, the page chooses 7772. See [operator setup](admin.md#one-machine) |
+| `ADMIN_METRICS` | `false` | API | Expose aggregate Prometheus text at `/metrics` on the private API port |
 | `API_PORT` | `7180` | API | HTTPS port. Compose publishes this port on loopback and uses 7180 inside the network |
 | `API_BIND` | `127.0.0.1` | API | Listen address. Compose uses all interfaces inside the container |
 | `API_TRUSTED_PROXIES` | empty | API | Comma-separated exact numeric peer addresses allowed to supply a single numeric `X-Forwarded-For`. Empty uses the socket peer |
@@ -175,7 +181,12 @@ What these limits do is in [limits.md](limits.md).
 | `KEEP_ALIVE_IDLE_SECONDS` | `30` | game server | Silence after which a client that promised `TIME` (client bit 2) is dropped |
 | `HOST_GRACE_SECONDS` | `15` | game server | Seconds a party waits for a dropped host before the next in line takes over |
 | `LOAD_IDLE_SECONDS` | `120` | game server | The longest silence a `LOADING` may ask for |
-| `MIN_CLIENT_PROTOCOL` | `0` | game server | The oldest relay protocol a `HELLO` may name; older ones are told `INCOMPATIBLE` `update N` |
+| `MIN_CLIENT_PROTOCOL`, `MAX_CLIENT_PROTOCOL` | `0`, `65535` | game server | Inclusive relay versions. The negotiated game HELLO advertises both bounds |
+| `QUICK_CHAT_MATCHES` | `3` | game server | Completed games required for free text on a new verified key |
+| `MAX_GAMES_PER_IP` | `4` | game server | Concurrent hosted games per address |
+| `SERVER_OWNER_KEY` | empty | game server | Public player root with local owner rights |
+| `MODERATION_DIR` | `data/moderation` | game server | Private local policy, trust and audit storage |
+| `APPEAL_URL` | empty | game server | HTTPS address displayed with a sanction |
 | `ALLOW_MISSING_MOD_STATE` | `true` | both | Admit and log legacy clients that omit the mod state, including older launcher connections |
 
 ### Independent game servers

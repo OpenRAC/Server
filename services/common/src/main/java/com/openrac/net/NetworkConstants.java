@@ -38,7 +38,13 @@ public class NetworkConstants {
     public static final int EXT_RELAY_STATE = 4;
     public static final int EXT_PING = 8;
     public static final int EXT_FILTERS = 32;
+    public static final int EXT_ADMIN = 256;
     public static final int EXT_NOTICES = 64;
+    public static final int EXT_ROOMS = 128;
+    public static final int EXT_INVITES = 512;
+    public static final int OFFER_ROOMS = 16;
+    public static final int OFFER_INVITES = 32;
+    public static final int OFFER_RECONNECT = 64;
     public static final int OFFER_NOTICES = 8;
     public static final int NOTICE_CHARACTERS = 256;
     public static final int LEGACY_NOTICE_BYTES = 256;
@@ -69,6 +75,7 @@ public class NetworkConstants {
     public static final int JOIN_FIND = 1;
     public static final int JOIN_INVITE = 2;
     public static final int EXT_FAIRPLAY = 0x400;
+    public static final int EXT_SCORE_PING = 0x800;
     public static final int CLIENT_POLICY = 32; // Receives a game server policy digest after the resume token.
     public static final int CLIENT_CHAT = 64; // Appended offer byte, chat, cards and session roster.
     public static final int OFFER_CHAT = 1; // First bit of the optional final offer byte.

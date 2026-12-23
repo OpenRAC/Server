@@ -50,6 +50,7 @@ public final class MatchTracker {
         final int client;
         long since = -1;
         int played;
+        long hostAction = Long.MIN_VALUE;
         Participation state = Participation.PRESENT;
 
         Attendance(Session session, int client) {
@@ -189,6 +190,20 @@ public final class MatchTracker {
                 + " reason=" + reason + " played=" + player.played + ".");
     }
 
+    /**
+     * Attributes discretionary removal or abandonment to the current host.
+     * @param actor Responsible player.
+     * @param now Monotonic milliseconds.
+     */
+
+    public void hostAction(Session actor, long now) {
+        if (actor == host && !finished) member(actor).hostAction = now;
+    }
+
+    private boolean lateAction(long now) {
+        return players.values().stream().anyMatch(p -> p.hostAction >= now - 60_000);
+    }
+
     /** A mid-match settings change cannot move a present account to another team or slot. */
     public boolean seated(List<Party.Seat> current) {
         for (Seat seat : roster) {
@@ -232,6 +247,11 @@ public final class MatchTracker {
         if (terminal) {
             Match result = snapshot(report, now);
             if (!result.plausible(wall + now - start)) return false;
+            if (lateAction(now)) {
+                for (Seat seat : roster)
+                    if (players.get(seat.client()).state == Participation.PRESENT) scores[seat.slot()] = report.scores().get(seat.slot());
+                result = snapshot(null, now);
+            }
             finish(result);
         } else {
             for (Seat seat : roster)
@@ -247,17 +267,18 @@ public final class MatchTracker {
         for (Seat seat : roster) {
             Attendance p = players.get(seat.client());
             Score score = end != null && p.state == Participation.PRESENT ? end.scores().get(seat.slot()) : scores[seat.slot()];
-            rows.add(new Row(seat, p.time(now), p.state, score));
+            Participation state = end == null && p.hostAction >= now - 60_000 ? Participation.LEFT : p.state;
+            rows.add(new Row(seat, p.time(now), state, score));
         }
         int winner = end == null ? -1 : SignedResult.decide(mode, end.reason(), end.blue(), end.red(), end.objective(), rows);
         return new Match(id, issuer, map, mode, rules, individual, limit, wall, wall + now - start, hosts,
                 end == null ? 0 : end.reason(), end == null ? 0 : end.blue(), end == null ? 0 : end.red(), winner, rows);
     }
 
-    /** A missing final never creates wins. Without a checkpoint there is no score evidence. */
+    /** Without a checkpoint, a host forfeiture records only attendance and zero observed scores. */
     public void partial(long now) {
         if (finished) return;
-        if (checkpoint < 0) {
+        if (checkpoint < 0 && !lateAction(now)) {
             finished = true;
             Log.debug("Result drop match=" + id + " reason=no-evidence.");
             return;

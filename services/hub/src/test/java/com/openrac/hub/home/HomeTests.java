@@ -60,6 +60,133 @@ class HomeTests {
         return ProfileStore.json.fromJson(request(signed(author, "poll", now, "ab".repeat(16))), ProfileStore.View.class);
     }
 
+    @Test
+    @DisplayName("Legacy pairs wait for both ids and never reappear after removal")
+    void testLegacyPairsWaitForBothIdsAndNeverReappearAfterRemoval() {
+        NameLog names = directory.getLog();
+        long first = names.profile(root).id();
+        long second = names.profile(friend).id();
+        ProfileStore homes = new ProfileStore(hub, names, store.homes());
+        homes.importLegacy(List.of(new com.openrac.hub.accounts.AccountStore.Friendship(first, 999)), now);
+        Assertions.assertTrue(view(device).friends().isEmpty());
+        List<com.openrac.hub.accounts.AccountStore.Friendship> pairs = List.of(
+                new com.openrac.hub.accounts.AccountStore.Friendship(Math.min(first, second), Math.max(first, second)));
+        homes.importLegacy(pairs, now);
+        directory = new Directory(store, hub);
+        Assertions.assertEquals(friend, view(device).friends().getFirst().root());
+        Assertions.assertEquals(root, view(peer).friends().getFirst().root());
+        request(signed(peer, "revoke", 2, root));
+        new ProfileStore(hub, names, store.homes()).importLegacy(pairs, now);
+        directory = new Directory(store, hub);
+        Assertions.assertTrue(view(device).friends().isEmpty());
+    }
+
+    @Test
+    @DisplayName("A replacement home checks the paper route and both decisions without the old home")
+    void testAReplacementHomeChecksThePaperRouteAndBothDecisionsWithoutTheOldHome() throws Exception {
+        String invite = signed(device, "invite", 1, friend + ",500");
+        request(invite);
+        String accept = signed(peer, "accept", 2, view(peer).inbox().getFirst().id());
+        request(accept);
+        String first = directory.getLog().certificate(device.publicKey());
+        String pair = String.join("\n", hub.publicKey(), "100", invite, accept, first, directory.getLog().certificate(peer.publicKey()));
+        ServerKey paper = TestKeys.fixture(1, root);
+        ServerKey replacement = TestKeys.create();
+        String body = String.join("|", "openrac-route-v1", root, "21", replacement.publicKey(), device.publicKey(), "new:77");
+        String route = body + "|" + sign(paper, body);
+        String publish = "publish:" + first + "~";
+        request(publish + route);
+        String old = body.replace("|21|", "|20|");
+        Assertions.assertThrows(IllegalArgumentException.class, () -> request(publish + old + "|" + sign(paper, old)));
+        directory = new Directory(store, hub);
+        Assertions.assertTrue(request(signed(peer, "visit", now, root)).contains(route));
+        directory = new Directory(new MemoryAccountStore(), replacement);
+        directory.request("apply:" + first, "", now);
+        Assertions.assertThrows(IllegalArgumentException.class, () -> request("move:" + route.replace("new:", "other:")));
+        request("move:" + route);
+        Assertions.assertThrows(IllegalArgumentException.class, () -> request("move:" + route));
+        Assertions.assertEquals(21, view(device).revision());
+        request(signed(device, "profile", 22, HexFormat.of().formatHex(directory.getLog().profile(root).display()
+                .getBytes(StandardCharsets.US_ASCII)) + ";new:77"));
+        String bad = Base64.getEncoder().encodeToString(pair.replace(",500", ",501").getBytes(StandardCharsets.US_ASCII));
+        Assertions.assertThrows(IllegalArgumentException.class, () -> request(signed(device, "pair", 23, bad)));
+        request(signed(device, "pair", 23, Base64.getEncoder().encodeToString(pair.getBytes(StandardCharsets.US_ASCII))));
+        Assertions.assertEquals(friend, view(device).friends().getFirst().root());
+        Assertions.assertEquals(hub.publicKey(), details(device).carried().get(friend));
+        request(signed(device, "visible", 24, "1"));
+        view(device);
+        Assertions.assertTrue(request(signed(peer, "visit", now, root)).contains("Online"));
+        request(signed(device, "block", 25, friend));
+        Assertions.assertFalse(request(signed(peer, "visit", now, root)).contains("Online"));
+        Assertions.assertTrue(view(device).friends().isEmpty());
+    }
+
+    private ProfileStore.Details details(ServerKey author) {
+        return ProfileStore.json.fromJson(request(signed(author, "details", now, "ab".repeat(16))), ProfileStore.Details.class);
+    }
+
+    @Test
+    @DisplayName("Private requests, portable proofs and expiring cards")
+    void testPrivateRequestsPortableProofsAndExpiringCards() {
+        String invite = signed(device, "invite", 1, friend + ",500");
+        request(invite);
+        Assertions.assertEquals(friend, details(device).outgoing().getFirst().root());
+        String accept = signed(peer, "accept", 2, view(peer).inbox().getFirst().id());
+        request(accept);
+        Assertions.assertTrue(details(device).outgoing().isEmpty());
+        ProfileStore.Pair proof = ProfileStore.json.fromJson(request(signed(peer, "proof", now, root)), ProfileStore.Pair.class);
+        Assertions.assertEquals(invite, proof.invite());
+        Assertions.assertEquals(accept, proof.accept());
+        Assertions.assertEquals(directory.getLog().certificate(device.publicKey()), proof.inviter());
+        Assertions.assertEquals(directory.getLog().certificate(peer.publicKey()), proof.recipient());
+        request(signed(device, "visible", 3, "1"));
+        String pulse = "11".repeat(16) + ",4c6f626279,683a31,1,2,5,";
+        request(signed(device, "pulse", now, pulse));
+        Assertions.assertEquals("h:1", details(peer).activity().get(root).server());
+        Assertions.assertEquals(5, details(peer).activity().get(root).input());
+        Assertions.assertThrows(IllegalArgumentException.class, () -> request(signed(device, "pulse", now, pulse + "01")));
+        now += 30;
+        view(device);
+        Assertions.assertEquals("h:1", details(peer).activity().get(root).server());
+        now += 90;
+        Presence.Activity basic = details(peer).activity().get(root);
+        Assertions.assertFalse(basic.joinable());
+        Assertions.assertEquals("", basic.server());
+        Assertions.assertEquals("Online", basic.text());
+        Assertions.assertEquals(130, basic.seen());
+        now += 30;
+        Assertions.assertEquals("Offline", details(peer).activity().get(root).text());
+        request(signed(device, "visible", 4, "0"));
+        Assertions.assertEquals(0, details(peer).activity().get(root).seen());
+    }
+
+    @Test
+    @DisplayName("Unknown keys can be blocked and clan tags survive a join")
+    void testUnknownKeysCanBeBlockedAndClanTagsSurviveAJoin() {
+        String guest = "be".repeat(32);
+        request(signed(device, "block", 1, guest));
+        Assertions.assertEquals(guest, view(device).blocks().getFirst().root());
+        Assertions.assertTrue(directory.blocked(root, guest));
+        Assertions.assertTrue(directory.blocked(guest, root));
+        Assertions.assertFalse(directory.blocked(friend, guest));
+        request(signed(device, "unblock", 2, guest));
+        Assertions.assertFalse(directory.blocked(root, guest));
+        request(signed(device, "clan", 3, "Bolts,R3"));
+        request(signed(device, "clanInvite", 4, friend + ",600"));
+        request(signed(peer, "accept", 2, view(peer).inbox().getFirst().id()));
+        Assertions.assertEquals("R3", details(peer).tag());
+        request(signed(peer, "kick", 3, friend));
+        Assertions.assertEquals("", details(peer).tag());
+    }
+
+    @Test
+    @DisplayName("Index requests bound page and column numbers before lookup")
+    void testIndexRequestsBoundPageAndColumnNumbersBeforeLookup() {
+        for (String bad : List.of("3 0 3 1 1 33", "3 0 3 1 0 32", "4 0 100 1 1 1", "1 3 0 0 1 1"))
+            Assertions.assertThrows(IllegalArgumentException.class, () -> PlayerIndex.query(bad, null));
+        Assertions.assertThrows(IllegalArgumentException.class, () -> request(signed(device, "receipt", now, "00")));
+    }
+
     private String begin(long version) {
         String body = "openrac-recovery-v1|" + root + "|" + version + "|1|" + next.publicKey() + "|" + (now + 600) + "|password";
         return body + "|" + sign(next, body) + "|" + sign(password, body);

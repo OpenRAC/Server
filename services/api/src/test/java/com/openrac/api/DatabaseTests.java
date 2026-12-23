@@ -107,10 +107,19 @@ class DatabaseTests {
                 Assertions.assertFalse(evidence(router, authorization, pathToEvidence).has("signedResult"));
                 Assertions.assertEquals(403, router.handle("POST", incident + "/review", "127.0.0.1", authorization, true,
                         Router.json.toJson(Map.of("verdict", "CONFIRMED", "reason", "Own report"))).status());
+                checkGameReports(router, storage.sql, authorization, subject, username);
+                String report = UUID.randomUUID().toString();
+                storage.sql.update("INSERT INTO player_reports VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        report, "b".repeat(64), 0, subject, 7, 8, "ABCDEF", "Conduct", now, "[]", report);
+                String route = "reports/" + report + "/review";
+                Assertions.assertEquals("REPORT_DISMISS", post(router, authorization, route,
+                        Map.of("decision", "dismiss", "reason", "No evidence")).get("status").getAsString());
+                Assertions.assertEquals(409, router.handle("POST", "/v1/" + route, "127.0.0.1", authorization, true,
+                        Router.json.toJson(Map.of("decision", "accept", "reason", "Already reviewed"))).status());
                 post(router, authorization, "players/" + id + "/notes", Map.of("note", "Test"));
                 post(router, authorization, "bans", Map.of("target", "account", "value", Long.toString(subject), "duration", 60, "reason", "Test"));
                 for (String path : List.of("auth/me", "players?q=" + username, "players/" + id, "matches?map=44", "admins", "audit",
-                        "bans", "settings", "analytics/concurrency", "fairplay/events", "overview")) {
+                        "bans", "settings", "analytics/concurrency", "fairplay/events", "overview", "reports")) {
                     Router.Response response = router.handle("GET", "/v1/" + path, "127.0.0.1", authorization, false, "");
                     Assertions.assertEquals(200, response.status(), path);
                 }
@@ -128,6 +137,33 @@ class DatabaseTests {
                         row -> row.getInt(1), username).intValue());
             }
         }
+    }
+
+    private void checkGameReports(Router router, Sql sql, String auth, long subject, String scope) {
+        List<Boolean> decisions = new java.util.ArrayList<>();
+        String region = com.openrac.identity.PlayerKeys.hash(scope);
+        GameReports queue = new GameReports(sql, region, (item, reviewer, accepted) -> decisions.add(accepted));
+        router.reports = queue;
+        GameReports.Detail detail = new GameReports.Detail("s:7", "a:" + subject, "Guest", "Player", 3, "Spam", "", 0, 255, List.of(), false);
+        long now = System.currentTimeMillis();
+        Assertions.assertTrue(queue.submit("game", 0, subject, 7, 8, "ABCDEF", "Spam", now, List.of(), detail));
+        Assertions.assertFalse(queue.submit("game", 0, subject, 7, 8, "ABCDEF", "Spam", now + 1, List.of(), detail));
+        GameReports.Pending item = queue.pending().getFirst();
+        Assertions.assertEquals(detail, item.detail());
+        Assertions.assertFalse(queue.review(item.number(), subject, "other", true));
+        Assertions.assertFalse(queue.review(item.number(), 0, "s:7", true));
+        String route = "reports/" + item.id() + "/review";
+        post(router, auth, route, Map.of("decision", "accept", "reason", "Checked"));
+        Assertions.assertTrue(queue.pending().isEmpty());
+        Assertions.assertFalse(queue.review(item.number(), 0, "other", false));
+        Assertions.assertTrue(queue.submit("game2", 0, subject, 7, 8, "GHIJKL", "Spam", now, List.of(), detail));
+        GameReports.Pending second = queue.pending().getFirst();
+        Assertions.assertTrue(queue.review(second.number(), 0, "other", false));
+        Assertions.assertEquals(409, router.handle("POST", "/v1/reports/" + second.id() + "/review", "127.0.0.1", auth, true,
+                Router.json.toJson(Map.of("decision", "accept", "reason", "Already reviewed"))).status());
+        Assertions.assertEquals(List.of(true, false), decisions);
+        sql.update("DELETE FROM player_reports WHERE server_scope = ?", region);
+        Assertions.assertEquals(0, sql.queryOne("SELECT count(*) FROM game_report_details WHERE report_id = ?", row -> row.getInt(1), item.id()).intValue());
     }
 
     /**

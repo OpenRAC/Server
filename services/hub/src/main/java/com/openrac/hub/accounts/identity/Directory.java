@@ -48,6 +48,12 @@ public final class Directory {
         for (String entry : store.history()) log.accept(entry);
         for (String name : store.legacyNames()) reserve(name);
         homes = new ProfileStore(key, log, store.homes());
+        homes.importLegacy(store.friendships(), java.time.Instant.now().getEpochSecond());
+    }
+
+    /** @return Whether either signed profile blocks contact with the other. */
+    public boolean blocked(String first, String second) {
+        return homes.blocked(first, second);
     }
 
     /**
@@ -298,6 +304,7 @@ public final class Directory {
         if (after.deleted() && index != null) index.delete(after.id());
         NameFeed.changed();
         homes.identity(after, change, method);
+        if (action.equals("migrate")) homes.importLegacy(store.friendships(), now);
         return after;
     }
 

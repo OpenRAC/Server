@@ -1,0 +1,28 @@
+# Layer this file over docker-compose.yml from the repository root.
+services:
+  api:
+    environment:
+      ADMIN_WEB_BIND: 0.0.0.0
+      ADMIN_WEB_PORT: 7771
+    ports:
+      - "127.0.0.1:7772:7771/tcp"
+  caddy:
+    image: caddy:2-alpine
+    profiles: [proxy]
+    restart: unless-stopped
+    depends_on:
+      - api
+    environment:
+      ADMIN_HOST: ${ADMIN_HOST:-localhost}
+    ports:
+      - "80:80/tcp"
+      - "443:443/tcp"
+    volumes:
+      - ./docs/admin/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./data/admin-proxy/cert.pem:/etc/caddy/openrac.pem:ro
+      - admin-caddy:/data
+      - admin-config:/config
+
+volumes:
+  admin-caddy:
+  admin-config:

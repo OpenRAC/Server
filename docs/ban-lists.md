@@ -113,6 +113,14 @@ publishes no servers. The default private hub keeps its existing publication
 behavior. The `OFFICIAL_SERVER_KEY` credential controls the region badge
 independently of this rule.
 
+Set `OFFICIAL_DELETION_POLICIES` to comma-separated
+`host:port=https://operator.example/delete` entries on the hub. Use
+`:7770=https://operator.example/delete` when the region inherits the hub host.
+The publisher should verify the page describes retention and how to request
+deletion before adding the exact endpoint. A missing entry, non-HTTPS URL
+or embedded credential excludes that region. Remove the entry and reload the
+hub configuration to withdraw publication.
+
 A region must enable `ADMIN_ACTIONS=true` and acknowledge the hub's current
 policy on its TLS registration. The hub publishes the region only while
 at least one approved subscription has a fresh, signature-verified copy

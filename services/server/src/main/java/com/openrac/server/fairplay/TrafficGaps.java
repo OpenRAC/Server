@@ -17,6 +17,9 @@ public final class TrafficGaps {
     private static final class Stream {
         long last;
         Long reported;
+        long latestGap;
+        long priorGap;
+        long repeatedUntil;
 
         Stream(long now) {
             last = now;
@@ -39,12 +42,26 @@ public final class TrafficGaps {
         stream.last = now;
         if (elapsed >= 3 * SECOND) {
             seats.values().removeIf(idle -> idle.session == session);
+            if (stream.priorGap != 0 && now - stream.priorGap <= 60 * SECOND) stream.repeatedUntil = now + 10 * SECOND;
+            stream.priorGap = stream.latestGap;
+            stream.latestGap = now;
             if (stream.reported == null || now - stream.reported >= 60 * SECOND) {
                 stream.reported = now;
                 return elapsed / 1_000_000;
             }
         }
         return 0;
+    }
+
+    /**
+     * @param session Sender id.
+     * @param now Monotonic nanoseconds.
+     * @return Whether the sender accumulated recent gaps.
+     */
+
+    public boolean unstable(int session, long now) {
+        Stream stream = streams.get(session);
+        return stream != null && stream.repeatedUntil > now;
     }
 
     /**

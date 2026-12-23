@@ -44,6 +44,17 @@ class ChatFlowTests {
      */
 
     private OutgoingPacket card(String label, int visible) {
+        return card(label, visible, "none");
+    }
+
+    /**
+     * @param label The system name.
+     * @param visible The public visibility byte.
+     * @param mods The client's reported mod state.
+     * @return The complete card.
+     */
+
+    private OutgoingPacket card(String label, int visible, String mods) {
         OutgoingPacket card = new OutgoingPacket(Packets.CARD.ordinal());
         card.writeUnsignedByte(4);
         card.writeString(label);
@@ -51,7 +62,7 @@ class ChatFlowTests {
         card.writeString("1.0");
         card.writeString("12345678");
         card.writeUnsignedByte(0);
-        card.writeString("none");
+        card.writeString(mods);
         card.writeUnsignedByte(visible);
         return card;
     }
@@ -86,7 +97,7 @@ class ChatFlowTests {
         InputBuffer roster = client.receive(Packets.ROSTER);
         Assertions.assertEquals(0, roster.readInt());
         int count = roster.readUnsignedByte();
-        Assertions.assertEquals((clients.size() - 1) % 32 + 1, count);
+        Assertions.assertEquals(Math.min(clients.size(), 32), count);
         for (int i = 0; i < count; i++) {
             roster.readInt();
             Assertions.assertEquals("Player", roster.readString());
@@ -133,12 +144,152 @@ class ChatFlowTests {
         return player;
     }
 
+    private Client named() {
+        return named(0);
+    }
+
+    private Client named(int expected) {
+        Client client = new Client();
+        clients.add(client);
+        HelloPacket hello = new HelloPacket("1", "Player", NetworkConstants.CLIENT_CHAT | NetworkConstants.CLIENT_EXTENDED, 1, "", DiscRegion.PAL, 8);
+        hello.writeString("none");
+        hello.writeInt(NetworkConstants.EXT_FILTERS | NetworkConstants.EXT_ROOMS | NetworkConstants.EXT_INVITES);
+        client.send(hello);
+        Assertions.assertEquals(1 | 2 | 16 | 32, client.readGreeting().readUnsignedByte());
+        client.send(card("FreeBSD", 1));
+        InputBuffer list = client.receive(Packets.ROOMS);
+        Assertions.assertEquals(0, list.readUnsignedByte());
+        Assertions.assertEquals(expected, list.readUnsignedByte());
+        Assertions.assertEquals(14, list.readUnsignedByte());
+        Assertions.assertEquals("Cities", list.readString());
+        roster(client);
+        return client;
+    }
+
+    private void roster(Client client) {
+        InputBuffer roster = client.receive(Packets.ROSTER);
+        roster.readInt();
+        int size = roster.readUnsignedByte();
+        InputBuffer roles = client.receiveParty(Opcodes.Party.ROLES);
+        int count = roles.readUnsignedByte();
+        Assertions.assertEquals(Math.min(32, size), count);
+        boolean self = false;
+        for (int i = 0; i < count; i++) {
+            if (roles.readInt() == client.id) self = true;
+            roles.readUnsignedShort();
+            roles.readString();
+        }
+        Assertions.assertTrue(self);
+        Assertions.assertEquals(0, roles.size());
+    }
+
+    private void move(Client client, int index) {
+        OutgoingPacket request = new OutgoingPacket(26, 0);
+        request.writeUnsignedByte(index);
+        client.send(request);
+        InputBuffer list = client.receive(Packets.ROOMS);
+        Assertions.assertEquals(0, list.readUnsignedByte());
+        Assertions.assertEquals(index, list.readUnsignedByte());
+        roster(client);
+    }
+
+    private OutgoingPacket whisper(int id) {
+        OutgoingPacket line = new OutgoingPacket(27);
+        line.writeInt(id);
+        line.writeInt(1234);
+        line.writeBytes("Hello".getBytes(StandardCharsets.UTF_8));
+        return line;
+    }
+
+    @Test
+    @DisplayName("The next arrival goes to the first free room and cannot join a full room")
+    void testNamedCapacity() {
+        for (int i = 0; i < 64; i++) named();
+        Client next = named(1);
+        OutgoingPacket join = new OutgoingPacket(26, 0);
+        join.writeUnsignedByte(0);
+        next.send(join);
+        Assertions.assertEquals(3, next.receive(Packets.ROOMS).readUnsignedByte());
+        next.assertSilent();
+    }
+
+    @Test
+    @DisplayName("Only new members get room history and counts coalesce")
+    void testRoomHistory() {
+        Client first = named();
+        move(first, 8);
+        first.send(chat(0, 0, "Hello".getBytes(StandardCharsets.UTF_8)));
+        first.receiveParty(Opcodes.Party.EVIDENCE);
+        first.receive(Packets.CHAT2);
+        move(first, 2);
+        Client second = named();
+        second.assertSilent();
+        move(second, 8);
+        second.receiveParty(Opcodes.Party.EVIDENCE);
+        InputBuffer replay = second.receive(Packets.ROOMS);
+        Assertions.assertEquals(2, replay.readUnsignedByte());
+        Assertions.assertEquals(8, replay.readUnsignedByte());
+        Assertions.assertEquals(first.id, replay.readInt());
+        long now = com.openrac.utils.Clock.now();
+        com.openrac.server.chat.LobbyRooms.sweep(now);
+        Assertions.assertEquals(1, first.receive(Packets.ROOMS).readUnsignedByte());
+        com.openrac.server.chat.LobbyRooms.sweep(now + 1);
+        first.assertSilent();
+    }
+
+    @Test
+    @DisplayName("A new key can send quick messages but cannot whisper")
+    void testQuickOnly() {
+        Client sender = named();
+        Client receiver = named();
+        roster(sender);
+        SessionRegistry.get(sender.id).identify("Player", "e".repeat(64), "d".repeat(64), 12);
+        sender.send(whisper(receiver.id));
+        Assertions.assertEquals(0, sender.receive(Packets.WHISPER).readUnsignedByte());
+        receiver.assertSilent();
+        move(sender, 9);
+        roster(receiver);
+        sender.send(chat(0, 1, new byte[]{1}));
+        sender.receiveParty(Opcodes.Party.EVIDENCE);
+        Assertions.assertEquals(sender.id, sender.receive(Packets.CHAT2).readInt());
+    }
+
+    @Test
+    @DisplayName("Private receipts cross rooms, blocks work both ways and missing peers answer")
+    void testWhisper() {
+        Client first = named();
+        Client second = named();
+        roster(first);
+        move(second, 3);
+        roster(first);
+        first.send(whisper(second.id));
+        InputBuffer receipt = second.receiveParty(Opcodes.Party.EVIDENCE);
+        Assertions.assertEquals(first.id, receipt.readInt());
+        Assertions.assertEquals(1234, receipt.readInt());
+        OutgoingPacket references = new OutgoingPacket(1);
+        references.writeBytes(receipt.readRemainingBytes());
+        Assertions.assertEquals(1, SessionRegistry.get(second.id).reports.match(first.id,
+                new InputBuffer(references.toByteArray()), System.currentTimeMillis()).size());
+        Assertions.assertArrayEquals(first.receive(Packets.WHISPER).readRemainingBytes(), second.receive(Packets.WHISPER).readRemainingBytes());
+        OutgoingPacket block = new OutgoingPacket(26, 1);
+        block.writeUnsignedByte(1);
+        block.writeLong(-first.id);
+        second.send(block);
+        first.send(whisper(second.id));
+        second.send(whisper(first.id));
+        Assertions.assertEquals(0, first.receive(Packets.WHISPER).readUnsignedByte());
+        Assertions.assertEquals(0, second.receive(Packets.WHISPER).readUnsignedByte());
+        first.send(whisper(Integer.MAX_VALUE));
+        Assertions.assertEquals(0, first.receive(Packets.WHISPER).readUnsignedByte());
+        second.assertSilent();
+    }
+
     @Nested
     @DisplayName("Lobby Tests")
     class LobbyTests {
 
         @Test
-        @DisplayName("A 33rd player opens a second lobby room and hears nothing from the first")
+        @DisplayName("Legacy viewers keep a bounded window and hear the same public chat")
         public void testLobbyOverflow() {
             Assertions.assertEquals(64, NetworkConstants.CLIENT_CHAT);
             Assertions.assertEquals(17, Packets.CHAT2.ordinal());
@@ -152,15 +303,17 @@ class ChatFlowTests {
             }
 
             Client overflow = join();
-            first.assertSilent();
+            first.receive(Packets.ROSTER);
             overflow.send(chat(0, 1, new byte[]{7}));
+            overflow.receive(Packets.ROSTER);
             InputBuffer echo = overflow.receive(Packets.CHAT2);
             Assertions.assertEquals(overflow.id, echo.readInt());
             Assertions.assertEquals(0, echo.readUnsignedByte());
             Assertions.assertEquals(1, echo.readUnsignedByte());
             Assertions.assertEquals(123, echo.readInt());
             Assertions.assertArrayEquals(new byte[]{7}, echo.readRemainingBytes());
-            first.assertSilent();
+            first.receive(Packets.ROSTER);
+            Assertions.assertEquals(overflow.id, first.receive(Packets.CHAT2).readInt());
         }
 
         @Test
@@ -261,6 +414,22 @@ class ChatFlowTests {
             client.send(card("OS", 1));
             client.send(chat(0, 1, new byte[]{8}));
             Assertions.assertFalse(client.channel.isActive());
+        }
+
+        @Test
+        @DisplayName("Public and hidden cards declaring mods get a clear refusal before publication")
+        public void testModdedCard() {
+            for (String mods : List.of("", "NONE", "example", "x".repeat(512))) {
+                for (int visibility = 0; visibility < 2; ++visibility) {
+                    Client client = hello();
+                    client.send(card("OS", visibility, mods));
+                    InputBuffer reply = client.receive(Packets.ERROR);
+                    Assertions.assertEquals(Opcodes.Error.MODS.ordinal(), reply.readUnsignedByte());
+                    Assertions.assertEquals("Turn off mods to play online.", reply.readString());
+                    Assertions.assertEquals(0, reply.size());
+                    Assertions.assertFalse(client.channel.isActive());
+                }
+            }
         }
 
         @Test
