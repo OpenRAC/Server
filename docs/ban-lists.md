@@ -158,7 +158,7 @@ with illustrative timestamps and a public account root.
    unsigned object with Ed25519. Encode the 64 signature bytes as lower-case hex.
 3. Publish `{"list":<unsigned object>,"signature":"<128 hex digits>"}` with the
    placeholders replaced and the same canonical encoding. The Java reference
-   encoder is `com.openrac.hub.moderation.banlist.BanList.sign(ServerKey)`.
+   encoder is `com.openrac.common.moderation.BanList.sign(ServerKey)`.
    Keep the publisher's private key offline and distribute its raw public key
    to operators over a separate trusted channel.
 

@@ -3,15 +3,18 @@ package com.openrac.hub.net;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandlerContext;
 
-import com.openrac.net.packets.out.AdminPacket;
-import com.openrac.hub.Constants;
-import com.openrac.hub.accounts.AccountController;
-import com.openrac.hub.servers.GameServer;
-import com.openrac.net.limits.RateLimit;
-import com.openrac.net.netty.handlers.PacketHandler;
-import com.openrac.net.packets.Packets;
-import com.openrac.net.packets.model.InputBuffer;
-import com.openrac.utils.Utils;
+import com.openrac.common.net.codec.AdminMessageReader;
+import com.openrac.common.net.limits.RateLimit;
+import com.openrac.common.net.netty.handlers.PacketHandler;
+import com.openrac.common.net.packets.Packets;
+import com.openrac.common.net.packets.model.InputBuffer;
+import com.openrac.common.system.constants.AccountConstants;
+import com.openrac.common.utils.Utils;
+import com.openrac.hub.controllers.LoginController;
+import com.openrac.hub.model.GameServer;
+import com.openrac.hub.system.constants.AdminLinkConstants;
+import com.openrac.hub.system.constants.ConnectionConstants;
+import com.openrac.hub.utils.Nonces;
 
 import java.net.InetAddress;
 
@@ -21,20 +24,20 @@ import java.net.InetAddress;
  */
 
 public class Connection {
-    public final AdminPacket.Reader adminReader = new AdminPacket.Reader();
-    public final RateLimit reports = new RateLimit(2, 1);
-    public final RateLimit fragments = new RateLimit(48, 24);
-    public String challenge;
-    public boolean admin;
-
     private final ChannelHandlerContext context;
+    private final AdminMessageReader adminReader = new AdminMessageReader();
 
-    private final RateLimit requestLimit = new RateLimit(Constants.REQUEST_BURST, Constants.REQUEST_PER_SECOND);
-    private final RateLimit accountLimit = new RateLimit(Constants.ACCOUNT_REQUEST_BURST, Constants.ACCOUNT_REQUEST_PER_SECOND); // Once logged in.
+    private final RateLimit requestLimit = new RateLimit(ConnectionConstants.REQUEST_BURST, ConnectionConstants.REQUEST_PER_SECOND);
+    // Replaces the first once logged in.
+    private final RateLimit accountLimit = new RateLimit(AccountConstants.ACCOUNT_REQUEST_BURST, AccountConstants.ACCOUNT_REQUEST_PER_SECOND);
+    private final RateLimit fragmentLimit = new RateLimit(AdminLinkConstants.FRAGMENT_BURST, AdminLinkConstants.FRAGMENTS_PER_SECOND);
+    private final RateLimit reportLimit = new RateLimit(AdminLinkConstants.REPORT_BURST, AdminLinkConstants.REPORTS_PER_SECOND);
 
     private InetAddress address; // Set while the connection counts against its address.
     private boolean guest; // A client that said hello.
     private GameServer server; // A game server that registered, else null.
+    private String challenge; // Waits for an administrator's signature, else null.
+    private boolean administrator; // The API, once it signed.
 
     /**
      * Wraps a connection.
@@ -64,12 +67,36 @@ public class Connection {
         String token = payload.readString();
 
         // A blank or oversized token is no token the hub gave out.
-        if (!Utils.isValid(token, Constants.MAX_TOKEN_LENGTH)) {
+        if (!Utils.isValid(token, ConnectionConstants.MAX_TOKEN_LENGTH)) {
             reject("sent an invalid token");
             return null;
         }
 
         return token;
+    }
+
+    /**
+     * Starts an administrator's handshake.
+     * @return The challenge to sign.
+     */
+
+    public String openChallenge() {
+        challenge = Nonces.create();
+
+        return challenge;
+    }
+
+    /**
+     * Ends the handshake. A challenge counts for one answer.
+     * @return The challenge, or null when none was open.
+     */
+
+    public String takeChallenge() {
+        String open = challenge;
+
+        challenge = null;
+
+        return open;
     }
 
     /**
@@ -113,9 +140,33 @@ public class Connection {
         if (!guest) return null;
 
         // A logged-in game asks for its ladders and career all at once.
-        if (AccountController.getAccount(context.channel()) != null) return accountLimit;
+        if (LoginController.getAccount(context.channel()) != null) return accountLimit;
 
         return requestLimit;
+    }
+
+    /**
+     * @return Joins the fragments of messages on the private link.
+     */
+
+    public AdminMessageReader getAdminReader() {
+        return adminReader;
+    }
+
+    /**
+     * @return The bucket every frame on the private link draws from.
+     */
+
+    public RateLimit getFragmentLimit() {
+        return fragmentLimit;
+    }
+
+    /**
+     * @return The bucket a game server's reports draw from.
+     */
+
+    public RateLimit getReportLimit() {
+        return reportLimit;
     }
 
     /**
@@ -139,11 +190,35 @@ public class Connection {
     }
 
     /**
+     * @return Whether the API signed in on this connection.
+     */
+
+    public boolean isAdministrator() {
+        return administrator;
+    }
+
+    /**
+     * @return Whether it began the API's handshake. Nothing else may follow on such a connection.
+     */
+
+    public boolean isAdministrative() {
+        return administrator || challenge != null;
+    }
+
+    /**
+     * @return Whether an administrator's handshake is open.
+     */
+
+    public boolean hasChallenge() {
+        return challenge != null;
+    }
+
+    /**
      * @return Whether the connection has said hello or registered.
      */
 
     public boolean isKnown() {
-        return guest || server != null || admin;
+        return guest || server != null || administrator;
     }
 
     /**
@@ -168,5 +243,13 @@ public class Connection {
 
     public void setServer(GameServer server) {
         this.server = server;
+    }
+
+    /**
+     * Lets the API in, once it signed the challenge.
+     */
+
+    public void setAdministrator() {
+        administrator = true;
     }
 }

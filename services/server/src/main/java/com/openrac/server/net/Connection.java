@@ -3,14 +3,19 @@ package com.openrac.server.net;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandlerContext;
 
-import com.openrac.net.limits.RateLimit;
-import com.openrac.net.netty.handlers.PacketHandler;
-import com.openrac.net.packets.model.InputBuffer;
-import com.openrac.server.Constants;
-import com.openrac.server.Session;
-import com.openrac.utils.Utils;
-import com.openrac.utils.logger.Log;
-import com.openrac.utils.logger.LogThrottle;
+import com.openrac.common.net.limits.RateLimit;
+import com.openrac.common.net.netty.handlers.PacketHandler;
+import com.openrac.common.system.constants.AccountConstants;
+import com.openrac.common.utils.logger.Log;
+import com.openrac.common.utils.logger.LogThrottle;
+import com.openrac.server.controllers.SessionController;
+import com.openrac.server.game.session.Session;
+import com.openrac.server.system.constants.ChatConstants;
+import com.openrac.server.system.constants.ConnectionConstants;
+import com.openrac.server.system.constants.MarkerConstants;
+import com.openrac.server.system.constants.PartyConstants;
+import com.openrac.server.system.constants.RelayConstants;
+import com.openrac.server.system.constants.UiConstants;
 
 import java.net.InetAddress;
 
@@ -22,29 +27,20 @@ import java.net.InetAddress;
 public class Connection {
     private final ChannelHandlerContext context;
 
-    private final RateLimit roomLimit = new RateLimit(32, 12);
-    private final RateLimit pingLimit = new RateLimit(12, 6);
-    private final RateLimit cardLimit = new RateLimit(1, 0.5);
-    private final RateLimit chatLimit = new RateLimit(Constants.CHAT_BURST, Constants.CHAT_PER_SECOND);
-    private final RateLimit reportLimit = new RateLimit(48, 25);
+    private final RateLimit roomLimit = new RateLimit(ChatConstants.ROOM_BURST, ChatConstants.ROOMS_PER_SECOND);
+    private final RateLimit pingLimit = new RateLimit(MarkerConstants.MARKER_BURST, MarkerConstants.MARKERS_PER_SECOND);
+    private final RateLimit cardLimit = new RateLimit(ChatConstants.CARD_BURST, ChatConstants.CARDS_PER_SECOND);
+    private final RateLimit chatLimit = new RateLimit(ChatConstants.CHAT_BURST, ChatConstants.CHAT_PER_SECOND);
+    private final RateLimit reportLimit = new RateLimit(ConnectionConstants.REPORT_BURST, ConnectionConstants.REPORTS_PER_SECOND);
+    private final RateLimit admissionLimit = new RateLimit(PartyConstants.PARTY_BURST, PartyConstants.PARTY_PER_SECOND);
+    private final RateLimit partyLimit = new RateLimit(PartyConstants.PARTY_BURST, PartyConstants.PARTY_PER_SECOND);
+    private final RateLimit dataLimit = new RateLimit(RelayConstants.DATA_BURST, RelayConstants.DATA_PER_SECOND);
+    private final RateLimit timeLimit = new RateLimit(ConnectionConstants.TIME_BURST, ConnectionConstants.TIME_PER_SECOND);
+    private final RateLimit statsLimit = new RateLimit(AccountConstants.ACCOUNT_REQUEST_BURST, AccountConstants.ACCOUNT_REQUEST_PER_SECOND);
+    private final RateLimit uiLimit = new RateLimit(UiConstants.UI_BURST, UiConstants.UI_PER_SECOND);
 
-    /**
-     * @return Budget shared by evidence samples and reports.
-     */
-
-    public RateLimit getReportLimit() {
-        return reportLimit;
-    }
-
-    private final RateLimit admissionLimit = new RateLimit(Constants.PARTY_BURST, Constants.PARTY_PER_SECOND);
-    private final RateLimit partyLimit = new RateLimit(Constants.PARTY_BURST, Constants.PARTY_PER_SECOND);
-    private final RateLimit dataLimit = new RateLimit(Constants.DATA_BURST, Constants.DATA_PER_SECOND);
-    private final RateLimit timeLimit = new RateLimit(Constants.TIME_BURST, Constants.TIME_PER_SECOND);
-    private final RateLimit statsLimit = new RateLimit(com.openrac.hub.Constants.ACCOUNT_REQUEST_BURST,
-            com.openrac.hub.Constants.ACCOUNT_REQUEST_PER_SECOND);
-    private final RateLimit uiLimit = new RateLimit(Constants.UI_BURST, Constants.UI_PER_SECOND);
-    private final RateLimit strikeLimit = new RateLimit(Constants.STRIKE_BURST, Constants.STRIKES_FORGIVEN_PER_SECOND);
-    private final LogThrottle strikeLines = new LogThrottle(Constants.DROP_LOG_SECONDS);
+    private final RateLimit strikeLimit = new RateLimit(ConnectionConstants.STRIKE_BURST, ConnectionConstants.STRIKES_FORGIVEN_PER_SECOND);
+    private final LogThrottle strikeLines = new LogThrottle(ConnectionConstants.DROP_LOG_SECONDS);
 
     private Session session; // Null until the client says hello.
     private InetAddress address; // Set while the connection counts against its address.
@@ -84,38 +80,7 @@ public class Connection {
         // One line per interval, with the drops in between counted.
         if (held < 0) return;
 
-        Log.warning("Session " + session.getId() + " (" + session.getName() + ") is over its " + packet + " rate; dropping packets (" + held
-                + " more since the last line).");
-    }
-
-    /**
-     * Reads the game family a party request may end with (openrac_api.world_family: "rac1-60-1",
-     * "rac2-pal-1"). Shipped clients stop before it.
-     * @param payload The rest of the request.
-     * @return The family, empty for none, or null when it was invalid and the connection is closed.
-     */
-
-    public String readFamily(InputBuffer payload) {
-        // Shipped clients stop before the family.
-        String family = payload.size() > 0 ? payload.readString() : "";
-
-        // Families are only compared, so anything but short printable ASCII is broken.
-        if (!family.isEmpty() && !Utils.isWord(family, Constants.MAX_FAMILY_LENGTH)) {
-            reject("sent an invalid game family");
-            return null;
-        }
-
-        return family;
-    }
-
-    /**
-     * @param family A family as read, empty for none.
-     * @return The family, or the one of every client from before families.
-     */
-
-    public static String orDefault(String family) {
-        // Clients from before families name none.
-        return family.isEmpty() ? Constants.DEFAULT_FAMILY : family;
+        Log.warning(SessionController.describe(session) + " is over its " + packet + " rate; dropping packets (" + held + " more since the last line).");
     }
 
     /**
@@ -150,13 +115,16 @@ public class Connection {
         return address;
     }
 
-    /** @return Enough replies for a host serving 23 peers. Each requester has a separate budget. */
+    /**
+     * @return The bucket for rooms, blocks and clock samples, enough for a host serving 23 peers.
+     */
+
     public RateLimit getRoomLimit() {
         return roomLimit;
     }
 
     /**
-     * @return A separate ingress bound for malformed markers and repeated cancels.
+     * @return The bucket for map markers, malformed ones and repeated cancels included.
      */
 
     public RateLimit getPingLimit() {
@@ -164,7 +132,7 @@ public class Connection {
     }
 
     /**
-     * @return One player card every two seconds.
+     * @return The bucket for player cards, one every two seconds.
      */
 
     public RateLimit getCardLimit() {
@@ -179,7 +147,19 @@ public class Connection {
         return chatLimit;
     }
 
-    /** Authentication already takes two party credits. Give the negotiated control round trips their own budget. */
+    /**
+     * @return The bucket evidence samples and reports share.
+     */
+
+    public RateLimit getReportLimit() {
+        return reportLimit;
+    }
+
+    /**
+     * @return The bucket for a newer client's control round trips, as its login already takes two
+     * credits of the party bucket.
+     */
+
     public RateLimit getAdmissionLimit() {
         return admissionLimit;
     }
@@ -208,7 +188,10 @@ public class Connection {
         return timeLimit;
     }
 
-    /** A catalog or direct server can answer the same burst of reads as the hub. */
+    /**
+     * @return The bucket for profile and ranking reads, the same burst a hub answers.
+     */
+
     public RateLimit getStatsLimit() {
         return statsLimit;
     }

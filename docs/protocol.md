@@ -2,8 +2,9 @@
 
 The wire format shared by clients, the hub and game servers. The definitions live in
 `services/common`: `Packets` (packet ids), `Opcodes` (opcodes and error reasons), `Datagrams`
-(UDP kinds) and `NetworkConstants` (sizes, feature bits and client bits). What each request does is
-described in the topic files linked from each section.
+(UDP kinds), `NetworkConstants` (frame and field sizes) and `CapabilityConstants` (feature bits,
+client bits and extension bits). Limits of one subject sit in that subject's constants class, such
+as `MenuConstants`. What each request does is described in the topic files linked from each section.
 
 ## Append-only
 
@@ -831,7 +832,8 @@ the second. Recipients expire markers locally and may mute pings independently.
 
 ## Operator link and telemetry
 
-Packet 26 is TLS-only. `Admin` and `AdminPacket` in `:common` define the fields. No game
+Packet 26 is TLS-only. `AdminOpcode` lists its opcodes, and each message is one record under
+`net/packets/model/` in `:common`, named in the table below. No game
 client can send this packet on a player link. A region appends an extension mask u32,
 version string and optional private official-region credential string to REGISTER after
 the server name. HUB REGISTERED optionally appends the accepted mask u32 after the id.
@@ -853,17 +855,17 @@ registration link, independently of game HELLO extensions.
 | 2 | PROOF | API to hub, raw Ed25519 public key and signature strings, 64 and 128 hex digits. Sign UTF-8 `openrac-admin-v1:` followed by the challenge string |
 | 3 | READY | Hub to API after verifying the one-use proof against ADMIN_KEYS on the original channel before the hello deadline. Network key string (64 lowercase hex digits), then capabilities u8 |
 | 4 | SNAPSHOT | API to hub, last observed event sequence i64 |
-| 5 | COMMAND | API to hub, compressed Command |
-| 6 | RESPONSE | Hub to API, compressed Snapshot, Directory, Reply, SocialReply, Menus or WebReply in request order |
-| 7 | REPORT | Region to hub, compressed Report after negotiation, normally alongside STATUS |
-| 8 | APPLY | Hub to opted-in game server, compressed Command |
-| 9 | ACK | Game server to hub, compressed Reply matching the pending request on that link |
+| 5 | COMMAND | API to hub, compressed `AdminCommand` |
+| 6 | RESPONSE | Hub to API, compressed `NetworkSnapshot`, `PlayerDirectory`, `AdminReply`, `SocialReply`, `UiMenus` or `WebReply` in request order |
+| 7 | REPORT | Region to hub, compressed `ServerReport` after negotiation, normally alongside STATUS |
+| 8 | APPLY | Hub to opted-in game server, compressed `AdminCommand` |
+| 9 | ACK | Game server to hub, compressed `AdminReply` matching the pending request on that link |
 | 10 | DIRECTORY | API to memory hub, empty. Returns only public profile fields and signed identity log |
-| 11 | GAME | Region to hub, compressed GameAction with request UUID, actor and target ids and ranks, room, operation, duration, reason, private enforcement subject, evidence and local decision |
-| 12 | SOCIAL | Authenticated API to hub, SocialRequest with operation, id, revision, member, offset and limit. SocialReply contains result, clans, recoveries and mirrors. |
-| 13 | MENUS | Negotiated region to hub, Menus with items and truncated. API to hub, MenuRequest with boot and server. Hub returns the cached Menus on RESPONSE. |
-| 14 | WEB | Authenticated API to primary hub, compressed WebRequest. One WebReply on RESPONSE. |
-| 15 | REMOVE_NAME | Authenticated API to hub, compressed account number, current name and public reason. One Reply on RESPONSE. See [operator command](player-keys.md#require-a-new-name) |
+| 11 | GAME | Region to hub, compressed `GameAction` with request UUID, actor and target ids and ranks, room, operation, duration, reason, private enforcement subject, evidence and local decision |
+| 12 | SOCIAL | Authenticated API to hub, `SocialRequest` with operation, id, revision, member, offset and limit. `SocialReply` contains result, clans, recoveries and mirrors. |
+| 13 | MENUS | Negotiated region to hub, `UiMenus` with items and truncated. API to hub, `UiMenuRequest` with boot and server. Hub returns the cached `UiMenus` on RESPONSE. |
+| 14 | WEB | Authenticated API to primary hub, compressed `WebRequest`. One `WebReply` on RESPONSE. |
+| 15 | REMOVE_NAME | Authenticated API to hub, compressed `NameRemoval`: account number, current name and public reason. One `AdminReply` on RESPONSE. See [operator command](player-keys.md#require-a-new-name) |
 
 READY mask 1 enables REMOVE_NAME. Mask 2 enables the trusted source address
 in the WEB `value` field for INVITE, ACCEPT, REMOVE, UNBLOCK and LEAVE only.
@@ -919,14 +921,14 @@ and 40 MiB for the API reader.
 The hub allows 24 frames/s with burst 48 and one report/s with burst two, independently per
 link. Malformed packets, wrong roles and interleaved fragments close the channel.
 
-- Report includes uptime seconds, system load, drain state, sessions, rooms and up to
+- `ServerReport` includes uptime seconds, system load, drain state, sessions, rooms and up to
   512 interval events. ROOM COMPLETED carries an optional match object with game, map,
-  mode, durationMillis and the list of participating accounts and names. Member covers account, key, session, IP, version, build, disc,
+  mode, durationMillis and the list of participating accounts and names. `ServerMember` covers account, key, session, IP, version, build, disc,
   mod set, room, start times, RTT, jitter, transport, relay, drops, integrity, voice,
-  chat, pings and resume state. Room includes validated map and mode where available,
+  chat, pings and resume state. `ServerRoom` includes validated map and mode where available,
   host session, generation, state, capacity, description and base64 advert. Wire times are
-  Unix milliseconds. A Snapshot includes a hub boot id, registrations, logins and events.
-- Command fields are request, action, server, room, session, message and policy. KICK
+  Unix milliseconds. A `NetworkSnapshot` includes a hub boot id, registrations, logins and events.
+- `AdminCommand` fields are request, action, server, room, session, message and policy. KICK
   and CLOSE address a current party, NOTICE uses UI NOTICE and DRAIN refuses new hosts.
   POLICY replaces settings and enforcement rules. Subject digests use SHA-256 over UTF-8
   `ACCOUNT:` plus decimal id, `PLAYER_KEY:` plus root, `DEVICE:` plus install id,
@@ -942,7 +944,7 @@ link. Malformed packets, wrong roles and interleaved fragments close the channel
   The API sends a TRUST command with the server id and a scores object containing
   the hub boot, expiry in UTC milliseconds and account-to-score values. The hub
   checks the registration and boot. The region discards scores with the link.
-- A Snapshot also carries up to 32 pending game submissions. The hub supplies
+- A `NetworkSnapshot` also carries up to 32 pending game submissions. The hub supplies
   the authenticated registration id and scope. The API commits each request
   and its audit once, then returns GAME_RESULT with the request UUID in room,
   the actor session and the result code in message. Regions may retry the same
@@ -953,7 +955,7 @@ link. Malformed packets, wrong roles and interleaved fragments close the channel
   The API supplies only fresh, unexcepted signed lists. Hubs accept an empty legacy message,
   which grants no official publication. Older hubs ignore the field. The hub clears it before
   forwarding policy. See [official publication](ban-lists.md#official-hub-publication).
-- Reply includes request and result. Policy broadcasts normally use request zero and
+- `AdminReply` includes request and result. Policy broadcasts normally use request zero and
   need no per-region reply. An official hub uses a nonzero request for publication and waits
   for ACK OK for the latest policy before listing the region. Other actions time out after
   three seconds. Only the owning active

@@ -1,49 +1,45 @@
 package com.openrac.hub.net.packets.in;
 
-import com.openrac.hub.Background;
-import com.openrac.hub.accounts.Account;
-import com.openrac.hub.accounts.AccountController;
-import com.openrac.hub.indexer.Ingest;
+import com.openrac.common.database.accounts.AccountRow;
+import com.openrac.common.net.packets.Opcodes;
+import com.openrac.common.net.packets.model.InputBuffer;
+import com.openrac.common.system.constants.ResultConstants;
+import com.openrac.hub.controllers.LoginController;
+import com.openrac.hub.controllers.RankingController;
 import com.openrac.hub.net.Connection;
 import com.openrac.hub.net.packets.model.IncomingPacket;
-import com.openrac.net.packets.Opcodes;
-import com.openrac.net.packets.Packets;
-import com.openrac.net.packets.model.InputBuffer;
-import com.openrac.net.packets.model.OutgoingPacket;
-import com.openrac.utils.logger.Log;
 
-/** Receipts identify the exact envelope by its signature, even for a UUID collision. */
+/**
+ * Takes a signed result from a registered server, or from a player that carries a copy.
+ */
+
 public final class IncomingResultsPacket extends IncomingPacket {
-    /** Restricts uploads to known connections. */
+    /**
+     * Creates the packet; only an introduced connection may upload.
+     */
 
     public IncomingResultsPacket() {
         super(true);
     }
 
     /**
-     * Queues a signed upload and returns its exact receipt.
-     * @param connection Uploader connection.
-     * @param payload Signed result packet.
+     * Checks the envelope's size and its sender, and hands it over.
+     * @param connection The uploader's connection.
+     * @param payload The signed result packet.
      */
 
     @Override
     public void handle(Connection connection, InputBuffer payload) {
-        Account account = AccountController.getAccount(connection.getChannel());
-        Ingest index = Ingest.current();
-        if (index == null || connection.getServer() == null && account == null || payload.size() <= 65
-                || payload.size() > Opcodes.RESULT_LIMIT + 1 || payload.readUnsignedByte() != Opcodes.Results.SIGNED_RESULT.ordinal()) {
+        AccountRow account = LoginController.getAccount(connection.getChannel());
+        boolean known = connection.getServer() != null || account != null;
+
+        // The opcode, a signature and at least one byte before it.
+        if (!RankingController.isActive() || !known || payload.size() <= ResultConstants.SIGNATURE_BYTES + 1
+                || payload.size() > ResultConstants.RESULT_LIMIT + 1 || payload.readUnsignedByte() != Opcodes.Results.SIGNED_RESULT.ordinal()) {
             connection.reject("sent invalid result");
             return;
         }
-        byte[] bytes = payload.readRemainingBytes();
-        long uploader = account == null ? 0 : account.id();
-        Background.run("index result", () -> {
-            Opcodes.Receipt status = index.accept(bytes, uploader, System.currentTimeMillis());
-            OutgoingPacket ack = new OutgoingPacket(Packets.RESULTS.ordinal(), Opcodes.Results.ACK.ordinal());
-            ack.writeUnsignedByte(status.ordinal());
-            ack.write(bytes, bytes.length - 64, 64);
-            connection.getChannel().writeAndFlush(ack);
-            Log.debug("Result ingest status=" + status + " uploader=" + uploader + ".");
-        });
+
+        RankingController.submit(connection.getChannel(), account == null ? 0 : account.id(), payload.readRemainingBytes());
     }
 }

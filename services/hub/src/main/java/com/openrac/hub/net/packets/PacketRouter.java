@@ -1,7 +1,8 @@
 package com.openrac.hub.net.packets;
 
-import com.openrac.hub.net.packets.in.IncomingAdminPacket;
+import com.openrac.common.net.packets.Packets;
 import com.openrac.hub.net.packets.in.IncomingAccountPacket;
+import com.openrac.hub.net.packets.in.IncomingAdminPacket;
 import com.openrac.hub.net.packets.in.IncomingHelloPacket;
 import com.openrac.hub.net.packets.in.IncomingHubPacket;
 import com.openrac.hub.net.packets.in.IncomingRegionsPacket;
@@ -11,7 +12,6 @@ import com.openrac.hub.net.packets.in.IncomingServersPacket;
 import com.openrac.hub.net.packets.in.IncomingStatsPacket;
 import com.openrac.hub.net.packets.in.IncomingTimePacket;
 import com.openrac.hub.net.packets.model.IncomingPacket;
-import com.openrac.net.packets.Packets;
 
 import java.util.EnumMap;
 import java.util.Map;

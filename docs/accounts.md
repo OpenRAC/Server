@@ -30,7 +30,7 @@ HttpOnly, SameSite cookies and replace the browser session at sign-in and
 password change. Validate the browser origin before forwarding it to the API
 as `Origin` on every change and launcher poll. See [configuration](configuration.md#administration).
 Only the website token works on private player routes. A website sign-in alone
-cannot open the [staff panel](admin.md#login-and-recovery).
+cannot open the [staff pages](admin.md#login-and-recovery).
 
 A free name returns a five-minute ticket bound to its spelling and network.
 For tickets and all request limits, one address means an IPv6 /64 or one
@@ -49,7 +49,7 @@ Name, pair and address windows each have 20,000 slots. The API keeps
 
 Website sessions expire after 30 days. The API stores token digests and
 returns separate ids for ending sessions. Changing or resetting a password
-ends all previous website and panel sessions. Changing a password, replacing
+ends all previous website and staff sessions. Changing a password, replacing
 codes or deleting an account needs the current password or a launcher
 sign-in less than five minutes old.
 

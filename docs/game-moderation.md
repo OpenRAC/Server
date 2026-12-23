@@ -37,7 +37,7 @@ notice and the voice channel's rejection.
 
 ## Review evidence
 
-In combined mode both game menus and the admin page use the [same review queue](admin.md#report-evidence-and-retention). The API stores cases in PostgreSQL when configured and in memory otherwise. Independent regions keep local game cases in `MODERATION_DIR` until review. Accept or dismiss each case after checking the subject, reporter, time, note, admitted chat lines and any player states. One game and target share one report group for 24 hours. The lobby uses the reporter and target pair. A reviewer cannot decide a case involving themselves. A decision updates reporter accuracy and local trust. No number of reports issues a ban.
+In combined mode both game menus and the website's staff pages use the [same review queue](admin.md#report-evidence-and-retention). The API stores cases in PostgreSQL when configured and in memory otherwise. Independent regions keep local game cases in `MODERATION_DIR` until review. Accept or dismiss each case after checking the subject, reporter, time, note, admitted chat lines and any player states. One game and target share one report group for 24 hours. The lobby uses the reporter and target pair. A reviewer cannot decide a case involving themselves. A decision updates reporter accuracy and local trust. No number of reports issues a ban.
 
 A modern recipient returns up to 20 displayed chat lines with server receipts. The server verifies those bytes against short-lived recipient records. For play it retains the first admitted movement digest per second. An observer submits one compact simulation sample per remote seat each second. Its digest is paired with recent forwarded movement for the same generation. A manual report can attach up to 60 seconds. The server discards unmatched samples. Reviewers see sender ids, the observer, subject, generation, slot and times of server movement. These observations describe the reporter's simulation. The server does not independently simulate health or physics.
 
@@ -54,7 +54,7 @@ Build the server jar with `./gradlew --max-workers=4 :server:buildServerJar`. Th
 
 ```sh
 jar=services/server/build/libs/openrac-server-1.0.0.jar
-publisher=com.openrac.server.moderation.Publish
+publisher=com.openrac.server.tools.BanListPublisher
 java -cp "$jar" "$publisher" key "$HOME/club-issuer"
 java -cp "$jar" "$publisher" sign "$HOME/club-issuer" draft.json release.json
 ```

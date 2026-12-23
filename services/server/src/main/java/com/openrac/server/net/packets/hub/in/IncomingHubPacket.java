@@ -2,20 +2,23 @@ package com.openrac.server.net.packets.hub.in;
 
 import io.netty.channel.ChannelHandlerContext;
 
-import com.openrac.net.packets.Opcodes;
-import com.openrac.hub.accounts.identity.NameSnapshot;
-import com.openrac.net.packets.model.IncomingPacket;
-import com.openrac.net.packets.model.InputBuffer;
-import com.openrac.server.NameReplica;
-import com.openrac.server.results.ResultOutbox;
-import com.openrac.server.hub.HubController;
-import com.openrac.utils.logger.Log;
+import com.openrac.common.net.packets.Opcodes;
+import com.openrac.common.net.packets.model.InputBuffer;
+import com.openrac.common.net.packets.model.RoutedPacket;
+import com.openrac.common.system.constants.AdminConstants;
+import com.openrac.common.system.constants.ResultConstants;
+import com.openrac.common.utils.logger.Log;
+import com.openrac.server.controllers.HubController;
+import com.openrac.server.controllers.TokenController;
+import com.openrac.server.game.match.ResultOutbox;
+import com.openrac.server.game.session.NameFeed;
+import com.openrac.server.system.constants.MatchConstants;
 
 /**
  * What the hub says on the link: that this server is listed, and whose session a token is.
  */
 
-public class IncomingHubPacket extends IncomingPacket<ChannelHandlerContext> {
+public class IncomingHubPacket extends RoutedPacket<ChannelHandlerContext> {
     /**
      * Creates the packet; the link is the server's own, so it needs no introduction or limit.
      */
@@ -35,33 +38,36 @@ public class IncomingHubPacket extends IncomingPacket<ChannelHandlerContext> {
         Opcodes.Hub opcode = Opcodes.Hub.get(payload.readUnsignedByte());
 
         switch (opcode) {
-            // Name replication starts once the hub has listed this server.
-            case REGISTERED -> {
-                handleRegistered(payload);
-                // An older hub returns only the registration id.
-                int bits = payload.size() >= Integer.BYTES ? payload.readInt() : 0;
-                HubController.negotiate(connection.channel(), bits);
-                ResultOutbox service = ResultOutbox.current();
-                if (payload.size() == 1 && payload.readUnsignedByte() == Opcodes.RESULT_SCHEMA && service != null)
-                    service.connect(0, connection.channel());
-                NameReplica.subscribe(connection.channel(), (bits & NameSnapshot.CAPABILITY) != 0);
-            }
+            case REGISTERED -> handleRegistered(connection, payload);
             case VERIFIED -> handleVerified(payload);
-            case NAME_SNAPSHOT -> NameReplica.snapshot(connection.channel(), payload);
-            case NAMES -> NameReplica.receive(connection.channel(), payload);
-            case NAMES_CHANGED -> NameReplica.refresh(connection.channel());
+            case NAME_SNAPSHOT -> NameFeed.receiveSnapshot(connection.channel(), payload);
+            case NAMES -> NameFeed.receivePage(connection.channel(), payload);
+            case NAMES_CHANGED -> NameFeed.refresh(connection.channel());
             // An opcode the hub should never send means a broken link.
             case null, default -> connection.close();
         }
     }
 
     /**
-     * Logs the id the hub gave this server.
+     * Sets the link up once the hub has listed this server.
+     * @param connection The link to the hub.
      * @param payload The REGISTERED payload after its opcode.
      */
 
-    private void handleRegistered(InputBuffer payload) {
+    private void handleRegistered(ChannelHandlerContext connection, InputBuffer payload) {
         Log.notice("Listed by the hub as server " + payload.readInt() + ".");
+
+        // An older hub returns only the registration id.
+        int extensions = payload.size() >= Integer.BYTES ? payload.readInt() : 0;
+        boolean ranked = payload.size() == 1 && payload.readUnsignedByte() == ResultConstants.RESULT_SCHEMA;
+        ResultOutbox results = ResultOutbox.getCurrent();
+
+        HubController.negotiate(connection.channel(), extensions);
+
+        // The hub keeps signed results of the same version.
+        if (ranked && results != null) results.connect(MatchConstants.HUB_ACCOUNT, connection.channel());
+
+        NameFeed.subscribe(connection.channel(), (extensions & AdminConstants.NAME_SNAPSHOT) != 0);
     }
 
     /**
@@ -74,6 +80,6 @@ public class IncomingHubPacket extends IncomingPacket<ChannelHandlerContext> {
         long accountId = payload.readLong();
         String name = payload.readString();
 
-        HubController.complete(request, accountId, name);
+        TokenController.complete(request, accountId, name);
     }
 }

@@ -1,12 +1,4 @@
 #!/usr/bin/env bash
+# List staff or appoint the first owner, see docs/admin.md: grant ACCOUNT owner, or list
 set -euo pipefail
-cd "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-jar="services/api/build/libs/openrac-api-1.0.0.jar"
-if [[ -f /app/api.jar && "$PWD" == /app ]]; then
-    jar=/app/api.jar
-fi
-if [[ ! -f "$jar" ]]; then
-    echo "Build the CLI with ./gradlew :api:buildApiJar first." >&2
-    exit 1
-fi
-exec java -cp "$jar" com.openrac.api.AdminCli "$@"
+exec "$(dirname "${BASH_SOURCE[0]}")/run_tool.sh" AdminCli "$@"

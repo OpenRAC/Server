@@ -6,9 +6,9 @@ The server is open source, and anyone can run any part of it. Every setting name
 ## Setups
 
 - **One box for friends or a LAN party.** One process runs the hub and a game server:
-  `./scripts/run_server.sh --mode all` (or `MODE=all` in a `.env`). The private [admin API](admin.md) binds loopback on 7180. The page uses 7772 when mod sets use 7771. Open TCP 7177, and TCP and UDP
-  7770. Players point their game at your address, port 7177. Accounts live in memory unless you set
-  `DATABASE_URL`.
+  `./scripts/run_server.sh --mode all` (or `MODE=all` in a `.env`). The private [admin API](admin.md)
+  binds loopback on 7180. Open TCP 7177, and TCP and UDP 7770. Players point their game at your
+  address, port 7177. Accounts live in memory unless you set `DATABASE_URL`.
 - **A whole network with Docker.** `docker compose up -d` runs PostgreSQL, the hub, API and a game server
   (see [Docker](#docker)). Set `DATABASE_PASSWORD`, `REGION`, `SERVER_NAME` and `REGION_HOST` in a
   `.env` first.
@@ -66,10 +66,9 @@ on the network. Set `ALLOW_PLAIN=false` as soon as everyone has upgraded.
 
 | Port | Protocol | Service | Setting |
 |---|---|---|---|
-| 7180 | HTTPS | [operator API](admin.md), loopback by default | `API_PORT` |
+| 7180 | HTTPS | [the API the website calls](admin.md), loopback by default | `API_PORT` |
 | 7177 | TCP | the hub | `HUB_PORT` |
 | 7770 | TCP and UDP | a game server: lobbies, game data, UDP game state | `PORT` |
-| 7771 or 7772 | HTTPS | [admin page](admin.md#one-machine), loopback by default | `ADMIN_WEB_PORT` |
 | 7771 | TCP | a game server's mod set store (HTTPS, legacy HTTP optional) | `HTTP_PORT` |
 
 Both TCP and UDP must be open for a game server: game state uses UDP where it gets through, and

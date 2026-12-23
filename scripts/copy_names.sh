@@ -19,7 +19,7 @@ latest="${snapshots[-1]##*/}"
 latest="${latest%.snapshot}"
 
 # Never publish unchecked data. A stable local copy covers both repositories.
-java -cp services/hub/build/libs/openrac-hub-1.0.0.jar com.openrac.hub.accounts.identity.NameArchive \
+java -cp services/hub/build/libs/openrac-hub-1.0.0.jar com.openrac.hub.tools.NameArchive \
     "$work/public" "$NAMES_HUB_KEY" "${NAMES_ADMINS:-}"
 
 check_history() {

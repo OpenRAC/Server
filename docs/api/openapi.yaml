@@ -2,8 +2,8 @@ openapi: 3.0.3
 info:
   title: OpenRAC multiplayer administration and player accounts
   version: 1.1.0
-  description: Private TLS 1.3 API shared with the embedded admin page. UTC times use ISO-8601. Durations are in seconds unless suffixed with Ms.
-    Use X-OpenRAC-Admin on panel mutations. The private /v1/web routes are for the site backend only.
+  description: Private TLS 1.3 API behind the website and its staff pages. UTC times use ISO-8601. Durations are in seconds unless suffixed with Ms.
+    Use X-OpenRAC-Admin on staff mutations. The private /v1/web routes are for the site backend only.
     For browser writes validate Origin at the site and forward that exact Origin (WEB_ORIGIN, default http://localhost:3000).
     Send one trusted X-Forwarded-For address from API_TRUSTED_PROXIES. Use application/json and percent-encode path components.
     Store token and pollToken separately in Secure HttpOnly SameSite=Strict cookies on the site only.
@@ -3586,7 +3586,7 @@ components:
         type: string
         enum:
         - '1'
-      description: Required in addition to panel CSRF validation.
+      description: Required on every staff change, besides the website's own CSRF validation.
       required: true
     Cursor:
       name: cursor

@@ -1,10 +1,10 @@
 package com.openrac.hub.net.packets.in;
 
+import com.openrac.common.net.packets.Packets;
+import com.openrac.common.net.packets.model.InputBuffer;
+import com.openrac.hub.controllers.ListingController;
 import com.openrac.hub.net.Connection;
 import com.openrac.hub.net.packets.model.IncomingPacket;
-import com.openrac.hub.servers.ServerController;
-import com.openrac.net.packets.Packets;
-import com.openrac.net.packets.model.InputBuffer;
 
 /**
  * Sends a client a snapshot of the live server list.
@@ -28,6 +28,6 @@ public class IncomingRegionsPacket extends IncomingPacket {
     @Override
     public void handle(Connection connection, InputBuffer payload) {
         // A server asking for the list is closed by the check.
-        if (connection.isGuest(Packets.REGIONS)) connection.getContext().writeAndFlush(ServerController.getRegionsPacket());
+        if (connection.isGuest(Packets.REGIONS)) connection.getContext().writeAndFlush(ListingController.createRegionsPacket());
     }
 }

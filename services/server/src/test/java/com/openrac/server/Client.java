@@ -2,15 +2,18 @@ package com.openrac.server;
 
 import org.junit.jupiter.api.Assertions;
 
-import com.openrac.net.EmbeddedPeer;
-import com.openrac.net.NetworkConstants;
-import com.openrac.net.netty.PacketChannelInitializer;
-import com.openrac.net.packets.Opcodes;
-import com.openrac.net.packets.Packets;
-import com.openrac.net.packets.model.InputBuffer;
-import com.openrac.net.packets.out.HelloPacket;
-import com.openrac.net.packets.out.PartyPacket;
-import com.openrac.server.net.ServerChannelInitializer;
+import com.openrac.common.net.EmbeddedPeer;
+import com.openrac.common.net.netty.PacketChannelInitializer;
+import com.openrac.common.net.packets.Opcodes;
+import com.openrac.common.net.packets.Packets;
+import com.openrac.common.net.packets.model.InputBuffer;
+import com.openrac.common.net.packets.out.HelloPacket;
+import com.openrac.common.net.packets.out.PartyPacket;
+import com.openrac.server.controllers.SessionController;
+import com.openrac.server.game.session.Session;
+import com.openrac.server.net.netty.GameChannelInitializer;
+import com.openrac.server.system.constants.ConnectionConstants;
+import com.openrac.server.system.constants.SessionConstants;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -20,18 +23,18 @@ import java.util.Locale;
  * One TCP connection to the server's pipeline, or another one, run on an embedded channel.
  */
 
-class Client extends EmbeddedPeer {
-    int id;
-    long token; // The UDP token the server sent after hello.
-    int features; // The bits of what the server said it takes.
-    long resumeToken; // The token that takes this session back.
+public class Client extends EmbeddedPeer {
+    public int id;
+    public long token; // The UDP token the server sent after hello.
+    public int features; // The bits of what the server said it takes.
+    public long resumeToken; // The token that takes this session back.
 
     /**
      * Builds the server's pipeline on the embedded channel.
      */
 
-    Client() {
-        this(new ServerChannelInitializer());
+    public Client() {
+        this(new GameChannelInitializer());
     }
 
     /**
@@ -39,7 +42,7 @@ class Client extends EmbeddedPeer {
      * @param initializer The pipeline to build.
      */
 
-    Client(PacketChannelInitializer initializer) {
+    public Client(PacketChannelInitializer initializer) {
         super(initializer);
     }
 
@@ -48,18 +51,8 @@ class Client extends EmbeddedPeer {
      * @param name The display name.
      */
 
-    void hello(String name) {
+    public void hello(String name) {
         send(new HelloPacket("0.1.0", name));
-        readGreeting();
-    }
-
-    /**
-     * Says hello as a client that comes back with RESUME.
-     * @param name The display name.
-     */
-
-    void helloResuming(String name) {
-        send(new HelloPacket("0.1.0", name, NetworkConstants.CLIENT_RESUMES));
         readGreeting();
     }
 
@@ -68,23 +61,28 @@ class Client extends EmbeddedPeer {
      * @return Optional offer fields after the resume token.
      */
 
-    InputBuffer readGreeting() {
+    public InputBuffer readGreeting() {
         InputBuffer hello = receive(Packets.HELLO);
         id = hello.readInt();
-        Session session = SessionRegistry.get(id);
-        if (session != null && session.getChannel() == channel && session.adminProtocol()) {
+
+        Session session = SessionController.get(id);
+
+        // Newer clients also learn which protocols the server takes.
+        if (session != null && session.getChannel() == channel && session.hasAdminProtocol()) {
             Assertions.assertEquals(1, hello.readUnsignedByte());
-            Assertions.assertEquals(Constants.MIN_CLIENT_PROTOCOL, hello.readUnsignedShort());
-            Assertions.assertEquals(Constants.MAX_CLIENT_PROTOCOL, hello.readUnsignedShort());
+            Assertions.assertEquals(SessionConstants.MIN_CLIENT_PROTOCOL, hello.readUnsignedShort());
+            Assertions.assertEquals(SessionConstants.MAX_CLIENT_PROTOCOL, hello.readUnsignedShort());
         }
+
         Assertions.assertEquals(0, hello.size());
 
         InputBuffer udp = receive(Packets.UDP);
 
         token = udp.readLong();
-        Assertions.assertEquals(Constants.PORT, udp.readInt());
+        Assertions.assertEquals(ConnectionConstants.PORT, udp.readInt());
         features = udp.readUnsignedByte();
         resumeToken = udp.readLong();
+
         return udp;
     }
 
@@ -93,7 +91,7 @@ class Client extends EmbeddedPeer {
      * @return The party's join code.
      */
 
-    String create() {
+    public String create() {
         send(new PartyPacket(Opcodes.Party.CREATE));
 
         InputBuffer info = receiveParty(Opcodes.Party.INFO);
@@ -111,7 +109,7 @@ class Client extends EmbeddedPeer {
      * @param members How many members the party has once it joined.
      */
 
-    void join(String code, int members) {
+    public void join(String code, int members) {
         send(new PartyPacket(Opcodes.Party.JOIN, code));
 
         InputBuffer info = receiveParty(Opcodes.Party.INFO);
@@ -127,7 +125,7 @@ class Client extends EmbeddedPeer {
      * @return The payload after the opcode.
      */
 
-    InputBuffer receiveParty(Opcodes.Party expected) {
+    public InputBuffer receiveParty(Opcodes.Party expected) {
         InputBuffer payload = receive(Packets.PARTY);
 
         Assertions.assertEquals(expected, Opcodes.Party.get(payload.readUnsignedByte()));
@@ -140,9 +138,10 @@ class Client extends EmbeddedPeer {
      * @return Each frame's payload, after the sender's id.
      */
 
-    List<byte[]> receiveRelays() {
+    public List<byte[]> receiveRelays() {
         List<byte[]> payloads = new ArrayList<>();
 
+        // The queue may be empty, as a frame can be dropped.
         while (!channel.outboundMessages().isEmpty()) {
             InputBuffer relay = receive(Packets.RELAY);
 

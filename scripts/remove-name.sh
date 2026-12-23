@@ -1,12 +1,4 @@
 #!/usr/bin/env bash
+# Take a name away, see docs/player-keys.md: ACCOUNT CURRENT_NAME PUBLIC_REASON
 set -euo pipefail
-cd "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-jar="services/api/build/libs/openrac-api-1.0.0.jar"
-if [[ -f /app/api.jar && "$PWD" == /app ]]; then
-    jar=/app/api.jar
-fi
-if [[ ! -f "$jar" ]]; then
-    echo "Build the CLI with ./gradlew :api:buildApiJar first." >&2
-    exit 1
-fi
-exec java -cp "$jar" com.openrac.api.RemoveName "$@"
+exec "$(dirname "${BASH_SOURCE[0]}")/run_tool.sh" RemoveName "$@"

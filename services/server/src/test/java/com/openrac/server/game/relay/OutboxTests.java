@@ -1,0 +1,100 @@
+package com.openrac.server.game.relay;
+
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+import com.openrac.common.net.packets.Opcodes;
+import com.openrac.common.net.packets.model.relay.RoomChannel;
+import com.openrac.common.net.packets.out.RelayPacket;
+import com.openrac.common.system.constants.NetworkConstants;
+import com.openrac.server.Client;
+import com.openrac.server.ClientTestCase;
+import com.openrac.server.controllers.SessionController;
+
+import java.util.List;
+
+/**
+ * Checks what waits for a receiver that stopped reading, and what goes out at once.
+ */
+
+@DisplayName("Outbox Tests")
+class OutboxTests extends ClientTestCase {
+    @Test
+    @DisplayName("A receiver that stops reading gets the newest movement, and every event in its sender's order")
+    void testHeld() {
+        Client[] party = connectPair();
+
+        setWritable(party[1], false);
+
+        party[0].send(new RelayPacket(NetworkConstants.BROADCAST, RelayPayloads.createMovement(0, 1)));
+        party[0].send(new RelayPacket(NetworkConstants.BROADCAST, RelayPayloads.createMovement(0, 2)));
+        party[0].send(new RelayPacket(NetworkConstants.BROADCAST, RelayPayloads.createRoom(RoomChannel.UNIT_MESSAGE, 3)));
+        party[0].send(new RelayPacket(NetworkConstants.BROADCAST, RelayPayloads.createMovement(0, 4)));
+        party[0].send(new RelayPacket(NetworkConstants.BROADCAST, RelayPayloads.createMovement(1, 5)));
+        party[0].send(new RelayPacket(NetworkConstants.BROADCAST, RelayPayloads.createMovement(0, 6)));
+
+        // The event goes out at once, after the movement it followed.
+        List<byte[]> early = party[1].receiveRelays();
+
+        Assertions.assertEquals(List.of(2, 3), early.stream().map(payload -> (int) payload[4]).toList());
+
+        setWritable(party[1], true);
+
+        // Then the newest movement of each player, in the order last replaced.
+        List<byte[]> late = party[1].receiveRelays();
+
+        Assertions.assertEquals(List.of(5, 6), late.stream().map(payload -> (int) payload[4]).toList());
+        Assertions.assertEquals(2, SessionController.get(party[1].id).getRelay().getStats().getDrops(DropReason.REPLACED));
+    }
+
+    @Test
+    @DisplayName("One sender's event does not release another sender's held movement")
+    void testSenders() {
+        Client host = connect("Ratchet");
+        Client first = connect("Clank");
+        Client second = connect("Qwark");
+        String code = host.create();
+
+        first.join(code, 2);
+        second.join(code, 3);
+        host.receiveParty(Opcodes.Party.JOINED);
+        host.receiveParty(Opcodes.Party.JOINED);
+        first.receiveParty(Opcodes.Party.JOINED);
+
+        setWritable(host, false);
+
+        first.send(new RelayPacket(NetworkConstants.BROADCAST, RelayPayloads.createMovement(0, 1)));
+        second.send(new RelayPacket(NetworkConstants.BROADCAST, RelayPayloads.createRoom(RoomChannel.UNIT_MESSAGE, 2)));
+
+        Assertions.assertEquals(List.of(2), host.receiveRelays().stream().map(payload -> (int) payload[4]).toList());
+
+        setWritable(host, true);
+
+        Assertions.assertEquals(List.of(1), host.receiveRelays().stream().map(payload -> (int) payload[4]).toList());
+    }
+
+    @Test
+    @DisplayName("A member that reads keeps getting every frame")
+    void testWritable() {
+        Client[] party = connectPair();
+
+        for (int i = 0; i < 5; i++) party[0].send(new RelayPacket(NetworkConstants.BROADCAST, RelayPayloads.createMovement(0, i)));
+
+        Assertions.assertEquals(5, party[1].receiveRelays().size());
+        Assertions.assertEquals(0, SessionController.get(party[1].id).getRelay().getStats().getDrops(DropReason.REPLACED));
+    }
+
+    /**
+     * Makes a client's connection stop or start taking writes, as a full socket would.
+     * @param client The client.
+     * @param writable Whether it takes writes.
+     */
+
+    private static void setWritable(Client client, boolean writable) {
+        client.channel.unsafe().outboundBuffer().setUserDefinedWritability(1, writable);
+
+        // The change reaches the pipeline as a task of the channel's loop.
+        client.channel.runPendingTasks();
+    }
+}

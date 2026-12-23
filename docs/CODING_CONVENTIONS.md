@@ -94,6 +94,91 @@ State what the line is for. Stop there.
 
 ---
 
+## Architecture
+
+Every module is built the same way, so knowing one is knowing them all. A class has one role, its
+name says which, and its role decides its package. `scripts/check_conventions.py` refuses what
+breaks the rules marked with a check below.
+
+### Class roles
+
+| Role | Package | What it does |
+|---|---|---|
+| `Engine` | the module's root | The entry point. It loads, wires, starts and stops, and decides nothing |
+| `*Controller` | `controllers/` | Static system-wide operations. In `:api`, one object per resource, which declares its routes and calls its service |
+| `*Service` | `:api` `service/` | The work behind a controller. It knows no HTTP type and holds no SQL |
+| `*Dao` and `*Row` | `database/<domain>/` | One table or a few that belong together, and a record per row |
+| `*Request`, `*Response` | `:api` `model/request/`, `model/message/` | A record for each body in and out |
+| `Incoming*Packet` | `net/packets/**/in/` | One packet: it reads the payload and calls a controller |
+| `*Packet` | `:common` `net/packets/out/` | One outgoing packet, written in its constructor |
+| `*Handler` | `net/netty/handlers/` | A thin Netty handler. It decodes, checks and passes on |
+| `*Constants` | `system/constants/` | The settings, limits and defaults of one domain |
+| `*Worker` | `worker/` | A scheduled or background job |
+| `*Utils` | `utils/` | Pure static helpers |
+| programs | `tools/` | Command-line entry points |
+
+Everything else is the module's subject itself (`Party`, `Session`, `Route`), in a package named
+for that subject.
+
+### Package layout
+
+```
+com.openrac.<module>
+  Engine
+  controllers/
+  service/                 (:api)
+  database/<domain>/
+  model/                   records shared inside the module
+  net/                     one package per protocol or peer: netty, packets, http, hub
+  system/constants/
+  tools/  utils/  worker/
+  <subject>/               party, social, directory
+```
+
+- **A module depends inwards.** `:common` knows no service. What two services need moves to `:common`.
+- **Calls go one way.** Packets and routes call controllers, controllers call services and Daos, and
+  a Dao calls nothing but the database.
+- **Packages group by subject, not by kind.** A record sits with the others of its subject, never in
+  a package of leftovers.
+- ✓ **A class stays under 400 lines**, and 300 is the aim. Split by responsibility, not by length.
+  A method over about 50 lines has more than one job.
+- **Nothing is public that no other package uses**, and state is read through getters.
+- **No string dispatch.** Use an enum, one class per case, or a table.
+
+### Constants per domain
+
+Each domain has its own constants class: `PartyConstants`, `RelayConstants`, `TlsConstants`. There is
+no general one that everything imports.
+
+- ✓ Every limit, size, timeout and default number is declared there, not in the class that uses it.
+- ✓ Every setting is read there, once, with the default `.env.defaults` documents.
+- A value both ends of the wire share belongs in `:common`, where a service's own classes read it.
+- A comment says the unit or the reason, when the name does not.
+
+```java
+public final class HttpConstants {
+    public static final int PORT = Environment.getInt("API_PORT", 7180);
+    public static final int MAX_CONCURRENT_REQUESTS = 64; // The rest are told the service is busy.
+}
+```
+
+A setting is read when its class loads, so nothing may touch a constants class before
+`Environment.load`.
+
+### Database
+
+- ✓ SQL lives in a `*Dao` and nowhere else.
+- A Dao returns rows and takes values. It checks no permission and applies no rule.
+- A table a service keeps in memory too has an interface, a `Postgres*Dao` and a `Memory*Dao`, and
+  one set of tests for both.
+
+### Answers of the API
+
+- ✓ Every body is a record, never a `Map<String, Object>` or a `Map.of`.
+- A record's components are the JSON fields. An absent value is null and left out.
+
+---
+
 ## Whitespace and Spacing
 
 - **4 spaces** for indentation, never tabs.
@@ -174,8 +259,9 @@ Groups in this order, a blank line between them:
 2. Project (`com.openrac.*`)
 3. Java standard library (`java.*`, `javax.*`)
 
-Constants are read through their class name (`Constants.MAX_PARTY_SIZE`), never through
-`import static`.
+Constants are read through their class name (`PartyConstants.MAX_PARTY_SIZE`), never through
+`import static`. A class is imported, never written with its package. Two classes that need the same
+name in one file are two classes named too much alike: rename one.
 
 ---
 
@@ -221,11 +307,13 @@ Methods are ordered by role, not by visibility.
 
 | Pattern | Usage | Examples |
 |---|---|---|
-| `*Controller` | Static classes that run a system-wide operation | `PartyController` |
+| `*Controller` | Static classes that run a system-wide operation, or one resource of the API | `PartyController` |
 | `*Handler` | Instance-based processors, such as Netty handlers | `GamePacketHandler` |
 | `*Packet` | Packets, built in their constructors | `HelloPacket`, `PartyPacket` |
-| `*Constants` | Values a module decides itself | `Constants`, `NetworkConstants` |
-| `*Tests` | Test classes | `PacketCodecTests` |
+| `*Constants` | The settings and limits of one domain | `NetworkConstants`, `TlsConstants` |
+| `*Tests` | Test classes, named after the class they cover | `PacketCodecTests` |
+
+The other suffixes are in [Class roles](#class-roles).
 
 | Prefix | Usage |
 |---|---|
@@ -234,7 +322,9 @@ Methods are ordered by role, not by visibility.
 | `is*` / `has*` / `can*` | Boolean accessors |
 | `serialize` | Writing an object for the wire |
 
-- Variables are camelCase and descriptive.
+- Variables are camelCase and descriptive. One letter is only for an index or a coordinate (`i`, `x`),
+  and words are not cut short.
+- A method's name starts with a verb.
 - `UPPER_SNAKE_CASE` is only for compile-time constants. A `static final` created at runtime
   (an `AtomicInteger`, a `SecureRandom`, a map) is camelCase.
 
@@ -265,8 +355,8 @@ Switch on the enum, not the number, so the compiler tracks which cases exist.
 inserting a value renumbers everything after it and breaks every client that has not shipped the
 same change.
 
-A `*Constants` class holds what one side decides alone: a cap, a default port. A value that would
-have to change on both sides at once is a wire value and belongs in `:common`.
+A service's own `*Constants` class holds what one side decides alone: a cap, a default port. A value
+that would have to change on both sides at once is a wire value and belongs in `:common`.
 
 ---
 

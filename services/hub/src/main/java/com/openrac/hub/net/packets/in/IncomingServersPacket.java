@@ -1,12 +1,13 @@
 package com.openrac.hub.net.packets.in;
 
+import com.openrac.common.net.packets.Opcodes;
+import com.openrac.common.net.packets.Packets;
+import com.openrac.common.net.packets.model.InputBuffer;
+import com.openrac.common.system.constants.StatusConstants;
+import com.openrac.hub.controllers.ListingController;
 import com.openrac.hub.net.Connection;
 import com.openrac.hub.net.packets.model.IncomingPacket;
-import com.openrac.hub.servers.ServerController;
-import com.openrac.net.packets.Opcodes;
-import com.openrac.net.packets.Packets;
-import com.openrac.net.packets.model.InputBuffer;
-import com.openrac.net.packets.model.ServerDetails;
+import com.openrac.hub.system.constants.ConnectionConstants;
 
 /**
  * Starts a client's watch on the server list.
@@ -38,9 +39,17 @@ public class IncomingServersPacket extends IncomingPacket {
             return;
         }
 
-        if (payload.size() > 0) payload.readStrictString(32);
-        boolean extended = payload.size() == 1 && payload.readUnsignedByte() == ServerDetails.VERSION;
-        if (payload.size() != 0) connection.reject("sent an invalid watch");
-        else ServerController.watch(connection.getChannel(), extended);
+        // No list is filtered by family yet, so only check it.
+        if (payload.size() > 0) payload.readStrictString(ConnectionConstants.MAX_FAMILY_FILTER_LENGTH);
+
+        boolean extended = payload.size() == 1 && payload.readUnsignedByte() == StatusConstants.DETAILS_VERSION;
+
+        // An unknown trailer means a client this hub does not know.
+        if (payload.size() != 0) {
+            connection.reject("sent an invalid watch");
+            return;
+        }
+
+        ListingController.watch(connection.getChannel(), extended);
     }
 }

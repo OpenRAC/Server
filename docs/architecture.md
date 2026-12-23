@@ -1,13 +1,14 @@
 # Architecture
 
-A network consists of clients (the games), a hub, game servers and an optional admin API.
+A network consists of clients (the games), a hub, game servers and, for the website, an API.
 
 - **The hub** (`:hub`, default port 7177, TCP) keeps the accounts and stats and lists the game
   servers that registered with it. It owns the database schema. See
   [hub.md](hub.md), [accounts.md](accounts.md) and [stats.md](stats.md).
-- **The [admin API](admin.md)** (`:api`, HTTPS 7180) authenticates panel requests, reads accounts,
-  writes moderation and telemetry, and connects to the hub over a pinned or CA-verified TLS
-  channel. The hub verifies the API's Ed25519 proof. Game servers never connect to the API.
+- **The [API](admin.md)** (`:api`, HTTPS 7180) is what the website calls, for its players and for
+  staff. It answers JSON and serves no pages. It authenticates each request, reads accounts, writes
+  moderation and telemetry, and connects to the hub over a pinned or CA-verified TLS channel. The
+  hub verifies the API's Ed25519 proof. Game servers never connect to the API.
 - **A game server** (`:server`, default port 7770, TCP and UDP) runs the lobbies and game rooms:
   parties, adverts, relays. It links players and forwards their traffic without reading the game
   data, and the host's game is authoritative. See [game-server.md](game-server.md).
@@ -35,7 +36,8 @@ flowchart LR
     C2 --> S1
     S1 -- "REGISTER, HUB STATUS,<br/>HUB VERIFY, HUB RESULT" --> H
     S2 --> H
-    Panel[Panel server] -- "HTTPS + bearer" --> API[Admin API]
+    Browser --> Site[Website]
+    Site -- "HTTPS + bearer" --> API[API<br/>HTTPS 7180]
     API -- "TLS, signed ADMIN" --> H
     API --- DB
     H --- DB
@@ -62,12 +64,31 @@ when the listener allows clear text. UDP is unchanged.
 The details of each step are in [hub.md](hub.md), [accounts.md](accounts.md) and
 [game-server.md](game-server.md); the packets are in [protocol.md](protocol.md).
 
-## Packet handling
+## How a service is built
+
+Every module has the same shape, described with its class roles in
+[CODING_CONVENTIONS.md](CODING_CONVENTIONS.md#architecture). In short, what arrives is parsed by a
+class of its own, a controller decides, and a Dao is the only thing that talks to the database:
+
+```mermaid
+flowchart LR
+    P[Packet] --> IP["Incoming*Packet"] --> C["*Controller"]
+    R[HTTP request] --> RT[Route table] --> AC["*Controller"] --> S["*Service"]
+    C --> D["*Dao"]
+    S --> D
+    W["*Worker"] --> C
+    D --> DB[(PostgreSQL<br/>or memory)]
+```
+
+`:common` is what the services share: the wire protocol, the database access, the ban lists, signing
+keys and the logger. It depends on no service.
+
+### Packets
 
 Each service keeps its network code in the same shape (see [protocol.md](protocol.md) for the wire):
 
 - **`:common`** holds `Packets`, `Opcodes`, the buffers, the outgoing packets
-  (`net/packets/out/`) and `IncomingPacket<C>`, the base of every packet a service receives. It
+  (`net/packets/out/`) and `RoutedPacket<C>`, the base of every packet a service receives. It
   says whether the packet is `strict` (the connection must have said hello or registered first) and
   which per-connection rate limit it draws from, and its `handle(connection, payload)` does the work.
 - **A `PacketRouter`** per service (`com.openrac.server.net.packets`, `com.openrac.hub.net.packets`)
@@ -75,11 +96,26 @@ Each service keeps its network code in the same shape (see [protocol.md](protoco
   static block. A game server has two maps: players' connections and the link to the hub.
   A packet with no entry is not taken, and the sender is closed.
 - **One class per packet**, under `game/in/` and `hub/in/` on a game server and `in/` on the hub.
-  The opcodes of a packet are switched inside its class, one private method each.
+  The opcodes of a packet are switched inside its class, one private method each. It reads the
+  payload and calls a controller.
 - **The Netty handler** (`GamePacketHandler`, `HubPacketHandler`) is thin: it decodes, looks the
   packet up, refuses a strict packet before login, applies the rate limit, and calls `handle`.
   It also admits and cleans up the connection. Per-connection state lives in the service's
   `Connection`, which the packets read and change.
+
+### HTTP requests
+
+The API keeps every operation in one route table:
+
+- **A `*Controller`** declares its resource's routes: method and path, who may call it, the
+  permission staff need and the name the audit gives it.
+- **The router** finds the route, authenticates the caller, checks the permission and runs the
+  controller's handler inside one database transaction. It masks personal data in what staff read and
+  records every change in the audit, so no controller repeats either.
+- **A `*Service`** does the work with Daos and knows nothing of HTTP. Bodies arrive as `*Request`
+  records and leave as `*Response` records.
+
+[development.md](development.md#adding-an-api-route) shows how to add one.
 
 ## Modes
 
@@ -90,8 +126,8 @@ Each service keeps its network code in the same shape (see [protocol.md](protoco
 | `region` (default) | lobbies and game rooms, registered with the hub at `HUB_ADDRESS` (`hub.openrac.dev:7177`) |
 | `standalone` | game only, no hub registration or heartbeat |
 | `private` | standalone, hidden from automatic discovery, still reachable by typed address |
-| `api` | the administrative HTTPS service only, connected to `HUB_ADDRESS` |
-| `all` | the same as region, plus the administrative API and a hub on `HUB_PORT` (7177) in the same process, which the server registers with over loopback: one box for a LAN party or a group of friends |
+| `api` | the [API](admin.md) only, connected to `HUB_ADDRESS` |
+| `all` | the same as region, plus the API and a hub on `HUB_PORT` (7177) in the same process, which the server registers with over loopback: one box for a LAN party or a group of friends |
 
 The hub alone runs from its own jar (`./scripts/run_hub.sh`, or `hub.jar` in the image). Ctrl+C
 (or SIGTERM) closes the ports and shuts the event loops down. A game server tells its hub it is

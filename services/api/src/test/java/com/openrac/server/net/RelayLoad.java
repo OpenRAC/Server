@@ -4,19 +4,20 @@ import io.netty.channel.EventLoop;
 import io.netty.channel.embedded.EmbeddedChannel;
 import io.netty.util.concurrent.EventExecutor;
 
-import com.openrac.TestKeys;
-import com.openrac.identity.Login;
-import com.openrac.identity.ServerKey;
-import com.openrac.net.NetworkConstants;
-import com.openrac.net.packets.Packets;
-import com.openrac.net.packets.model.InputBuffer;
-import com.openrac.net.packets.model.OutgoingPacket;
-import com.openrac.net.packets.out.RelayPacket;
-import com.openrac.server.Server;
-import com.openrac.server.SessionRegistry;
-import com.openrac.server.admin.LocalFeed;
-import com.openrac.system.Environment;
-import com.openrac.utils.logger.Log;
+import com.openrac.common.net.packets.Packets;
+import com.openrac.common.net.packets.model.InputBuffer;
+import com.openrac.common.net.packets.model.OutgoingPacket;
+import com.openrac.common.net.packets.out.RelayPacket;
+import com.openrac.common.system.Environment;
+import com.openrac.common.system.constants.NetworkConstants;
+import com.openrac.common.utils.auth.LoginProof;
+import com.openrac.common.utils.auth.ServerKey;
+import com.openrac.common.utils.auth.TestKeys;
+import com.openrac.common.utils.logger.Log;
+import com.openrac.server.Engine;
+import com.openrac.server.controllers.SessionController;
+import com.openrac.server.game.session.SessionMetrics.Counter;
+import com.openrac.server.net.api.LocalFeed;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -81,7 +82,7 @@ public final class RelayLoad implements AutoCloseable {
 
         Path directory = Files.createTempDirectory(Path.of("services/api/build"), "load-");
         int port = configure(directory);
-        Server server = new Server();
+        Engine server = new Engine();
         try {
             server.start("127.0.0.1", port);
             if (compare) {
@@ -128,10 +129,10 @@ public final class RelayLoad implements AutoCloseable {
             LoadBot.require(feed.sample(null).speakers().isEmpty(), "Speech before the first packet");
             speaker.voiceLimits();
             long deadline = System.nanoTime() + SECOND * 2;
-            while (SessionRegistry.get(speaker.id).metrics.voice.sum() < 2 && System.nanoTime() < deadline) Thread.sleep(5);
-            LoadBot.require(SessionRegistry.get(speaker.id).metrics.voice.sum() == 2, "Unexpected voice count");
-            com.openrac.api.LiveFeed.Sample sample = feed.sample(null);
-            LoadBot.require(sample.speakers().equals(List.of(SessionRegistry.get(speaker.id).getName())), "Missing speaker");
+            while (SessionController.get(speaker.id).getMetrics().getCount(Counter.VOICE) < 2 && System.nanoTime() < deadline) Thread.sleep(5);
+            LoadBot.require(SessionController.get(speaker.id).getMetrics().getCount(Counter.VOICE) == 2, "Unexpected voice count");
+            com.openrac.api.model.LiveFeed.Sample sample = feed.sample(null);
+            LoadBot.require(sample.speakers().equals(List.of(SessionController.get(speaker.id).getName())), "Missing speaker");
             LoadBot.require(sample.udp() && sample.incoming() > 0, "Missing UDP traffic");
             LoadBot.require(feed.sample(null).speakers().isEmpty(), "Stale speaker");
             feed.stop();
@@ -171,7 +172,7 @@ public final class RelayLoad implements AutoCloseable {
                 for (LoadBot member : room) if (member != bot && member.speaker) bot.sources.add(member.id);
             }
         }
-        EventLoop loop = SessionRegistry.get(bots.getFirst().id).getChannel().eventLoop();
+        EventLoop loop = SessionController.get(bots.getFirst().id).getChannel().eventLoop();
         for (EventExecutor worker : loop.parent()) workers.add(worker.submit(() -> Thread.currentThread().threadId()).get());
         System.out.printf("bots=%d rooms=%d speakers=%d Netty workers=%d%n", total, (total + width - 1) / width,
                 bots.stream().filter(bot -> bot.speaker).count(), workers.size());
@@ -185,7 +186,7 @@ public final class RelayLoad implements AutoCloseable {
             drain(System.nanoTime() + 250_000_000L, new Sample());
         }
         for (LoadBot bot : bots)
-            LoadBot.require(SessionRegistry.get(bot.id).datagrams().confirmed(System.nanoTime()), "Unconfirmed UDP path");
+            LoadBot.require(SessionController.get(bot.id).getDatagrams().getSecure().isConfirmed(System.nanoTime()), "Unconfirmed UDP path");
     }
 
     /** Run a paced movement stream per bot, staggering the packets within each tick. */
@@ -231,7 +232,7 @@ public final class RelayLoad implements AutoCloseable {
         double botPercent = (cpu.getCurrentThreadCpuTime() - client) / 1e7 / elapsed / bots.size();
         drain(System.nanoTime() + 100_000_000L, sample);
         long expected = bots.stream().filter(bot -> bot.speaker).mapToLong(bot ->
-                SessionRegistry.get(bot.id).getParty().getMembers().size() - 1).sum() * 25 * seconds;
+                SessionController.get(bot.id).getParty().getMembers().size() - 1).sum() * 25 * seconds;
         System.out.printf(Locale.ROOT, "seconds=%.3f movement=%d/%d voice=%d/%d in=%.3f out=%.3f Mbit/s packetsOut=%.1f/s server=%.2f%% core bot=%.3f%% core%n",
                 elapsed, sample.states, voiceOnly ? 0 : bots.size() * 25 * seconds, sample.voices, expected,
                 sample.up * 8e-6 / elapsed, sample.down * 8e-6 / elapsed, sample.voices / elapsed, serverPercent, botPercent);
@@ -312,13 +313,13 @@ public final class RelayLoad implements AutoCloseable {
         EmbeddedChannel client = new EmbeddedChannel();
         long elapsed = 0;
         for (int attempt = 0; attempt < 120; attempt++) {
-            Login.begin(client, server, Login.Role.GAME);
+            LoginProof.begin(client, server, LoginProof.Role.GAME);
             OutgoingPacket request = client.readOutbound();
             InputBuffer message = new InputBuffer(request.toByteArray());
             message.readUnsignedShort();
             String answer = TestKeys.answer(message.readStrictString(1024), server.publicKey(), device, "", false);
             long before = System.nanoTime();
-            LoadBot.require(Login.consume(client, answer) != null, "Login proof rejected");
+            LoadBot.require(LoginProof.consume(client, answer) != null, "Login proof rejected");
             if (attempt >= 20) elapsed += System.nanoTime() - before;
         }
         client.finishAndReleaseAll();

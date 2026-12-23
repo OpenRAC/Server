@@ -1,15 +1,15 @@
 package com.openrac.server.net.packets.game.in;
 
-import com.openrac.net.packets.model.InputBuffer;
-import com.openrac.net.packets.out.TimePacket;
-import com.openrac.server.Session;
+import com.openrac.common.net.packets.model.InputBuffer;
+import com.openrac.common.system.constants.NetworkConstants;
+import com.openrac.common.utils.Clock;
+import com.openrac.server.controllers.SessionController;
+import com.openrac.server.game.session.Session;
 import com.openrac.server.net.Connection;
 import com.openrac.server.net.packets.model.IncomingPacket;
-import com.openrac.server.party.ScorePings;
-import com.openrac.utils.Clock;
 
 /**
- * Answers a clock request with the client's own time and the server's.
+ * Reads a clock request, or the answer to the challenge the last one came back with.
  */
 
 public class IncomingTimePacket extends IncomingPacket {
@@ -22,7 +22,7 @@ public class IncomingTimePacket extends IncomingPacket {
     }
 
     /**
-     * Sends the two times back.
+     * Answers the request, or takes the round trip its challenge measured.
      * @param connection The connection that asked.
      * @param payload The time packet's payload.
      */
@@ -32,13 +32,9 @@ public class IncomingTimePacket extends IncomingPacket {
         Session session = connection.getSession();
         long mark = payload.readLong();
         long now = Clock.now();
-        if (session.filters() && mark == -1 && payload.size() == Long.BYTES) {
-            session.latency.echo(payload.readLong(), now);
-            return;
-        }
-        TimePacket reply = new TimePacket(mark, now);
-        if (session.filters()) reply.writeLong(session.latency.challenge(now));
-        ScorePings.append(session, reply, now);
-        session.send(reply);
+
+        // Only newer clients return the challenge.
+        if (session.hasFilters() && mark == NetworkConstants.LATENCY_ANSWER && payload.size() == Long.BYTES) session.getLatency().echo(payload.readLong(), now);
+        else SessionController.answerClock(session, mark, now);
     }
 }

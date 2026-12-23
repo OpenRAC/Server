@@ -2,13 +2,13 @@ package com.openrac.hub;
 
 import org.junit.jupiter.api.Assertions;
 
-import com.openrac.hub.net.HubChannelInitializer;
-import com.openrac.net.EmbeddedPeer;
-import com.openrac.net.packets.Opcodes;
-import com.openrac.net.packets.Packets;
-import com.openrac.net.packets.model.InputBuffer;
-import com.openrac.net.packets.out.HelloPacket;
-import com.openrac.net.packets.out.RegisterPacket;
+import com.openrac.common.net.EmbeddedPeer;
+import com.openrac.common.net.packets.Opcodes;
+import com.openrac.common.net.packets.Packets;
+import com.openrac.common.net.packets.model.InputBuffer;
+import com.openrac.common.net.packets.out.HelloPacket;
+import com.openrac.common.net.packets.out.RegisterPacket;
+import com.openrac.hub.net.netty.HubChannelInitializer;
 
 /**
  * One connection to the hub's pipeline, run on an embedded channel: a player's client or a game

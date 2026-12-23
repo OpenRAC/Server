@@ -1,21 +1,22 @@
 package com.openrac.server.net.packets.game.in;
 
-import com.openrac.net.packets.Opcodes;
-import com.openrac.net.packets.model.InputBuffer;
-import com.openrac.server.Session;
+import com.openrac.common.net.packets.Opcodes;
+import com.openrac.common.net.packets.model.InputBuffer;
+import com.openrac.common.utils.Clock;
+import com.openrac.server.controllers.IntegrityController;
+import com.openrac.server.game.session.Session;
 import com.openrac.server.net.Connection;
 import com.openrac.server.net.packets.model.IncomingPacket;
-import com.openrac.server.party.Party;
-import com.openrac.server.party.PartyController;
-import com.openrac.utils.Clock;
+import com.openrac.server.system.constants.IntegrityConstants;
 
 /**
- * Opcodes 5 and 6 are optional reports. Only opcode 2 can answer an outstanding challenge.
+ * Reads the answer to a data check, or a member's optional report on another. Only an answer can
+ * settle an open challenge.
  */
 
 public class IncomingIntegrityPacket extends IncomingPacket {
     /**
-     * Responses share the clock request budget.
+     * Creates the packet; answers share the clock request budget.
      */
 
     public IncomingIntegrityPacket() {
@@ -23,28 +24,40 @@ public class IncomingIntegrityPacket extends IncomingPacket {
     }
 
     /**
-     * Checks the answer's shape and passes it to the party controller.
+     * Checks the packet's shape and passes it on.
      * @param connection The authenticated game link.
      * @param payload Operation and its bounded body.
      */
 
     @Override
     public void handle(Connection connection, InputBuffer payload) {
-        Session sender = connection.getSession();
-        if (!sender.isOn(connection.getChannel())) return;
+        Session session = connection.getSession();
 
-        int op = payload.size() == 0 ? -1 : payload.readUnsignedByte();
-        if (op == Opcodes.Integrity.CLAIM.ordinal() || op == Opcodes.Integrity.ACTIVITY.ordinal()) {
-            Party party = sender.getParty();
-            if (party != null) party.observe(sender, op, payload);
-            return;
+        // A superseded connection has no say in the vote.
+        if (!session.isOn(connection.getChannel())) return;
+
+        Opcodes.Integrity opcode = payload.size() == 0 ? null : Opcodes.Integrity.get(payload.readUnsignedByte());
+
+        switch (opcode) {
+            case CLAIM, ACTIVITY -> IntegrityController.observe(session, opcode.ordinal(), payload);
+            case ANSWER -> handleAnswer(connection, payload);
+            case null, default -> connection.strike("INTEGRITY");
         }
-        // Only a fixed-size answer of operation 2 can be genuine.
-        if (payload.size() != 40 || op != Opcodes.Integrity.ANSWER.ordinal()) {
+    }
+
+    /**
+     * Reads an answer to a challenge.
+     * @param connection The connection that sent it.
+     * @param payload The rest of the packet.
+     */
+
+    private void handleAnswer(Connection connection, InputBuffer payload) {
+        // Only a fixed-size answer can be genuine.
+        if (payload.size() != IntegrityConstants.ANSWER_LENGTH) {
             connection.strike("INTEGRITY");
             return;
         }
 
-        PartyController.answer(connection.getSession(), payload.readInt(), payload.readInt(), payload.readRemainingBytes(), Clock.now());
+        IntegrityController.answer(connection.getSession(), payload.readInt(), payload.readInt(), payload.readRemainingBytes(), Clock.now());
     }
 }

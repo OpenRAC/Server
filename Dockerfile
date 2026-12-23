@@ -18,6 +18,7 @@ COPY services/server/build.gradle.kts services/server/
 COPY services/api/build.gradle.kts services/api/
 RUN ./gradlew --no-daemon --quiet help
 
+COPY .env.defaults .
 COPY services services
 RUN ./gradlew --no-daemon --quiet :hub:buildHubJar :server:buildServerJar :api:buildApiJar
 
@@ -31,7 +32,7 @@ COPY --from=build /src/services/hub/build/libs/openrac-hub-1.0.0.jar hub.jar
 COPY --from=build /src/services/server/build/libs/openrac-server-1.0.0.jar server.jar
 COPY --from=build /src/services/api/build/libs/openrac-api-1.0.0.jar api.jar
 COPY .env.defaults .
-COPY scripts/admin.sh scripts/admin.sh
+COPY scripts/admin.sh scripts/run_tool.sh scripts/
 
 USER openrac
 EXPOSE 7177/tcp 7180/tcp 7770/tcp 7770/udp 7771/tcp

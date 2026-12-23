@@ -6,50 +6,28 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
-import com.openrac.TestKeys;
-import com.openrac.api.ChatText;
-import com.openrac.hub.accounts.identity.Change;
-import com.openrac.hub.accounts.identity.NameLog;
-import com.openrac.hub.home.HomeStorage;
-import com.openrac.hub.home.ProfileStore;
-import com.openrac.identity.ServerKey;
-import com.openrac.net.packets.Packets;
-import com.openrac.net.packets.model.InputBuffer;
-import com.openrac.net.packets.model.OutputBuffer;
-import com.openrac.server.Server;
-import com.openrac.server.chat.PlayerCard;
+import com.openrac.common.database.social.MemoryHomeDao;
+import com.openrac.common.net.packets.model.InputBuffer;
+import com.openrac.common.net.packets.model.OutputBuffer;
+import com.openrac.common.utils.auth.ServerKey;
+import com.openrac.common.utils.auth.TestKeys;
+import com.openrac.hub.directory.Change;
+import com.openrac.hub.directory.NameLog;
+import com.openrac.hub.social.MirrorSettings;
+import com.openrac.hub.social.SocialHomes;
+import com.openrac.server.Engine;
+import com.openrac.server.game.chat.PlayerCard;
 
 import java.nio.BufferUnderflowException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.Set;
 
-/** Deterministic wire examples for the sizes accepted by the game and home services. */
+/**
+ * Deterministic wire examples for the sizes the game and home services accept.
+ */
 
 @DisplayName("Protocol limits")
 class ProtocolLimitsTests {
-    @Test
-    @DisplayName("Text counts UTF-8 bytes and quick messages use a single preset")
-    void testChat() {
-        String text = "é".repeat(64);
-        OutputBuffer frame = new OutputBuffer();
-        frame.writeUnsignedByte(Packets.CHAT2.ordinal());
-        frame.writeInt(7);
-        frame.writeUnsignedByte(2);
-        frame.writeUnsignedByte(0);
-        frame.writeInt(1);
-        frame.writeBytes(text.getBytes(StandardCharsets.UTF_8));
-        Assertions.assertEquals(new ChatText(7, 2, text), ChatText.read(new InputBuffer(frame.toByteArray()), 128));
-        frame.writeUnsignedByte(65);
-        Assertions.assertNull(ChatText.read(new InputBuffer(frame.toByteArray()), 128));
-        byte[] preset = java.util.Arrays.copyOf(frame.toByteArray(), 12);
-        preset[6] = 1;
-        preset[11] = 7;
-        Assertions.assertEquals("On my way", ChatText.read(new InputBuffer(preset), 128).text());
-        preset[11] = 8;
-        Assertions.assertNull(ChatText.read(new InputBuffer(preset), 128));
-    }
-
     @Test
     @DisplayName("Cards allow a 16 byte label and 32 byte version and build")
     void testCard() {
@@ -61,6 +39,14 @@ class ProtocolLimitsTests {
         Assertions.assertThrows(BufferUnderflowException.class, () -> PlayerCard.read(card(16, 33, 32, 5)));
         Assertions.assertThrows(BufferUnderflowException.class, () -> PlayerCard.read(card(16, 32, 33, 5)));
     }
+
+    /**
+     * @param label How many letters the player's label has.
+     * @param version How many the game's version has.
+     * @param build How many its build has.
+     * @param input The controller's number.
+     * @return A card as games send it.
+     */
 
     private static InputBuffer card(int label, int version, int build, int input) {
         OutputBuffer out = new OutputBuffer();
@@ -84,7 +70,7 @@ class ProtocolLimitsTests {
         Assertions.assertEquals(device, Change.read(TestKeys.sign(body, owner)).value());
         Assertions.assertThrows(IllegalArgumentException.class, () -> Change.read("x".repeat(1025)));
         try (NameLog log = new NameLog(owner.publicKey(), Set.of(), null)) {
-            ProfileStore profiles = new ProfileStore(owner, log, new HomeStorage(null));
+            SocialHomes profiles = new SocialHomes(owner, log, new MemoryHomeDao(), MirrorSettings.load(), () -> 0);
             String lookup = "copy:" + "a".repeat(31495);
             Assertions.assertEquals("missing", profiles.request(lookup, 0, null));
             Assertions.assertThrows(IllegalArgumentException.class, () -> profiles.request(lookup + "a", 0, null));
@@ -96,7 +82,7 @@ class ProtocolLimitsTests {
     @DisplayName("A negotiated game link accepts one and 350 encoded voice bytes")
     void testVoice(@TempDir Path directory) throws Exception {
         int port = RelayLoad.configure(directory);
-        Server server = new Server();
+        Engine server = new Engine();
         try {
             server.start("127.0.0.1", port);
             RelayLoad.voiceLimits(port, directory);

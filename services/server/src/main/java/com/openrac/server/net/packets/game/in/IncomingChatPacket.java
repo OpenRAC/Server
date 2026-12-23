@@ -1,40 +1,36 @@
 package com.openrac.server.net.packets.game.in;
 
-import com.openrac.net.packets.model.InputBuffer;
-import com.openrac.server.Constants;
-import com.openrac.server.Session;
-import com.openrac.server.chat.ChatRouter;
+import com.openrac.common.net.packets.model.InputBuffer;
+import com.openrac.common.net.packets.values.ChatChannel;
+import com.openrac.common.net.packets.values.ChatFormat;
+import com.openrac.server.controllers.ChatController;
+import com.openrac.server.game.chat.ChatMessage;
+import com.openrac.server.game.chat.ChatText;
+import com.openrac.server.game.session.Session;
 import com.openrac.server.net.Connection;
 import com.openrac.server.net.packets.model.IncomingPacket;
-
-import java.nio.charset.StandardCharsets;
+import com.openrac.server.system.constants.ChatConstants;
 
 /**
- * Both chat encodings share the same connection bucket. Never log the body.
+ * Reads a chat line, in the older encoding that only carries party text or in the one with a
+ * channel, a format and a number. Both draw from the same bucket, and neither is ever logged.
  */
 
 public class IncomingChatPacket extends IncomingPacket {
     private final boolean extended;
-    private final boolean whisper;
 
     /**
      * Creates the packet, limited like chat.
-     * @param extended Whether this packet carries a channel, format and message id.
+     * @param extended Whether it carries a channel, format and message id.
      */
 
     public IncomingChatPacket(boolean extended) {
-        this(extended, false);
-    }
-
-    /** Whispers spend the same tokens as public messages. */
-    public IncomingChatPacket(boolean extended, boolean whisper) {
         super(true, Connection::getChatLimit);
-        this.whisper = whisper;
         this.extended = extended;
     }
 
     /**
-     * Validates the header and body, then hands the message to the chat router.
+     * Checks the line and hands it to the chat.
      * @param connection The sending connection.
      * @param payload The complete packet body.
      */
@@ -42,76 +38,75 @@ public class IncomingChatPacket extends IncomingPacket {
     @Override
     public void handle(Connection connection, InputBuffer payload) {
         Session session = connection.getSession();
+        ChatChannel channel = extended ? ChatChannel.get(payload.readUnsignedByte()) : ChatChannel.PARTY;
+        ChatMessage message = null;
 
-        Message message = read(payload, extended, whisper);
-        if (message == null || whisper && !session.social.rooms(session) || !whisper && extended && session.card() == null)
-            connection.reject(whisper ? "sent an invalid whisper" : "sent an invalid chat message");
-        else if (whisper) ChatRouter.whisper(session, message.destination, message.id, message.text);
-        else ChatRouter.send(session, message.destination, message.format, message.id, message.bytes, message.text);
-    }
+        // An unknown audience says nothing about the rest.
+        if (channel != null) message = extended ? readExtended(payload) : readLegacy(payload);
 
-    /** Destination is a session for whispers and a channel otherwise. */
-    record Message(int destination, int format, int id, byte[] bytes, String text) {}
-
-    /** Decode a complete client message without changing the session or forwarding it. */
-    static Message read(InputBuffer payload, boolean extended, boolean whisper) {
-        if (whisper) {
-            int target = payload.readInt();
-            int id = payload.readInt();
-            String text = payload.readUtf8(payload.size(), Constants.MAX_CHAT_LENGTH);
-            if (target <= 0 || id == 0 || !displayable(text)) return null;
-            return new Message(target, 0, id, null, text);
+        // The newer encoding is for players who showed their card.
+        if (message == null || extended && session.getCard() == null) {
+            connection.reject("sent an invalid chat message");
+            return;
         }
 
-        // Legacy chat has no header and always goes to the party.
-        int channel = extended ? payload.readUnsignedByte() : ChatRouter.PARTY;
-        int format = extended ? payload.readUnsignedByte() : 0;
-        int id = extended ? payload.readInt() : 0;
-        if (extended && (channel > ChatRouter.TEAM || format > 1 || id == 0)) return null;
-
-        // Quick messages are one preset index, never free text.
-        if (format == 1) {
-            if (payload.size() != 1 || Byte.toUnsignedInt(payload.buffer().get(payload.buffer().position())) > 7) return null;
-            return new Message(channel, format, id, payload.readRemainingBytes(), null);
-        }
-
-        String text = extended ? payload.readUtf8(payload.size(), Constants.MAX_CHAT_LENGTH) : payload.readStrictString(Constants.MAX_CHAT_LENGTH);
-        if (payload.size() != 0 || !displayable(text)) return null;
-        return new Message(channel, format, id, text.getBytes(StandardCharsets.UTF_8), text);
+        ChatController.send(session, channel, message);
     }
 
     /**
-     * A name made entirely of spaces, fillers or detached marks could make the roster unusable.
-     * @param text Decoded name or chat body.
-     * @return Whether there is a visible base character and no control code.
+     * Reads a line in the older encoding, which has no header and always goes to the party.
+     * @param payload The packet's payload.
+     * @return The line, or null when it is invalid.
      */
 
-    static boolean displayable(String text) {
-        return text.codePoints().noneMatch(IncomingChatPacket::control) && text.codePoints().anyMatch(IncomingChatPacket::base);
+    static ChatMessage readLegacy(InputBuffer payload) {
+        String text = payload.readStrictString(ChatConstants.MAX_CHAT_LENGTH);
+
+        return payload.size() != 0 || !ChatText.isDisplayable(text) ? null : new ChatMessage(0, text);
     }
 
     /**
-     * @param c A code point.
-     * @return Whether it is a visible base character, not a space, filler or detached mark.
+     * Reads a line in the newer encoding.
+     * @param payload The rest of the packet after the channel.
+     * @return The line, or null when it is invalid.
      */
 
-    private static boolean base(int c) {
-        // These code points render as blanks though they are not spaces.
-        if (Character.isSpaceChar(c) || c == 0x115f || c == 0x1160 || c == 0x2800 || c == 0x3164 || c == 0xffa0) return false;
+    static ChatMessage readExtended(InputBuffer payload) {
+        ChatFormat format = ChatFormat.get(payload.readUnsignedByte());
+        int id = payload.readInt();
 
-        return switch (Character.getType(c)) {
-            // Marks and unassigned code points draw nothing on their own.
-            case Character.NON_SPACING_MARK, Character.COMBINING_SPACING_MARK, Character.ENCLOSING_MARK, Character.UNASSIGNED -> false;
-            default -> true;
-        };
+        // Zero is how older clients' lines are told apart.
+        if (format == null || id == 0) return null;
+
+        return format == ChatFormat.QUICK ? readQuick(payload, id) : readText(payload, id);
     }
 
     /**
-     * @param c A code point.
-     * @return Whether it is a control, format or line separator code.
+     * Reads a phrase, which is one preset number and never free text.
+     * @param payload The rest of the packet.
+     * @param id The sender's number for the line.
+     * @return The line, or null when no client has that phrase.
      */
 
-    private static boolean control(int c) {
-        return Character.isISOControl(c) || Character.getType(c) == Character.FORMAT || c == 0x2028 || c == 0x2029;
+    private static ChatMessage readQuick(InputBuffer payload, int id) {
+        // Nothing may follow the number.
+        if (payload.size() != 1) return null;
+
+        int phrase = payload.readUnsignedByte();
+
+        return phrase > ChatConstants.MAX_QUICK_MESSAGE ? null : new ChatMessage(id, phrase);
+    }
+
+    /**
+     * Reads the typed text that fills the rest of a packet.
+     * @param payload The rest of the packet.
+     * @param id The sender's number for the line.
+     * @return The line, or null when there is nothing to show.
+     */
+
+    static ChatMessage readText(InputBuffer payload, int id) {
+        String text = payload.readUtf8(payload.size(), ChatConstants.MAX_CHAT_LENGTH);
+
+        return ChatText.isDisplayable(text) ? new ChatMessage(id, text) : null;
     }
 }

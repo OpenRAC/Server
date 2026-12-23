@@ -1,13 +1,14 @@
 package com.openrac.hub.net.packets.in;
 
-import com.openrac.hub.accounts.AccountController;
+import com.openrac.common.net.packets.Opcodes;
+import com.openrac.common.net.packets.Packets;
+import com.openrac.common.net.packets.model.InputBuffer;
+import com.openrac.common.utils.auth.LoginProof;
+import com.openrac.common.utils.auth.ServerKeys;
+import com.openrac.hub.controllers.AccountController;
+import com.openrac.hub.controllers.IdentityController;
 import com.openrac.hub.net.Connection;
 import com.openrac.hub.net.packets.model.IncomingPacket;
-import com.openrac.identity.Login;
-import com.openrac.identity.ServerKeys;
-import com.openrac.net.packets.Opcodes;
-import com.openrac.net.packets.Packets;
-import com.openrac.net.packets.model.InputBuffer;
 
 /**
  * Logs a client in to its account, or out of it.
@@ -35,10 +36,10 @@ public class IncomingAccountPacket extends IncomingPacket {
 
         switch (Opcodes.Account.get(payload.readUnsignedByte())) {
             case LOGIN -> AccountController.login(connection.getChannel(), connection.getAddress(), payload.readString(), payload.readString());
-            case BEGIN -> Login.begin(connection.getChannel(), ServerKeys.forChannel(connection.getChannel()), Login.Role.HUB);
-            case PROOF -> AccountController.proof(connection.getChannel(), payload.readString());
-            case GUEST -> AccountController.guest(connection.getChannel(), payload.readString(), payload.readString());
-            case IDENTITY -> AccountController.identity(connection.getChannel(), connection.getAddress(), payload.readString(), payload.readString());
+            case BEGIN -> LoginProof.begin(connection.getChannel(), ServerKeys.forChannel(connection.getChannel()), LoginProof.Role.HUB);
+            case PROOF -> IdentityController.prove(connection.getChannel(), payload.readString());
+            case GUEST -> IdentityController.admitGuest(connection.getChannel(), payload.readString(), payload.readString());
+            case IDENTITY -> IdentityController.request(connection.getChannel(), connection.getAddress(), payload.readString(), payload.readString());
             case LOGOUT -> handleLogout(connection, payload);
 
             // TOKEN belongs to game servers, LOGGED_IN to the hub.

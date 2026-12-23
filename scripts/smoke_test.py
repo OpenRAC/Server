@@ -178,7 +178,7 @@ def regions(hub):
 
 
 def signed_login(peer, role, start, install):
-    """Use the same published disposable fixture as WebTests. Never read a user's device file."""
+    """Use the published disposable key of the API's TestIdentity. Never read a user's device file."""
     peer.send(ACCOUNT, bytes([BEGIN]))
     response = peer.receive(ACCOUNT)
     if response.byte() != CHALLENGE: raise RuntimeError("missing service challenge")

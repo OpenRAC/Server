@@ -4,25 +4,25 @@ import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import org.junit.jupiter.api.Assertions;
 
-import com.openrac.net.packets.Opcodes;
-import com.openrac.net.packets.Packets;
-import com.openrac.net.packets.model.InputBuffer;
-import com.openrac.net.packets.model.OutgoingPacket;
-import com.openrac.net.packets.out.HelloPacket;
+import com.openrac.common.net.packets.Opcodes;
+import com.openrac.common.net.packets.Packets;
+import com.openrac.common.net.packets.model.InputBuffer;
+import com.openrac.common.net.packets.model.OutgoingPacket;
+import com.openrac.common.net.packets.out.HelloPacket;
 
-import javax.net.SocketFactory;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.Socket;
+import javax.net.SocketFactory;
 
 /**
  * One real TCP connection to a service on this machine, framing packets as a game client does.
  * Reads wait at most ten seconds, so a missing answer fails the test instead of hanging it.
  */
 
-class SocketClient implements AutoCloseable {
+public class SocketClient implements AutoCloseable {
     private static final int READ_TIMEOUT_MILLIS = 10_000;
 
     private final Socket socket;
@@ -35,7 +35,7 @@ class SocketClient implements AutoCloseable {
      * @param factory Plain TCP for old spectators or TLS for account operations.
      */
 
-    SocketClient(int port, SocketFactory factory) {
+    public SocketClient(int port, SocketFactory factory) {
         try {
             socket = factory.createSocket("127.0.0.1", port);
             socket.setSoTimeout(READ_TIMEOUT_MILLIS);
@@ -64,7 +64,7 @@ class SocketClient implements AutoCloseable {
      * @param packet The packet to send.
      */
 
-    void send(OutgoingPacket packet) {
+    public void send(OutgoingPacket packet) {
         ByteBuf frame = Unpooled.buffer();
 
         frame.writeInt(packet.size());
@@ -89,7 +89,7 @@ class SocketClient implements AutoCloseable {
      * @return The payload after the id.
      */
 
-    InputBuffer receive(Packets expected) {
+    public InputBuffer receive(Packets expected) {
         try {
             byte[] bytes = new byte[input.readInt()];
 
@@ -109,7 +109,7 @@ class SocketClient implements AutoCloseable {
      * @return The reason of the next packet, which must be an error.
      */
 
-    Opcodes.Error receiveError() {
+    public Opcodes.Error receiveError() {
         return Opcodes.Error.get(receive(Packets.ERROR).readUnsignedByte());
     }
 
@@ -119,7 +119,7 @@ class SocketClient implements AutoCloseable {
      * @return The session id.
      */
 
-    int hello(String name) {
+    public int hello(String name) {
         send(new HelloPacket("0.1.0", name));
 
         int id = receive(Packets.HELLO).readInt();

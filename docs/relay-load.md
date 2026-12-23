@@ -128,19 +128,10 @@ two-player game are separate release checks.
 ## Verification
 
 `./gradlew --max-workers=4 :api:check :server:test` runs the JUnit suites. They include
-login, cookie isolation, CSRF rotation, role enforcement, report decisions, metric
-privacy, live chat and fixed protocol limits. PostgreSQL persistence tests use a
+login, role enforcement, report decisions, metric privacy, live chat and fixed
+protocol limits. PostgreSQL persistence tests use a
 dedicated test database configured by `TEST_DATABASE_URL`, `TEST_DATABASE_USER` and
 `TEST_DATABASE_PASSWORD`. When using a single-backend PGlite socket for isolated tests,
 set `FLYWAY_POSTGRESQL_TRANSACTIONAL_LOCK=false` and use JDBC query options
 `prepareThreshold=0&preferQueryMode=simple` to avoid sharing prepared statements across
 the pool. A native PostgreSQL server can keep its defaults.
-
-An optional browser run uses Playwright and a local Chromium installation. Set
-`NODE_PATH` to the directory containing the installed `playwright` package and
-`CHROMIUM` to the browser executable if using a system browser. Run
-`./gradlew --max-workers=4 :api:test --tests '*NetworkTests*' -PbrowserCheck`.
-It creates temporary operators and a local TLS server, enrolls their second factors,
-checks owner and viewer access and saves desktop and phone screenshots to
-`services/api/build/screens`. The browser accepts a temporary certificate only inside
-this test fixture.

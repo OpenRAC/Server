@@ -1,13 +1,13 @@
 package com.openrac.server.net.packets.game.in;
 
-import com.openrac.net.NetworkConstants;
-import com.openrac.net.packets.Opcodes;
-import com.openrac.net.packets.model.InputBuffer;
-import com.openrac.server.Constants;
+import com.openrac.common.net.packets.Opcodes;
+import com.openrac.common.net.packets.model.InputBuffer;
+import com.openrac.common.system.constants.MenuConstants;
+import com.openrac.common.utils.Utils;
+import com.openrac.server.controllers.UiController;
 import com.openrac.server.net.Connection;
 import com.openrac.server.net.packets.model.IncomingPacket;
-import com.openrac.server.ui.UiController;
-import com.openrac.utils.Utils;
+import com.openrac.server.system.constants.UiConstants;
 
 /**
  * Runs a request about the screens a game's multiplayer menus show.
@@ -48,12 +48,13 @@ public class IncomingUiPacket extends IncomingPacket {
      */
 
     private void handleGet(Connection connection, InputBuffer payload) {
-        String family = connection.readFamily(payload);
+        String family = PartyFields.readFamily(connection, payload);
 
         // Clients from before the server's own pages stop at the family.
-        int schema = payload.size() > 0 ? payload.readUnsignedByte() : NetworkConstants.UI_PAGES - 1;
+        int schema = payload.size() > 0 ? payload.readUnsignedByte() : MenuConstants.UI_PAGES - 1;
 
-        if (family != null) UiController.handleGet(connection.getSession(), Connection.orDefault(family), schema);
+        // A broken family closed the connection.
+        if (family != null) UiController.handleGet(connection.getSession(), PartyFields.orDefault(family), schema);
     }
 
     /**
@@ -68,11 +69,13 @@ public class IncomingUiPacket extends IncomingPacket {
         String text = payload.size() > 0 ? payload.readString() : "";
 
         // Only a broken client sends an action key this long.
-        if (!Utils.isValid(key, Constants.MAX_UI_KEY_LENGTH)) {
+        if (!Utils.isValid(key, UiConstants.MAX_UI_KEY_LENGTH)) {
             connection.reject("sent an invalid UI action");
             return;
         }
-        if (text.codePointCount(0, text.length()) > Constants.MAX_UI_TEXT_LENGTH || text.codePoints().anyMatch(Character::isISOControl)) {
+
+        // Nor text its own keyboard could not hold.
+        if (text.codePointCount(0, text.length()) > UiConstants.MAX_UI_TEXT_LENGTH || text.codePoints().anyMatch(Character::isISOControl)) {
             connection.reject("sent an invalid UI text");
             return;
         }

@@ -10,8 +10,7 @@ One topic per file. Each fact lives in one file, and the others link to it.
 
 ## The services
 
-- [Admin service](admin.md) covers operator access, live actions, analytics and the [HTTP contract](api/openapi.yaml).
-
+- [Administration](admin.md): connecting the website, staff roles, moderation, analytics and the [HTTP contract](api/openapi.yaml).
 - [Hub](hub.md): registration, heartbeats and the live server list.
 - [Player keys](player-keys.md) covers recovery, signed login, name replication and the public archive.
 - [Accounts](accounts.md) covers legacy logins and session tokens.
@@ -28,5 +27,5 @@ One topic per file. Each fact lives in one file, and the others link to it.
 
 ## Working on the code
 
-- [Development](development.md): building, testing, the checks, CI and releases, the layout and adding a packet.
-- [Coding conventions](CODING_CONVENTIONS.md): the rules every change follows.
+- [Development](development.md): building, testing, the checks, CI and releases, the layout, and adding a packet, an API route or a table.
+- [Coding conventions](CODING_CONVENTIONS.md): the class roles, the package layout and the rules every change follows.

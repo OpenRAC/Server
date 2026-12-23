@@ -4,14 +4,24 @@
 Java sources get every rule below. Every other tracked text file is checked for em dashes only,
 and so are the messages of the commits in --commits.
 
-    var            no `var` declarations (rule 1)
-    braces         no braces around a single-line if, else, for or while body (rule 2)
-    comment-words  a `//` comment holds at most 12 words (rule 3)
-    em-dash        no em dashes anywhere (rule 6)
-    comment-stack  no `//` stack three lines tall
-    eol-comment    end-of-line comments only on fields and constants
-    javadoc        JavaDoc on every class and every public or protected method
-    import-static  no `import static`
+    var                 no `var` declarations (rule 1)
+    braces              no braces around a single-line if, else, for or while body (rule 2)
+    comment-words       a `//` comment holds at most 12 words (rule 3)
+    em-dash             no em dashes anywhere (rule 6)
+    comment-stack       no `//` stack three lines tall
+    eol-comment         end-of-line comments only on fields and constants
+    javadoc             JavaDoc on every class and every public or protected method
+    import-static       no `import static`
+
+These hold the package layout together, so they read services/<module>/src/main/java only:
+
+    sql-outside-dao     a SQL statement lives in a `*Dao`
+    setting-outside     a setting is read in a `*Constants` class
+    limit-outside       a numeric constant is declared in a `*Constants` class
+    map-answer          `:api` answers with records, never loose maps
+    full-class-name     a class is imported, never written with its package
+    short-name          no one-letter names, except i, j, k and x, y, z
+    class-length        a class holds at most 400 lines
 
 Usage:
     scripts/check_conventions.py --all                    every tracked file
@@ -37,6 +47,19 @@ TEXT_SUFFIXES = {".java", ".kts", ".kt", ".md", ".sql", ".json", ".toml", ".prop
 TEXT_NAMES = {"Dockerfile", ".gitignore", ".dockerignore", ".env.defaults", "gradlew", "LICENSE"}
 
 MODIFIERS = r"(?:public|protected|private|static|final|abstract|sealed|non-sealed|default|synchronized|native|strictfp|transient|volatile)"
+
+# The structure rules read a production class whole, since a declaration can span lines.
+PRODUCTION = re.compile(r"services/(\w+)/src/main/java/")
+MAX_CLASS_LINES = 400
+COMMENTS = re.compile(r"/\*.*?\*/|//[^\n]*", re.S)
+COMMENTS_AND_STRINGS = re.compile(r'''"""(?:\\.|(?!""").)*"""|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|/\*.*?\*/|//[^\n]*''', re.S)
+SQL = re.compile(r'"(?:"")?\s*(?:SELECT|INSERT INTO|UPDATE|DELETE FROM|MERGE INTO) ')
+SETTING = re.compile(r"\bEnvironment\.get\w+\(|\bSystem\.getenv\(")
+LIMIT = re.compile(r"static final (?:int|long|double) [A-Z][A-Z_0-9]* = ")
+LOOSE_MAP = re.compile(r'Map<String, (?:Object|\?)>|(?:return|yield) Map\.of\("')
+FULL_CLASS_NAME = re.compile(r"(?<![\w.\"])(?:com\.openrac|java\.(?:util|time|io|nio)|io\.netty)(?:\.[a-z]\w*)*\.[A-Z]\w*")
+SHORT_NAME = re.compile(r"(?<![\w.])(?:[A-Z]\w*(?:<[^;=(){}]*>)?(?:\[\])*|int|long|boolean|double|byte\[\]) ([a-hl-w])(?= *[=:;,)])")
+
 TYPE_DECLARATION = re.compile(r"^\s*(?:@\w+(?:\([^)]*\))?\s+)*(?:" + MODIFIERS + r"\s+)*(class|interface|enum|record|@interface)\s+(\w+)")
 METHOD_DECLARATION = re.compile(r"^\s*(?:" + MODIFIERS + r"\s+)*(?:<[^>]+>\s+)?[\w<>\[\],.? ]+?\s+(\w+)\s*\([^;]*$|^\s*(?:" + MODIFIERS + r"\s+)*(\w+)\s*\(")
 VAR_DECLARATION = re.compile(r"(?:^\s*|[(;]\s*|\bfinal\s+)var\s+\w+\s*[=:,)]")
@@ -335,6 +358,44 @@ def check_javadoc(path, lines, findings):
             interface_depths.pop()
 
 
+def blank(pattern, text):
+    """Replaces a pattern's matches with spaces, so every line keeps its number."""
+    return pattern.sub(lambda match: re.sub(r"[^\n]", " ", match[0]), text)
+
+
+def check_structure(path, source, findings):
+    """The package layout: queries, settings, limits and answers each have one home."""
+    production = PRODUCTION.search(path)
+
+    if not production: return
+
+    def report(pattern, text, rule, message):
+        for match in pattern.finditer(text):
+            line = text.count("\n", 0, match.start()) + 1
+            findings.append(Finding(path, line, rule, message.format(match[0].strip())))
+
+    # Statements and answer keys sit in strings, the rest in code.
+    uncommented = blank(COMMENTS, source)
+    code = blank(re.compile(r"^(?:package|import) [^\n]*", re.M), blank(COMMENTS_AND_STRINGS, source))
+    is_constants = "/constants/" in path
+
+    if not path.endswith("Dao.java"): report(SQL, uncommented, "sql-outside-dao", "a SQL statement outside a *Dao")
+
+    # Environment is what reads the files, so it is the one place left.
+    if not is_constants and not path.endswith("/Environment.java"):
+        report(SETTING, code, "setting-outside", "a setting read outside a *Constants class")
+
+    if not is_constants: report(LIMIT, code, "limit-outside", "a numeric constant outside a *Constants class")
+    if production.group(1) == "api": report(LOOSE_MAP, uncommented, "map-answer", "{} instead of a *Response record")
+
+    report(FULL_CLASS_NAME, code, "full-class-name", "import {} instead of writing its package")
+    report(SHORT_NAME, code, "short-name", "a one-letter name: {}")
+
+    length = len(source.splitlines())
+
+    if length > MAX_CLASS_LINES: findings.append(Finding(path, 1, "class-length", f"{length} lines, over {MAX_CLASS_LINES}"))
+
+
 def check_em_dashes(path, text, findings):
     """No em dashes in any file, nor their escapes in Java."""
     for number, line in enumerate(text.split("\n"), start=1):
@@ -359,6 +420,7 @@ def check_file(path):
         check_comments(path, lines, findings)
         check_syntax(path, lines, findings)
         check_javadoc(path, lines, findings)
+        check_structure(path, text, findings)
 
     return findings
 

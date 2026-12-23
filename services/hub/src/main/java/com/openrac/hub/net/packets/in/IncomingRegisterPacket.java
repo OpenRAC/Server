@@ -3,25 +3,26 @@ package com.openrac.hub.net.packets.in;
 import io.netty.channel.ChannelFutureListener;
 import io.netty.handler.ssl.SslHandler;
 
-import com.openrac.net.packets.model.Admin;
-import com.openrac.hub.admin.AdminController;
-import com.openrac.hub.accounts.identity.NameSnapshot;
-import com.openrac.hub.Constants;
-import com.openrac.hub.indexer.Ingest;
+import com.openrac.common.net.packets.Opcodes;
+import com.openrac.common.net.packets.model.InputBuffer;
+import com.openrac.common.net.packets.model.servers.Regions;
+import com.openrac.common.net.packets.out.ErrorPacket;
+import com.openrac.common.net.packets.out.HubPacket;
+import com.openrac.common.system.constants.AdminConstants;
+import com.openrac.common.system.constants.NetworkConstants;
+import com.openrac.common.system.constants.ResultConstants;
+import com.openrac.common.utils.Clock;
+import com.openrac.common.utils.Utils;
+import com.openrac.common.utils.logger.Log;
+import com.openrac.hub.controllers.CredentialController;
+import com.openrac.hub.controllers.PolicyController;
+import com.openrac.hub.controllers.RankingController;
+import com.openrac.hub.controllers.ServerController;
+import com.openrac.hub.model.GameServer;
 import com.openrac.hub.net.Connection;
 import com.openrac.hub.net.packets.model.IncomingPacket;
-import com.openrac.hub.servers.GameServer;
-import com.openrac.hub.servers.ServerController;
-import com.openrac.net.NetworkConstants;
-import com.openrac.net.packets.Opcodes;
-import com.openrac.net.packets.Regions;
-import com.openrac.net.packets.model.InputBuffer;
-import com.openrac.net.packets.model.ServerDetails;
-import com.openrac.net.packets.out.ErrorPacket;
-import com.openrac.net.packets.out.HubPacket;
-import com.openrac.utils.Clock;
-import com.openrac.utils.Utils;
-import com.openrac.utils.logger.Log;
+import com.openrac.hub.system.constants.ServerConstants;
+import com.openrac.hub.utils.Secrets;
 
 import java.net.Inet6Address;
 import java.net.InetAddress;
@@ -69,36 +70,38 @@ public class IncomingRegisterPacket extends IncomingPacket {
         }
 
         // Games must draw the name, and players need a real port.
-        if (host.length() > 253 || !Utils.isPrintable(host, 253) || !Utils.isPrintable(name, NetworkConstants.MAX_SERVER_NAME_LENGTH) || port < 1 || port > 65_535) {
+        if (host.length() > ServerConstants.MAX_HOST_LENGTH || !Utils.isPrintable(host, ServerConstants.MAX_HOST_LENGTH)
+                || !Utils.isPrintable(name, NetworkConstants.MAX_SERVER_NAME_LENGTH) || port < 1 || port > NetworkConstants.MAX_PORT) {
             connection.reject("sent an invalid registration");
             return;
         }
 
         // A keyed hub lists only its operators' servers.
-        if (!Constants.REGION_KEY.isEmpty() && !AdminController.matches(Constants.REGION_KEY, key)) {
+        if (!ServerConstants.REGION_KEY.isEmpty() && !Secrets.matches(ServerConstants.REGION_KEY, key)) {
             refuse(connection, Opcodes.Error.REGION_KEY);
             return;
         }
 
-        // A server on the hub's own network leaves players the hub's address.
-        if (host.isEmpty() && connection.getChannel().remoteAddress() instanceof InetSocketAddress remote && !isPrivate(remote.getAddress()))
-            host = remote.getAddress().getHostAddress();
+        Extensions extensions = readExtensions(connection, payload);
 
-        // Only TLS peers can negotiate the optional service extensions.
-        SslHandler tls = connection.getChannel().pipeline().get(SslHandler.class);
-        boolean extended = payload.size() > 0 && tls != null && tls.handshakeFuture().isSuccess();
-        int capabilities = extended ? payload.readInt() & (Admin.TELEMETRY_V1 | Admin.ACTIONS | Admin.GAME_ACTIONS | Admin.TRUST_SCORES | Admin.UI_DESCRIPTIONS | ServerDetails.CAPABILITY | NameSnapshot.CAPABILITY) : 0;
-        String version = extended ? payload.readStrictString(32) : "";
-        boolean official = extended && AdminController.official(payload.readStrictString(256));
-        // Self-reported telemetry must never be able to create an operator audit entry.
-        if (!official || (capabilities & Admin.ACTIONS) == 0) capabilities &= ~(Admin.GAME_ACTIONS | Admin.TRUST_SCORES);
-        if (extended && (payload.size() != 0 || !Utils.isPrintable(version, 32) || (capabilities & Admin.TELEMETRY_V1) == 0)) {
+        // Telemetry is what every other extension builds on.
+        if (extensions == null) {
             connection.reject("sent invalid server extensions");
             return;
         }
 
-        GameServer server = ServerController.add(connection.getChannel(), region.name(), name, host, port, players, Clock.now());
+        list(connection, ServerController.add(connection.getChannel(), region.name(), name, resolveHost(connection, host), port, players, Clock.now()),
+                extensions);
+    }
 
+    /**
+     * Answers a server with its id, then sends it the current rules.
+     * @param connection The connection that registered.
+     * @param server Its entry in the list, or null when there was no room.
+     * @param extensions What this hub grants it.
+     */
+
+    private static void list(Connection connection, GameServer server, Extensions extensions) {
         // The list has a bound, and the server tries again later.
         if (server == null) {
             refuse(connection, Opcodes.Error.HUB_FULL);
@@ -106,15 +109,67 @@ public class IncomingRegisterPacket extends IncomingPacket {
         }
 
         connection.setServer(server);
-        server.negotiate(version, capabilities, official);
-        HubPacket registered = new HubPacket(server.getId());
-        if (extended) registered.writeInt(capabilities);
+        server.negotiate(extensions.version, extensions.capabilities, extensions.official);
+        connection.getContext().writeAndFlush(createAnswer(server, extensions));
+        PolicyController.synchronize(server);
+    }
+
+    /**
+     * Reads the optional service extensions, which only TLS peers can negotiate.
+     * @param connection The connection that registered.
+     * @param payload The rest of the packet.
+     * @return What this hub grants of them, or null when they are invalid.
+     */
+
+    private static Extensions readExtensions(Connection connection, InputBuffer payload) {
+        SslHandler tls = connection.getChannel().pipeline().get(SslHandler.class);
+
+        // An older server, or one without TLS, only gets listed.
+        if (payload.size() == 0 || tls == null || !tls.handshakeFuture().isSuccess()) return new Extensions(false, "", 0, false);
+
+        int capabilities = payload.readInt() & ServerConstants.CAPABILITIES;
+        String version = payload.readStrictString(ServerConstants.MAX_VERSION_LENGTH);
+        boolean official = CredentialController.isOfficial(payload.readStrictString(ServerConstants.MAX_CREDENTIAL_LENGTH));
+
+        // Self-reported telemetry must never be able to create an operator audit entry.
+        if (!official || (capabilities & AdminConstants.ACTIONS) == 0) capabilities &= ~ServerConstants.MODERATION_CAPABILITIES;
+
+        boolean valid = payload.size() == 0 && Utils.isPrintable(version, ServerConstants.MAX_VERSION_LENGTH)
+                && (capabilities & AdminConstants.TELEMETRY_V1) != 0;
+
+        return valid ? new Extensions(true, version, capabilities, official) : null;
+    }
+
+    /**
+     * @param connection The connection that registered.
+     * @param host The address it asks for, or empty.
+     * @return The address to list, empty for a server on the hub's own network, which leaves players the hub's address.
+     */
+
+    private static String resolveHost(Connection connection, String host) {
+        // A server may leave its address to the hub.
+        if (host.isEmpty() && connection.getChannel().remoteAddress() instanceof InetSocketAddress remote && !isPrivate(remote.getAddress()))
+            return remote.getAddress().getHostAddress();
+
+        return host;
+    }
+
+    /**
+     * @param server The listed server.
+     * @param extensions What it negotiated.
+     * @return Its id, then what the hub grants and takes.
+     */
+
+    private static HubPacket createAnswer(GameServer server, Extensions extensions) {
+        HubPacket answer = new HubPacket(server.getId());
+
+        // An older server reads nothing after its id.
+        if (extensions.negotiated) answer.writeInt(extensions.capabilities);
 
         // The result schema follows any negotiated admin mask.
-        if (Ingest.current() != null) registered.writeUnsignedByte(Opcodes.RESULT_SCHEMA);
+        if (RankingController.isActive()) answer.writeUnsignedByte(ResultConstants.RESULT_SCHEMA);
 
-        connection.getContext().writeAndFlush(registered);
-        AdminController.synchronize(server);
+        return answer;
     }
 
     /**
@@ -123,7 +178,7 @@ public class IncomingRegisterPacket extends IncomingPacket {
      * @param reason Why it is refused.
      */
 
-    private void refuse(Connection connection, Opcodes.Error reason) {
+    private static void refuse(Connection connection, Opcodes.Error reason) {
         Log.warning(connection.getChannel().id().asShortText() + " was refused as a server: " + reason + ".");
 
         connection.getContext().writeAndFlush(new ErrorPacket(reason)).addListener(ChannelFutureListener.CLOSE);
@@ -140,4 +195,14 @@ public class IncomingRegisterPacket extends IncomingPacket {
 
         return address.isLoopbackAddress() || address.isSiteLocalAddress() || address.isLinkLocalAddress() || uniqueLocal;
     }
+
+    /**
+     * The service extensions one registration negotiated.
+     * @param negotiated Whether the server sent any.
+     * @param version The release it runs.
+     * @param capabilities The registration bits this hub grants.
+     * @param official Whether it proved to be the operator's.
+     */
+
+    private record Extensions(boolean negotiated, String version, int capabilities, boolean official) {}
 }

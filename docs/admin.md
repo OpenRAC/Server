@@ -1,9 +1,11 @@
 # Multiplayer administration
 
-The embedded admin page and [private v1 API](api/openapi.yaml) have separate TLS 1.3 listeners.
-Both use the same authorization, rate limits and audit log. Start one API per hub. A poller
-consumes the hub's event cursor and maintains the historical tables. The game server
-can run without PostgreSQL.
+Staff work on the website. Its `/admin` pages call the [private v1 API](api/openapi.yaml) this
+repository serves over TLS 1.3, which holds the rules: who may do what, the rate limits and the
+audit log. The API answers JSON, an event stream and [metrics](#prometheus). It serves no pages.
+
+Start one API per hub. A poller consumes the hub's event cursor and maintains the historical
+tables. The game server can run without PostgreSQL.
 
 For game menus, private region policy and list publishing, see [In-game moderation](game-moderation.md).
 
@@ -15,7 +17,8 @@ Use an access-controlled credential file or the service manager's secret store. 
 out of command lines and logs.
 
 ```sh
-./gradlew --max-workers=4 :api:runAdmin
+./gradlew :server:buildServerJar :api:buildApiJar
+./scripts/run_server.sh --mode all
 ```
 
 This starts a hub, an opted-in game server and the API on `127.0.0.1:7180`. Registration and
@@ -23,90 +26,80 @@ admin traffic use real TLS connections over loopback. The local hub trusts this 
 API identity and verifies a process-local region credential. No public port is needed for
 operator access. Use `GET /v1/health` to check the API, DB and hub individually.
 
-Register a [website account](accounts.md#website-sign-in) or use the launcher
-to sign in and set a password. In another terminal follow the [first owner
-instructions](#first-owner-and-roles). Open **https://127.0.0.1:7771/admin/**
-and enter your account name and website password. Enroll an authenticator
-and store all ten staff recovery codes offline. The site can also start
-enrollment from a signed-in player session.
+Then [connect the website](#connect-the-website) and register a
+[website account](accounts.md#website-sign-in), or use the launcher to sign in and set a password. In another terminal follow the [first owner instructions](#first-owner-and-roles).
+Open `/admin` on the website, enter your account name and website password, enroll an authenticator
+and store all ten staff recovery codes offline. The website can also start enrollment from a
+signed-in player session.
 
 ### Disposable demo
 
 Run `./gradlew --max-workers=2 :api:runWebDemo` in the repository root.
 Set `WEB_ORIGIN` to match your local site if it differs from
 `http://localhost:3000`. The task chooses free loopback ports and prints
-the hub, game, mod store, API and panel endpoints, the public certificate
+the hub, game, mod store and API endpoints, the public certificate
 path and the path to a private temporary password file. Use that password
-locally and keep it out of logs. Point the site's server at the printed
-HTTPS API and trust the printed certificate. No site process is started here.
+locally and keep it out of logs. Point the website at the printed HTTPS API
+and certificate. No website process is started here.
 
 Try Nick and Clank (bound), River (unbound), Cedar (owner), Maple (admin),
-Moss (moderator) and Fern (viewer). The demo includes matches, two clans
-and sanctions. Staff enroll on first login. Stop with Ctrl+C or create the
+Moss (moderator) and Fern (viewer). The demo includes matches, two clans,
+sanctions and two player reports. Staff enroll on first login. Stop with Ctrl+C or create the
 printed stop file with `touch` from a second terminal. The worker also exits
 when its Gradle parent exits. The demo uses disposable memory stores and its
 own temporary keys. Never expose it publicly.
 
-Both listeners use the API certificate. For the generated certificate compare the SHA-256
-fingerprint in the browser with the output below on the server. Trust the verified public
-certificate in your local browser or supply a trusted chain and private key using
-`TLS_CERT` and `TLS_KEY`. The generated leaf covers localhost, 127.0.0.1 and ::1.
-Keep all private keys on the host.
+## Connect the website
+
+The website is [openrac-site](https://git.openrac.dev/OpenRAC/openrac-site). Its README describes
+every staff page. Three settings of its server process point it at an API:
+
+| Setting | Value |
+|---|---|
+| `ADMIN_API_URL` | The API's address without `/v1`, `https://127.0.0.1:7180` by default |
+| `ADMIN_API_CA` | The full path of the certificate to trust, when no public authority signed it |
+| `ADMIN_TRUST_PROXY` | `1` when only your own reverse proxy reaches the website and it overwrites `X-Real-IP` |
+
+For a generated certificate, `ADMIN_API_CA` is the API's own public certificate. In a checkout of
+the website on the same machine:
+
+```sh
+ADMIN_API_CA=/path/to/Server/data/tls/api/public/cert.pem npm run dev
+```
+
+On the API's side:
+
+- Set `WEB_ORIGIN` to the website's exact public origin. Player writes and the website's staff
+  sign-in are refused from any other.
+- Set `API_TRUSTED_PROXIES` to the address the website connects from, so limits and the audit see
+  each person's own address. See [addresses](#addresses-and-proxies).
+
+The generated leaf covers localhost, 127.0.0.1 and ::1. List other names in `TLS_NAMES` before the
+first start, or supply a trusted chain and private key using `TLS_CERT` and `TLS_KEY`. Keep all
+private keys on the host. Compare a copied certificate with the fingerprint on the server:
 
 ```sh
 openssl x509 -in data/tls/api/public/cert.pem -noout -fingerprint -sha256
 ```
 
-The page defaults to `ADMIN_WEB_BIND=127.0.0.1` and `ADMIN_WEB_PORT=7771`. The launcher
-also uses 7771 for mod sets. The command above sets `HTTP_PORT=7772` for that store.
-Keep the store on 7771 if existing clients need it. With an unchanged `--mode all` and
-both ports set to 7771, the page moves to **https://127.0.0.1:7772/admin/**. The startup
-log prints its address. With separate processes on one host set the ports explicitly.
+## What the staff pages show
 
-For a packaged deployment the equivalent commands are
+- Player and game counts cover the hub. Traffic, speakers and live chat come from the game server
+  in the same process, so they need [`--mode all`](#one-machine). A separate API process lacks this
+  local feed. It returns no card fields, traffic or speakers, and no live chat text.
+- Live chat carries accepted messages and quick replies as they arrive, to authorized open views
+  only. There is no server transcript, replay or audio capture. Reports separately preserve the
+  evidence a player submits. Speakers reflect accepted voice frames in the last half-second sample.
+- A broadcast reaches everyone on the named managed server. Commands need a region that opted in
+  with `ADMIN_ACTIONS`. The server rechecks authority before committing each change.
+- A ban list's page shows subscribed issuers and their freshness. Owners can subscribe and unsubscribe.
+- A report's decision goes to the audit log. Any sanction is a separate action.
+- Owners change the message of the day, signups, capacity limits and maintenance there. Game
+  admission passwords, locks and rules remain startup settings (`SERVER_PASSWORD`, `SERVER_LOCKED`
+  and `SERVER_RULES`).
 
-```sh
-./gradlew --max-workers=4 :api:buildApiJar :server:buildServerJar :hub:buildHubJar
-java -Dio.netty.bootstrap.extensions=serviceload -jar services/server/build/libs/openrac-server-1.0.0.jar --mode all --http-port 7772
-```
-
-Gradle compiles strict TypeScript with a pinned build dependency. It uses installed Node
-or downloads a local distribution. The resulting page, styles and script ship in both jars.
-The browser needs only the page's origin. No JavaScript runtime or package manager is
-required on the deployed server.
-
-## Using the page
-
-- **Overview** shows current players, games, incoming and outgoing traffic, speakers and
-  the registered regions. Player and game counts cover the hub. Local measurements cover
-  the game server in the same process.
-- **Games** expands each roster for kicks. Closing ends the room. A broadcast reaches
-  everyone on the named managed server. The panel hides commands on read-only regions.
-- **Players** lists ping, self-reported platform and controls, party and time online.
-  Private cards display Hidden. Choose **Staff role** to set a panel role with
-  optional server selections and an end date. Leave all unchecked for every
-  official server. **Game role** applies only to the selected registration.
-  Choose the mute channel, duration and reason, or ban an account. Guest kicks use
-  the current session. The server rechecks authority before committing each change.
-- **Reports** shows pending submissions first. Expand a receipt to inspect the message
-  or party event and digest. An uninvolved admin or owner can accept or dismiss once
-  with a reason. This records a decision in the audit log. Any sanction is a separate action.
-- **Bans** adds and lifts bans. It shows subscribed issuers and their freshness.
-  Owners can subscribe and unsubscribe. **Log** pages through the audit trail.
-- **Live chat** shows accepted messages and quick replies as they arrive. Only an
-  authorized open view receives text. The tab keeps up to 80 rows and clears them when
-  leaving the view. There is no server transcript, replay or audio capture. Reports
-  separately preserve the evidence a player submits. Speakers reflect accepted voice
-  frames in the last half-second sample.
-- **Settings** lets owners change the message of the day, signups, capacity limits and
-  maintenance. Game admission passwords, locks and rules remain startup settings
-  (`SERVER_PASSWORD`, `SERVER_LOCKED` and `SERVER_RULES`).
-
-Each tab has one event stream. The last disconnect removes the traffic observers and
-stops sampling unless metrics are enabled. Hub policy synchronization, report handling,
-history and expiry continue independently. A separate API process lacks the local game
-feed. It shows unknown card fields and unavailable traffic and speakers, and has no live
-chat text. Use the combined server for the local views.
+The last event stream to close removes the traffic observers and stops sampling unless metrics are
+enabled. Hub policy synchronization, report handling, history and expiry continue independently.
 
 ## Separate services
 
@@ -114,7 +107,7 @@ chat text. Use the combined server for the local views.
    `HUB_ADDRESS` on both clients. Use `HUB_TLS_CERT` for the exact public hub leaf on a private
    deployment. A public hub needs a trusted chain and a matching hostname.
 2. Run `./scripts/run_server.sh --mode api` or
-   `java -jar services/api/build/libs/openrac-api-1.0.0.jar`. The default listener is private.
+   `java -jar services/api/build/libs/openrac-api-1.0.0.jar`. It listens on loopback by default.
    Give the API the same database, a separate pool and its own persistent TLS directory.
 3. Copy the API's **public** `data/tls/api/identity.pub` to a trusted operator machine. Obtain its
    raw Ed25519 key with the command below. It prints public bytes only.
@@ -152,6 +145,13 @@ Use `docker compose exec hub scripts/admin.sh grant account-name owner`
 once for bootstrap. The bundled region opts into admin actions. Configure
 the official credential, database and TLS separately for deployment.
 
+A website on the same machine reaches the API at `https://127.0.0.1:7180`. Copy the certificate its
+`ADMIN_API_CA` names, and again whenever the API gets a new one:
+
+```sh
+docker compose cp api:/app/data/tls/api/public/cert.pem api-cert.pem
+```
+
 ## First owner and roles
 
 Create an account first. The host can list staff and create the first owner
@@ -172,7 +172,7 @@ or omitted for every official server) and optionally `expiresAt` (an ISO
 instant in the future). Omit the end date to make it permanent.
 `DELETE /v1/admins` takes the account id. The history at
 `GET /v1/admins/{id}/history` includes the actor and each previous end date.
-Changing or revoking a role ends the target's panel sessions. Expiry
+Changing or revoking a role ends the target's staff sessions. Expiry
 invalidates the grant even when the region has lost its hub connection.
 
 | Role | Additional access |
@@ -185,8 +185,8 @@ invalidates the grant even when the region has lost its hub connection.
 Staff cannot edit their own role or remove the last permanent global owner.
 A regional appointment limits game commands, report access and sanctions
 to its scopes. It cannot grant staff roles or change global settings.
-General panel read access still follows the role. Existing panel operators
-retain their credentials and panel access. Reassign them explicitly to
+General read access still follows the role. Operators from before appointments
+retain their credentials and access. Reassign them explicitly to
 enable game authority. Existing per-server grants remain independent.
 
 Player addresses stay masked unless authorized personal-data access and
@@ -204,19 +204,16 @@ without exceptions and a region policy receipt.
 
 ## Login and recovery
 
-Every panel mutation, including login, requires `X-OpenRAC-Admin: 1`. Send
+Every staff change, including login, requires `X-OpenRAC-Admin: 1`. Send
 JSON with `Content-Type: application/json`. For a signed-in website player,
 the site sends `POST /v1/auth/web` with an empty object, the player bearer
 and the validated `Origin`. Alternatively send the username and website
 password to `POST /v1/auth/login`. Existing admin credentials continue to
 work. Both paths require a second factor before any staff resource opens.
-Keep player and panel tokens in separate server-side sessions.
+Keep player and staff tokens in separate server-side sessions.
 
-The browser uses the
-same operations below `/admin/api/`. It first obtains a nonce cookie and a session-bound
-token from `GET /admin/csrf`. Every browser write also requires `X-CSRF-Token`. The token
-changes after login. The page keeps it in memory and never exposes the bearer to scripts.
-The private port ignores browser cookies.
+The website does all of this for its visitors. Browsers never reach the API, which ignores
+cookies: a session is the bearer token alone.
 
 - `totp_setup_required` returns `challenge` and `provisioningUri`. Render the URI locally
   without a third-party QR service. Send `challenge` and the six-digit string `code` to
@@ -225,74 +222,46 @@ The private port ignores browser cookies.
   `POST /v1/auth/totp`. Challenges last five minutes and are consumed on an attempt. A code
   step cannot be reused. Synchronize clocks. A second owner may reset a lost factor through
   `POST /v1/admins/{id}/totp/reset` with a reason, invalidating recovery codes and sessions.
-- The page stores the opaque token in a Secure, HttpOnly, SameSite=Strict cookie with
-  `Path=/admin`. The server forwards it as a bearer credential. Use `GET /v1/auth/me` for
+- The answer to a code holds the opaque session token. The website keeps it in a Secure, HttpOnly,
+  SameSite=Strict cookie scoped to `/admin` and never exposes it to scripts. Use `GET /v1/auth/me` for
   the account and permission list. `POST /v1/auth/logout` ends the session. The maximum
   lifetime is 12 hours and the idle deadline is 30 minutes. SSE heartbeats do not renew it.
 - Five failures for a name or thirty from a peer lock sign-in for the remainder of the
   ten-minute window. Challenge and password requests also share a cap of 40 per name and
   100 per peer per window. These limits group IPv6 by /64 and keep IPv4 addresses
   separate. The audit log and second-factor check retain the full address. Throttles and pending challenges are local to this process.
-- The panel and website share a bcrypt limit of half the available processors
+- Staff and players share a bcrypt limit of half the available processors
   rounded down, with at least two slots. Four requests can wait. Further
   requests get HTTP 429. Password checks run outside transactions. The API
   rechecks the account and verifier under the operator lock before issuing
   credentials. A pending launcher poll does not take that lock.
 
-## Opening a port
+## Addresses and proxies
 
-For local use leave the firewall closed. For a private management network set
-`ADMIN_WEB_BIND` to the host's management address in `.env`, set `ADMIN_WEB_PORT` to
-an unused port and restart. Install a trusted certificate for the name you will use.
-Allow inbound TCP on that port only from operator addresses. For example, on a host
-using UFW with the page on 7771 and the operator at 192.0.2.12, run
-`sudo ufw allow from 192.0.2.12 to any port 7771 proto tcp` after substituting the real
-operator address. Keep the private JSON API port 7180 off the public network.
-
-## Reverse proxy
-
-The [Compose override](admin/compose.yml) adds a loopback mapping on host port 7772.
-The game server keeps its existing public mod-set port. Follow [Docker Compose](#docker-compose)
-to authorize the API and [First owner and roles](#first-owner-and-roles) to grant access.
-Run the following from the repository root for local access at **https://127.0.0.1:7772/admin/**.
+Keep the API off the public network: on loopback, on an isolated service network or behind a private
+tunnel. When the website runs on another machine, set `API_BIND` to the API host's private address,
+name that host in `TLS_NAMES` or a certificate of your own, and admit only the website. On a host
+using UFW with the website at 192.0.2.12, substitute the real address in
 
 ```sh
-docker compose -f docker-compose.yml -f docs/admin/compose.yml up -d --build
+sudo ufw allow from 192.0.2.12 to any port 7180 proto tcp
 ```
 
-For automatic HTTPS point a dedicated DNS name to the host and put
-`ADMIN_HOST=admin.example.org` in `.env` with that name. Allow inbound TCP 80 and 443
-for certificate issuance and HTTPS, and restrict panel access to operators at your edge.
-After the API creates its certificate, copy only its public leaf and start the optional
-[Caddy service](admin/Caddyfile). The example uses the generated upstream certificate.
-
-```sh
-mkdir -p data/admin-proxy
-docker compose cp api:/app/data/tls/api/public/cert.pem data/admin-proxy/cert.pem
-docker compose -f docker-compose.yml -f docs/admin/compose.yml --profile proxy up -d caddy
-```
-
-Open `https://admin.example.org/admin/` with your hostname. Refresh the pinned public
-file and recreate Caddy on upstream certificate changes. If using a managed upstream
-chain, configure its CA and set `tls_server_name` to the certificate name.
-
-Publish only the site's `/admin` routes. Keep the API on loopback, an isolated service network
-or a private tunnel. Restrict the reverse proxy to the panel server. Verify the API's certificate
-and hostname with a private CA or use an explicit pin. Use a matching private DNS certificate
-when the proxy requires a hostname. Never disable certificate validation. Forward cookies
-and both mutation headers, allow DELETE bodies and disable buffering and caching for the event
-stream. Allow more than 15 seconds between SSE reads. Never capture bodies, cookies, query
-strings or credentials in access or error logs.
+Verify the API's certificate and hostname with a private CA or an explicit pin. Never disable
+certificate validation. Never capture bodies, cookies, query strings or credentials in access or
+error logs. Disable buffering and caching for the event stream and allow more than 15 seconds
+between SSE reads on anything in between.
 
 The API uses the TCP peer for rate limiting and audit by default. Set `API_TRUSTED_PROXIES`
-only for exact, controlled immediate peers. Configure that peer to **overwrite** X-Forwarded-For
+only for exact, controlled immediate peers: the website's server, or the Docker network's gateway
+when it reaches a published container port. Configure that peer to **overwrite** X-Forwarded-For
 with one verified numeric address. Address chains and untrusted peers are ignored.
 
 ## Prometheus
 
 Set `ADMIN_METRICS=true` and restart to serve Prometheus text 0.0.4 on the **private API port**.
 The path returns 404 by default. Scraping requires no session, so restrict the listener to
-trusted peers. Caddy does not proxy it. For a generated certificate, check it locally with
+trusted peers. For a generated certificate, check it locally with
 
 ```sh
 curl --cacert data/tls/api/public/cert.pem https://127.0.0.1:7180/metrics
@@ -307,7 +276,7 @@ When `openrac_local_feed_up` is 1, the exporter also reports `openrac_speakers`,
 `openrac_incoming_bytes_per_second`, `openrac_outgoing_bytes_per_second` and
 `openrac_udp_measured`. Half-second rates count connected game TCP frames above TLS.
 The Java option `-Dio.netty.bootstrap.extensions=serviceload` also includes sealed game
-datagrams, excluding IP and UDP headers. The page labels TCP-only rates explicitly.
+datagrams, excluding IP and UDP headers. `openrac_udp_measured` is 0 when the rates are TCP only.
 See the [relay load test](relay-load.md) for measured wire costs including IPv4 headers.
 
 ## Region authority and player reports
@@ -363,7 +332,7 @@ Moderators cannot issue permanent or 30-day restrictions. A verified
 
 An installation ban follows that installation id. Use a key ban for a signed
 player across devices. Network bans can affect unrelated households. The game
-uses /24 for IPv4 and /64 for IPv6. The panel accepts numeric CIDR, normalizes
+uses /24 for IPv4 and /64 for IPv6. The API accepts numeric CIDR, normalizes
 host bits and requires owner access. It masks device and address values for
 viewers and moderators. An empty scope indicates a hub-wide decision.
 
@@ -376,7 +345,7 @@ the mute and refreshes the policy.
 ### Report evidence and retention
 
 In combined mode, game reports and quick reports enter one queue in
-`player_reports`. The game and panel use the same audit decision. The first
+`player_reports`. The game and the website use the same audit decision. The first
 successful review closes the case in both places. Game case numbers, grouping
 and movement samples live in `game_report_details`. A region holds at most
 256 pending game cases. For 24 hours it accepts one per game and target, or
@@ -419,8 +388,7 @@ mode retains the existing process-lifetime limitation.
 
 ## Telemetry and retention
 
-The page reads `GET /admin/api/events/stream`. Native clients can open
-`GET /v1/events/stream` with their bearer. Append `?chat=true` to request the separate
+Open `GET /v1/events/stream` with a staff bearer. The website relays it to its live pages. Append `?chat=true` to request the separate
 `LIVE_CHAT` permission check. `PULSE` carries counts and traffic, `CHAT` carries new
 messages for those subscribers, and `EXPIRED` ends a revoked or timed-out session.
 
@@ -456,10 +424,10 @@ rules. Hub bans still apply at hub login and token verification.
   lifetimes and are never pruned by this sweep. Plan database storage and backups accordingly.
 - Responses carry readable names next to the raw codes: `gameName`, `discName`, `modSetName`, `mapName`,
   `modeName`, `serverName` and a room's own `name` (its description, or `Room <code>`). The name table lives in
-  `Names.java` and is returned whole by `GET /v1/catalog`. A code the table lacks reads `Unknown (code)`. A game
+  `GameNames.java` and is returned whole by `GET /v1/catalog`. A code the table lacks reads `Unknown (code)`. A game
   without maps or modes (Ratchet & Clank, Going Commando) reports null names, and an Up Your Arsenal room that
   has not chosen a map reads `Not chosen yet`. Up Your Arsenal's maps are its levels 40 to 55 and its modes are
-  0 Siege, 1 Capture the Flag and 2 Deathmatch. Add a new game's names in `Names.java` and in the catalog docs.
+  0 Siege, 1 Capture the Flag and 2 Deathmatch. Add a new game's names in `GameNames.java` and in the catalog docs.
 
 ## Signed results, social homes and menus
 

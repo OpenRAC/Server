@@ -1,10 +1,10 @@
 package com.openrac.hub.net.packets.in;
 
+import com.openrac.common.net.packets.model.InputBuffer;
+import com.openrac.common.net.packets.out.TimePacket;
+import com.openrac.common.utils.Clock;
 import com.openrac.hub.net.Connection;
 import com.openrac.hub.net.packets.model.IncomingPacket;
-import com.openrac.net.packets.model.InputBuffer;
-import com.openrac.net.packets.out.TimePacket;
-import com.openrac.utils.Clock;
 
 /**
  * Answers a clock request with the peer's own time and the hub's.

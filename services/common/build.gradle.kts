@@ -1,5 +1,4 @@
-// Shared code: the wire protocol (packet ids, opcodes, buffers, codecs, pipeline), the logger
-// and the environment.
+// Shared code: the wire protocol, the database, moderation lists, the logger and the environment.
 plugins {
     id("openrac.java-conventions")
     `java-library`
@@ -15,7 +14,13 @@ dependencies {
         runtimeOnly(variantOf(libs.netty.native) { classifier(platform) })
     }
     implementation(libs.bcpkix)
-    implementation(libs.gson)
+    api(libs.gson)
+
+    // The database every service with one shares: driver, pool and migrations.
+    api(libs.postgresql)
+    api(libs.hikaricp)
+    implementation(libs.flyway.core)
+    implementation(libs.flyway.postgresql)
 
     // Reads .env.defaults and .env for the environment.
     implementation(libs.dotenv.java)

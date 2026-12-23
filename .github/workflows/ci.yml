@@ -54,7 +54,7 @@ jobs:
         run: ./gradlew build --console=plain
 
       - name: Check the PostgreSQL tests ran
-        run: python3 scripts/check_tests_ran.py services/hub/build/test-results/test/TEST-com.openrac.hub.PostgresStoreTests*.xml
+        run: python3 scripts/check_tests_ran.py services/*/build/test-results/*/TEST-*.xml
 
       - name: Upload the test reports
         if: failure()

@@ -24,7 +24,7 @@ a `.env` at `/app/.env`, or pass `-e KEY=value` or `--key value`.
 | `TLS_CERT` | empty | both | PEM chain, leaf first. Set with `TLS_KEY` or leave both empty for a persistent self-signed certificate |
 | `TLS_KEY` | empty | both | Unencrypted PKCS#8 PEM private key, readable only by the service account |
 | `TLS_DIRECTORY` | `data/tls` | both | Writable directory for service identities and generated certificates, with separate `server` and `hub` subdirectories |
-| `TLS_NAMES` | empty | both | Extra DNS names or numeric addresses for a newly generated self-signed certificate, comma separated. It always names `localhost`, `127.0.0.1` and `::1`, so a panel on the same host can verify the host name. An existing certificate is never rewritten: delete it to regenerate |
+| `TLS_NAMES` | empty | both | Extra DNS names or numeric addresses for a newly generated self-signed certificate, comma separated. It always names `localhost`, `127.0.0.1` and `::1`, so a website on the same host can verify the host name. An existing certificate is never rewritten: delete it to regenerate |
 | `HUB_TLS_CERT` | empty | API, game server | Exact hub leaf certificate in PEM for a private registration link. Otherwise the hub must pass public CA and hostname verification. In `MODE=all` the local certificate is pinned automatically |
 | `ALLOW_PLAIN` | `true` | both | Admit legacy clients on the same TCP ports for this release. Set to `false` to require TLS |
 | `MAX_HANDSHAKES` | `128` | both | Pending connections per process, including clients that have sent nothing |
@@ -85,12 +85,10 @@ packets. The game server and API use the same certificate verification rules for
 
 | Setting | Default | Read by | Meaning |
 |---|---|---|---|
-| `ADMIN_WEB_BIND` | `127.0.0.1` | API | Address for the separate HTTPS page |
-| `ADMIN_WEB_PORT` | `7771` | API | Page port. When the combined server uses 7771 for mod sets, the page chooses 7772. See [operator setup](admin.md#one-machine) |
 | `ADMIN_METRICS` | `false` | API | Expose aggregate Prometheus text at `/metrics` on the private API port |
 | `API_PORT` | `7180` | API | HTTPS port. Compose publishes this port on loopback and uses 7180 inside the network |
 | `API_BIND` | `127.0.0.1` | API | Listen address. Compose uses all interfaces inside the container |
-| `WEB_ORIGIN` | `http://localhost:3000` | API | Exact public website origin (scheme, host and non-default port, no path or trailing slash). Required on player writes, launcher polls and the panel's website login |
+| `WEB_ORIGIN` | `http://localhost:3000` | API | Exact public website origin (scheme, host and non-default port, no path or trailing slash). Required on player writes, launcher polls and the website's staff sign-in |
 | `API_TRUSTED_PROXIES` | empty | API | Comma-separated exact numeric peer addresses allowed to supply a single numeric `X-Forwarded-For`. Empty uses the socket peer |
 | `ADMIN_KEYS` | empty | hub | Comma-separated raw Ed25519 public keys in lower-case hex. Empty denies remote APIs. All mode also pins its own API |
 | `ADMIN_ACTIONS` | `false` | region | Opt in to hub commands and policy. All mode enables them. Compose opts its bundled region in by default |
@@ -221,3 +219,15 @@ port through the LAN firewall. The server advertises the bound TCP port
 and answers the launcher's scan with the local IPv4 address. These records are hints.
 The launcher verifies the actual peer over TLS. A private server should share its address
 directly. Hiding it from discovery provides no access control.
+
+## Settings of one subject
+
+These are described with their subject:
+
+| Settings | Where |
+|---|---|
+| `IDENTITY_KEY`, `NAMES_ADMINS`, `NAMES_EXPORT`, `NAMES_IMPORT`, `NAMES_SNAPSHOT` | [Player keys](player-keys.md) |
+| `HOME_ADDRESS`, `HOME_AUTHORITIES`, `HOME_LOCAL_ONLY`, `HOME_MAX_PLAYERS`, `HOME_MIRRORS` | [Social profiles](SOCIAL_HOMES.md) |
+| `BAN_LIST_AUTHORITIES`, `OFFICIAL_HUB`, `OFFICIAL_DELETION_POLICIES` | [Ban lists](ban-lists.md) |
+| `BAN_LISTS` | [In-game moderation](game-moderation.md) |
+| `RESULT_FILE`, `RESULT_ISSUERS` | [Stats](stats.md) |

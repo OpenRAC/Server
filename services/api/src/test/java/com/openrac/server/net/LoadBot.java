@@ -1,18 +1,19 @@
 package com.openrac.server.net;
 
-import com.openrac.identity.PlayerKeys;
-import com.openrac.net.NetworkConstants;
-import com.openrac.net.packets.DiscRegion;
-import com.openrac.net.packets.MatchState;
-import com.openrac.net.packets.Opcodes;
-import com.openrac.net.packets.Opcodes.Datagram;
-import com.openrac.net.packets.Packets;
-import com.openrac.net.packets.model.InputBuffer;
-import com.openrac.net.packets.model.OutgoingPacket;
-import com.openrac.net.packets.out.AccountPacket;
-import com.openrac.net.packets.out.HelloPacket;
-import com.openrac.net.packets.out.PartyPacket;
-import com.openrac.net.packets.out.RelayPacket;
+import com.openrac.common.net.packets.Opcodes;
+import com.openrac.common.net.packets.Opcodes.Datagram;
+import com.openrac.common.net.packets.Packets;
+import com.openrac.common.net.packets.model.InputBuffer;
+import com.openrac.common.net.packets.model.OutgoingPacket;
+import com.openrac.common.net.packets.model.hello.DiscRegion;
+import com.openrac.common.net.packets.model.party.MatchState;
+import com.openrac.common.net.packets.out.AccountPacket;
+import com.openrac.common.net.packets.out.HelloPacket;
+import com.openrac.common.net.packets.out.PartyPacket;
+import com.openrac.common.net.packets.out.RelayPacket;
+import com.openrac.common.system.constants.CapabilityConstants;
+import com.openrac.common.system.constants.NetworkConstants;
+import com.openrac.common.utils.auth.PlayerKeys;
 
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
@@ -36,7 +37,7 @@ import javax.net.ssl.SSLSocket;
 
 final class LoadBot implements AutoCloseable {
     private static final String FAMILY = "rac3-60-1";
-    private static final int MASK = NetworkConstants.EXT_SECURE_UDP | NetworkConstants.EXT_VOICE | NetworkConstants.EXT_RELAY_STATE;
+    private static final int MASK = CapabilityConstants.EXT_SECURE_UDP | CapabilityConstants.EXT_VOICE | CapabilityConstants.EXT_RELAY_STATE;
     // One 440 Hz mono tone, 40 ms at 24 kbit/s.
     private static final byte[] tone = Base64.getDecoder().decode("e0IBgaiwNgifwgHWbvff+toCWvP0lp7SiSoJleSHQvkGcEg9rXfH8KmnSRdXMf0IjEBxp7G5"
             + "3gmK4W3cBKcZBC8kCFDjQ0l/kDkgoz5fiZVjSe9GewDKMNzofKdrYFzNCNYB1ru4rZH7hcXvEUpV7xK3KYalLV4A");
@@ -93,8 +94,8 @@ final class LoadBot implements AutoCloseable {
 
     void login(int index) throws IOException {
         String name = "Bot" + index;
-        HelloPacket hello = new HelloPacket("rac3-online-1", name, NetworkConstants.CLIENT_KEYS | NetworkConstants.CLIENT_CHAT | NetworkConstants.CLIENT_KEEPS_ALIVE
-                | NetworkConstants.CLIENT_EXTENDED | NetworkConstants.CLIENT_SLOTS, 1, "local-load", DiscRegion.PAL, width);
+        HelloPacket hello = new HelloPacket("rac3-online-1", name, CapabilityConstants.CLIENT_KEYS | CapabilityConstants.CLIENT_CHAT | CapabilityConstants.CLIENT_KEEPS_ALIVE
+                | CapabilityConstants.CLIENT_EXTENDED | CapabilityConstants.CLIENT_SLOTS, 1, "local-load", DiscRegion.PAL, width);
         hello.writeString("none");
         hello.writeInt(MASK);
         send(hello);
@@ -107,7 +108,7 @@ final class LoadBot implements AutoCloseable {
         send(guest);
         require(until(Packets.ACCOUNT).readUnsignedByte() == Opcodes.Account.LOGGED_IN.ordinal(), "Login failed");
         InputBuffer offer = until(Packets.SECURE_UDP);
-        require(offer.readUnsignedByte() == SecureDatagram.VERSION && offer.readInt() == MASK && offer.readInt() == id
+        require(offer.readUnsignedByte() == NetworkConstants.SECURE_DATAGRAM_VERSION && offer.readInt() == MASK && offer.readInt() == id
                 && offer.readInt() == tcp.getPort() && offer.size() == 68, "Unexpected offer");
         link = offer.readInt();
         byte[] keys = offer.readRemainingBytes();
@@ -227,8 +228,8 @@ final class LoadBot implements AutoCloseable {
 
     private int datagram(Datagram kind, byte[] body) throws Exception {
         long serial = ++sequence[kind.ordinal()];
-        ByteBuffer wire = ByteBuffer.allocate(SecureDatagram.OVERHEAD + body.length).putInt(SecureDatagram.MAGIC)
-                .put((byte) SecureDatagram.VERSION).put((byte) kind.ordinal()).putInt(id).putInt(link).putLong(serial);
+        ByteBuffer wire = ByteBuffer.allocate(NetworkConstants.SECURE_DATAGRAM_OVERHEAD + body.length).putInt(NetworkConstants.SECURE_DATAGRAM_MAGIC)
+                .put((byte) NetworkConstants.SECURE_DATAGRAM_VERSION).put((byte) kind.ordinal()).putInt(id).putInt(link).putLong(serial);
         wire.put(cipher(Cipher.ENCRYPT_MODE, sending, kind, serial, wire).doFinal(body)).flip();
         require(udp.write(wire) == wire.capacity(), "UDP send failed");
         return wire.capacity() + 28;
@@ -239,7 +240,7 @@ final class LoadBot implements AutoCloseable {
     private static Cipher cipher(int mode, SecretKeySpec key, Datagram kind, long serial, ByteBuffer wire) throws Exception {
         Cipher codec = Cipher.getInstance("ChaCha20-Poly1305");
         codec.init(mode, key, new IvParameterSpec(ByteBuffer.allocate(12).putInt(kind.ordinal()).putLong(serial).array()));
-        codec.updateAAD(wire.array(), 0, SecureDatagram.HEADER);
+        codec.updateAAD(wire.array(), 0, NetworkConstants.SECURE_DATAGRAM_HEADER);
         return codec;
     }
 
@@ -248,19 +249,19 @@ final class LoadBot implements AutoCloseable {
     static void measureCodec() throws Exception {
         SecretKeySpec key = new SecretKeySpec(javax.crypto.KeyGenerator.getInstance("ChaCha20").generateKey().getEncoded(), "ChaCha20");
         byte[] plain = new byte[180];
-        ByteBuffer wire = ByteBuffer.allocate(SecureDatagram.OVERHEAD + plain.length);
+        ByteBuffer wire = ByteBuffer.allocate(NetworkConstants.SECURE_DATAGRAM_OVERHEAD + plain.length);
         long encrypt = 0;
         long decrypt = 0;
         int warmup = 5000;
         int count = 10000;
         for (int serial = 1; serial <= count + warmup; serial++) {
-            wire.clear().putInt(SecureDatagram.MAGIC).put((byte) SecureDatagram.VERSION).put((byte) Datagram.VOICE.ordinal())
+            wire.clear().putInt(NetworkConstants.SECURE_DATAGRAM_MAGIC).put((byte) NetworkConstants.SECURE_DATAGRAM_VERSION).put((byte) Datagram.VOICE.ordinal())
                     .putInt(1).putInt(1).putLong(serial);
             long start = System.nanoTime();
-            cipher(Cipher.ENCRYPT_MODE, key, Datagram.VOICE, serial, wire).doFinal(plain, 0, plain.length, wire.array(), SecureDatagram.HEADER);
+            cipher(Cipher.ENCRYPT_MODE, key, Datagram.VOICE, serial, wire).doFinal(plain, 0, plain.length, wire.array(), NetworkConstants.SECURE_DATAGRAM_HEADER);
             long middle = System.nanoTime();
             byte[] copy = cipher(Cipher.DECRYPT_MODE, key, Datagram.VOICE, serial, wire)
-                    .doFinal(wire.array(), SecureDatagram.HEADER, wire.remaining());
+                    .doFinal(wire.array(), NetworkConstants.SECURE_DATAGRAM_HEADER, wire.remaining());
             long end = System.nanoTime();
             require(java.util.Arrays.equals(copy, plain), "Voice codec mismatch");
             if (serial > warmup) {
@@ -279,12 +280,12 @@ final class LoadBot implements AutoCloseable {
         if (size == 0) return false;
 
         buffer.flip();
-        require(size >= SecureDatagram.OVERHEAD && size <= NetworkConstants.MAX_DATAGRAM_LENGTH
-                && buffer.getInt() == SecureDatagram.MAGIC && buffer.get() == SecureDatagram.VERSION, "Unexpected UDP framing");
+        require(size >= NetworkConstants.SECURE_DATAGRAM_OVERHEAD && size <= NetworkConstants.MAX_DATAGRAM_LENGTH
+                && buffer.getInt() == NetworkConstants.SECURE_DATAGRAM_MAGIC && buffer.get() == NetworkConstants.SECURE_DATAGRAM_VERSION, "Unexpected UDP framing");
         Datagram kind = Datagram.get(buffer.get());
         require(kind != null && buffer.getInt() == id && buffer.getInt() == link, "Unexpected link");
         long serial = buffer.getLong();
-        byte[] body = cipher(Cipher.DECRYPT_MODE, receiving, kind, serial, buffer).doFinal(buffer.array(), SecureDatagram.HEADER, buffer.remaining());
+        byte[] body = cipher(Cipher.DECRYPT_MODE, receiving, kind, serial, buffer).doFinal(buffer.array(), NetworkConstants.SECURE_DATAGRAM_HEADER, buffer.remaining());
         ByteBuffer message = ByteBuffer.wrap(body);
         switch (kind) {
             case VOICE -> {

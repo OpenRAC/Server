@@ -1,12 +1,6 @@
 // The game server: parties and their traffic, listed by a hub.
 plugins {
-    id("openrac.java-conventions")
-    application
-    alias(libs.plugins.shadow)
-}
-
-application {
-    mainClass.set("com.openrac.server.Server")
+    id("openrac.service-conventions")
 }
 
 dependencies {
@@ -36,27 +30,10 @@ tasks {
         dependsOn(testOperator)
     }
 
-    // Run from the repository root, where the .env files are.
-    named<JavaExec>("run") {
-        workingDir = rootProject.projectDir
-    }
-
-    // Flyway, through the hub, finds its PostgreSQL support through service files.
-    shadowJar {
-        archiveBaseName.set("openrac-server")
-        archiveVersion.set("1.0.0")
-        archiveClassifier.set("")
-        // The merge only sees every copy when duplicates reach it.
-        duplicatesStrategy = DuplicatesStrategy.INCLUDE
-        mergeServiceFiles()
-    }
-
-    // One jar with every dependency inside, run by scripts/run_server.sh.
-    register<Copy>("buildServerJar") {
-        group = "build"
-        description = "Builds the server jar."
-        dependsOn(shadowJar)
-        from(rootProject.file(".env.defaults"))
-        into(layout.buildDirectory.dir("libs"))
+    // The menu checker starts the jar with the settings beside it.
+    named("buildServerJar") {
+        val settings = rootProject.file(".env.defaults")
+        val jars = layout.buildDirectory.dir("libs")
+        doLast { settings.copyTo(jars.get().file(settings.name).asFile, overwrite = true) }
     }
 }

@@ -44,6 +44,5 @@ junit-bom = { module = "org.junit:junit-bom", version.ref = "junit" }
 junit-jupiter = { module = "org.junit.jupiter:junit-jupiter" }
 junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher" }
 
-[plugins]
 # One runnable jar per service, with every library's service files merged.
-shadow = { id = "com.gradleup.shadow", version.ref = "shadow" }
+shadow-plugin = { module = "com.gradleup.shadow:shadow-gradle-plugin", version.ref = "shadow" }

@@ -13,7 +13,7 @@ With `DATABASE_URL` set (`jdbc:postgresql://host:5432/openrac`, with `DATABASE_U
 ## Migrations
 
 On start the hub brings the schema up to date with the Flyway migrations in
-`services/hub/src/main/resources/db/migration`. A change gets a new `V<n>__<what>.sql`. Never edit an applied migration.
+`services/common/src/main/resources/db/migration`. A change gets a new `V<n>__<what>.sql`. Never edit an applied migration.
 
 ## Schema
 
