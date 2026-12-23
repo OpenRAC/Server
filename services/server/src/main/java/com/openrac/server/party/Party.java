@@ -98,7 +98,7 @@ public class Party {
     private final List<Session> members = new CopyOnWriteArrayList<>();
     private static final AtomicInteger revisions = new AtomicInteger();
     final int creator;
-    final String creatorIdentity;
+    private String creatorIdentity; // Empty once the creator has left; only touched under the controller's lock.
     final String creatorAddress;
     PartyPolicy policy = PartyPolicy.OPEN;
     boolean versioned;
@@ -115,6 +115,7 @@ public class Party {
 
     public void mute(Session target, boolean microphone) {
         (microphone ? voiceMutes : textMutes).add(AdmissionPolicy.identity(target));
+        if (microphone) target.publishVoiceMute();
     }
 
     /**
@@ -318,7 +319,7 @@ public class Party {
 
         observeMovement(sender, frame);
         if (stateGeneration != 0 && frame.getChannel() == RoomChannel.PLAYER_STATE_STREAM && reaches(sender, target))
-            sender.reports.movement(stateGeneration, data, System.currentTimeMillis());
+            sender.reports.movement(stateGeneration, data, Clock.now());
         // A kinds frame marks its sender as speaking typed frames.
         if (gameRelay != null && frame.getKind() == RelayKind.KINDS) typed.add(sender);
 
@@ -371,7 +372,7 @@ public class Party {
 
         observeMovement(sender, frame);
         if (stateGeneration != 0 && frame.getChannel() == RoomChannel.PLAYER_STATE_STREAM && reaches(sender, target))
-            sender.reports.movement(stateGeneration, data, System.currentTimeMillis());
+            sender.reports.movement(stateGeneration, data, Clock.now());
         RelayState.Delivery delivery = state.new Delivery(frame, data);
         boolean paired = sender == host && gameRelay.pendingPair();
         recipients(sender, target, member -> delivery.send(member, typed.contains(member), paired));
@@ -402,6 +403,7 @@ public class Party {
 
     synchronized void resumed(Session session) {
         if (match != null) match.resume(session, Clock.now());
+        if (integrity != null) integrity.left(session);
         typed.remove(session);
         refreshState();
     }
@@ -601,6 +603,24 @@ public class Party {
         epoch++;
         if (match != null) match.elect(session, epoch, Clock.now());
         return epoch;
+    }
+
+    /**
+     * @param identity A player's identity, as {@link AdmissionPolicy#identity}.
+     * @return Whether that player opened this party and is still in it.
+     */
+
+    boolean isCreatedBy(String identity) {
+        return creatorIdentity.equals(identity);
+    }
+
+    /**
+     * Forgets who opened the party once they have left it, so that they can open another while this one goes on.
+     * @param session The member who left.
+     */
+
+    void forgetCreator(Session session) {
+        if (session.getId() == creator) creatorIdentity = "";
     }
 
     /**
@@ -882,6 +902,7 @@ public class Party {
     }
 
     synchronized void away(Session member, long now) {
+        if (integrity != null) integrity.left(member);
         if (match != null) match.leave(member, Opcodes.Participation.AWAY, now);
     }
 

@@ -5,6 +5,7 @@
 .idea
 .vscode
 **/build
+**/node_modules
 # IntelliJ's output folders only: packets/out is source.
 out
 services/*/out

@@ -12,6 +12,7 @@ import com.openrac.utils.logger.Log;
 import java.time.Clock;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 
 /** Authorizes, executes, projects and audits one complete request. */
 
@@ -19,6 +20,7 @@ final class Router {
     static final Gson json = new Gson();
     private final Storage storage;
     private final Auth auth;
+    private final WebAuth web;
     private final HubLink hub;
     final Dashboard live;
 
@@ -29,6 +31,7 @@ final class Router {
         this.hub = hub;
         auth = new Auth(identity, clock);
         live = new Dashboard(hub, storage);
+        web = new WebAuth(storage, hub, live, clock);
     }
 
     Response handle(String method, String uri, String ip, String authorization, boolean header, String content) {
@@ -38,6 +41,12 @@ final class Router {
     /** Automatic browser refreshes must respect the operator's idle deadline. */
 
     Response handle(String method, String uri, String ip, String authorization, boolean header, String content, boolean interactive) {
+        return handle(method, uri, ip, authorization, header, content, interactive, "");
+    }
+
+    /** The site forwards exactly one validated browser origin. */
+
+    Response handle(String method, String uri, String ip, String authorization, boolean header, String content, boolean interactive, String origin) {
         Input input = null;
         try {
             input = new Input(method, uri, ip, authorization, header, content);
@@ -46,7 +55,13 @@ final class Router {
             if (input.path.equals("/v1/health") && !input.mutation) return health();
             if (input.path.equals("/v1/version") && !input.mutation) return ok(Map.of("version", "1.0.0", "api", "v1"));
 
-            if (input.mutation && !header) throw new Problem(403, "ADMIN_HEADER_REQUIRED", "Missing administrative request header.");
+            input.origin = origin;
+            boolean website = input.path.startsWith("/v1/web/");
+            // Launcher polling consumes approval despite using GET.
+            if (website && (input.mutation || input.path.startsWith("/v1/web/login/launcher/")) || input.path.equals("/v1/auth/web"))
+                web.origin(input);
+
+            if (input.mutation && !website && !header) throw new Problem(403, "ADMIN_HEADER_REQUIRED", "Missing administrative request header.");
             storage.refresh();
             return perform(input, interactive);
         } catch (Problem problem) {
@@ -75,12 +90,27 @@ final class Router {
      */
 
     private Response perform(Input input, boolean interactive) {
+        // Password work and launcher waits must never pin a database connection.
+        boolean website = input.path.startsWith("/v1/web/");
+        Function<Sql, Object> prepared;
+        if (website) prepared = web.prepare(input);
+        else if (input.method.equals("POST") && input.path.equals("/v1/auth/login")) {
+            input.action = "AUTH_LOGIN";
+            prepared = auth.login(input, storage.sql);
+        } else prepared = null;
+
         Response[] result = new Response[1];
         storage.sql.transaction(tx -> {
-            if (input.mutation) Operators.lock(tx);
+            // Website operations lock only when committing a sensitive change.
+            if (input.mutation && !website) Operators.lock(tx);
 
             Object body;
-            if (input.method.equals("POST") && Set.of("/v1/auth/login", "/v1/auth/totp", "/v1/auth/totp/setup").contains(input.path)) {
+            if (prepared != null) body = prepared.apply(tx);
+            else if (input.method.equals("POST") && input.path.equals("/v1/auth/web")) {
+                input.fields();
+                input.action = "AUTH_WEB";
+                body = auth.website(input, tx, web.session(input, tx).account());
+            } else if (input.method.equals("POST") && Set.of("/v1/auth/totp", "/v1/auth/totp/setup").contains(input.path)) {
                 input.action = input.path.substring(4).replace('/', '_').toUpperCase(java.util.Locale.ROOT);
                 body = auth.authenticate(input, tx);
             } else {
@@ -92,6 +122,7 @@ final class Router {
                 body = safe;
             }
             if (input.mutation || input.reveal) audit(input, tx, "OK");
+            if (input.retained > 0) storage.retain(tx, input.retained);
 
             result[0] = ok(body);
         });
@@ -101,6 +132,9 @@ final class Router {
         boolean listChange = input.mutation && input.action.startsWith("BAN_LIST_");
         if (listChange) Log.info("BAN_LIST_CHANGE action=" + input.action + " target=" + input.target + " actor=" + input.actor + ".");
         if (listChange || Set.of("BAN", "UNBAN", "MUTE", "UPDATE_SETTINGS", "APPEAL", "SERVER_ROLE", "GRANT", "REVOKE").contains(input.action)) live.refreshPolicy();
+        // Website traffic must never appear on the operator event stream.
+        if (input.path.startsWith("/v1/web/")) return result[0];
+
         if (input.mutation && !input.path.startsWith("/v1/auth/")) live.action(input);
         if (Set.of("GRANT", "REVOKE", "RESET_TOTP", "LOGOUT").contains(input.action)) live.heartbeat(this);
 
@@ -121,6 +155,10 @@ final class Router {
         if (path.matches("/v1/fairplay/flags/[1-9][0-9]{0,17}/(review|evidence)")) {
             input.target = input.parts[2];
             path = "/v1/fairplay/flags/{}/" + input.parts[3];
+        }
+        if (input.method.equals("GET") && input.path.matches("/v1/admins/[1-9][0-9]{0,17}/history")) {
+            input.target = input.parts[1];
+            return "ROLE_HISTORY";
         }
         if (input.method.equals("POST") && input.path.matches("/v1/admins/[1-9][0-9]{0,17}/totp/reset")) {
             input.target = input.parts[1];
@@ -191,7 +229,7 @@ final class Router {
             case "POST /v1/fairplay/flags/{}/review" -> "FAIRPLAY_REVIEW";
             case "GET /v1/audit" -> "AUDIT";
             case "GET /v1/admins" -> "ADMINS";
-            case "POST /v1/admins" -> "GRANT";
+            case "PUT /v1/admins", "POST /v1/admins" -> "GRANT";
             case "DELETE /v1/admins" -> "REVOKE";
             case "GET /v1/settings" -> "SETTINGS";
             case "PATCH /v1/settings" -> "UPDATE_SETTINGS";
@@ -209,10 +247,14 @@ final class Router {
     private Object dispatch(Input input, Sql sql, Auth.Principal actor) {
         if (!Set.of("STREAM", "ROOMS", "AUDIT", "PLAYERS", "MATCHES", "FAIRPLAY", "FAIRPLAY_FLAGS", "ANALYTICS").contains(input.action)) input.query();
 
+        // A regional appointment cannot exercise global administration.
+        if (input.mutation && !Set.of("LOGOUT", "DRAIN", "NOTICE", "CLOSE_ROOM", "KICK", "MUTE", "BAN", "UNBAN", "REPORT_REVIEW").contains(input.action))
+            Operators.policy(sql, actor.id()).require("");
+
         if (input.action.startsWith("BAN_LIST_")) return BanLists.dispatch(input, sql, actor.role());
 
         return switch (input.action) {
-            case "ME" -> actor.me();
+            case "ME" -> actor.me(sql);
             case "LOGOUT" -> {
                 input.fields();
                 sql.update("DELETE FROM admin_sessions WHERE token_hash = ?", actor.hash());
@@ -234,6 +276,7 @@ final class Router {
                 sql.update("UPDATE admin_roles SET granted_at = ? WHERE account_id = ?", System.currentTimeMillis(), account);
                 yield Map.of("ok", true);
             }
+            case "ROLE_HISTORY" -> Operators.history(sql, input, actor);
             case "ADMINS", "GRANT", "REVOKE" -> Moderation.operators(input, sql, actor);
             case "SETTINGS", "UPDATE_SETTINGS" -> Moderation.settings(input, sql, actor.role());
             case "MUTE", "NOTES" -> Moderation.player(input, sql, actor, input.action.equals("NOTES"));
@@ -348,6 +391,7 @@ final class Router {
 
     void sweep() {
         auth.expire(storage.sql);
+        web.expire(storage.sql);
     }
 
     boolean active(String authorization, boolean chat) {

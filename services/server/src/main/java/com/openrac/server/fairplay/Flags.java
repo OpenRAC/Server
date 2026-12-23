@@ -165,7 +165,7 @@ public final class Flags {
             boolean agrees = claims.entrySet().stream().anyMatch(e -> e.getKey().target == target && !e.getKey().equals(vote)
                     && (e.getValue().mask & mask) != 0);
             // Corroboration requires server-observed movement.
-            if (!agrees || !subject.reports.witnessed(generation, System.currentTimeMillis())
+            if (!agrees || !subject.reports.witnessed(generation, com.openrac.utils.Clock.now())
                     || now - corroborated.getOrDefault(target, now - 60_000_000_000L) < 60_000_000_000L) return;
             corroborated.put(target, now);
         }
@@ -179,6 +179,7 @@ public final class Flags {
     }
 
     private static void emit(Party party, Session target, String source, String reason, Evidence evidence) {
+        com.openrac.server.moderation.ModerationStore.local.flag(target.getPlayerKey());
         Telemetry.flag(target, party, source, reason, evidence);
         Log.info("Fair flag party=" + party.getCode() + " session=" + target.getId() + " client=" + party.getSlot(target)
                 + " slot=" + evidence.slot() + " source=" + source + " reason=" + reason + " reporter=" + evidence.reporterSession() + ".");

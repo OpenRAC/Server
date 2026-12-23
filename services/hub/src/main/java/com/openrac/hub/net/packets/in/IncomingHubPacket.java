@@ -3,6 +3,7 @@ package com.openrac.hub.net.packets.in;
 import com.openrac.hub.Constants;
 import com.openrac.hub.accounts.AccountController;
 import com.openrac.hub.accounts.identity.NameFeed;
+import com.openrac.hub.accounts.identity.NameSnapshot;
 import com.openrac.hub.net.Connection;
 import com.openrac.hub.net.packets.model.IncomingPacket;
 import com.openrac.hub.servers.ServerController;
@@ -52,6 +53,11 @@ public class IncomingHubPacket extends IncomingPacket {
             }
             case CLOSING -> ServerController.remove(connection.getServer());
             case VERIFY -> handleVerify(connection, payload);
+            case NAME_SNAPSHOT -> {
+                if (payload.size() != 0 || (connection.getServer().getCapabilities() & NameSnapshot.CAPABILITY) == 0)
+                    connection.reject("sent an invalid name snapshot request");
+                else NameSnapshot.send(connection.getChannel(), AccountController.directory());
+            }
             case NAMES -> NameFeed.send(connection.getChannel(), payload.readLong());
             case RESULT -> handleResult(connection, payload);
 

@@ -57,6 +57,13 @@ async function check() {
         await page.keyboard.press('Escape')
         await visit('Players')
         await shot('players')
+        await page.getByRole('button', {name: 'Staff role', exact: true}).first().click()
+        const appointment = page.getByRole('dialog')
+        await appointment.getByLabel('Staff role').selectOption('moderator')
+        await appointment.getByLabel('Ends at local time (optional)').fill('2099-12-31T23:59')
+        await appointment.getByRole('checkbox').first().check()
+        await shot('staff-scope')
+        await page.keyboard.press('Escape')
         await page.getByText('Mute', {exact:true}).first().click()
         await shot('mute')
         await page.keyboard.press('Escape')
@@ -74,7 +81,16 @@ async function check() {
         await dialog.getByRole('button', {name: 'Lift ban'}).click()
         await page.getByText('Lifted', {exact: true}).waitFor()
         await shot('bans')
+        const literal = 'City · Session 2 · <b>hello</b> & <img src=x>'
+        await page.route('**/admin/api/reports*', route => route.fulfill({json: {items: [{
+            id: 'demo', status: 'PENDING', room: '', issuedAt: new Date().toISOString(), reason: 'Spam',
+            reporter: 2, subject: 3, evidence: [{description: literal, digest: 'ab'.repeat(32), time: Date.now()}]
+        }]}}))
         await visit('Reports')
+        await page.getByText('Chat and evidence (1)').click()
+        assert.equal(await page.locator('#page bdi').textContent(), literal)
+        assert.equal(await page.locator('#page bdi *').count(), 0)
+        await page.unroute('**/admin/api/reports*')
         await visit('Log')
         await visit('Live chat')
         await visit('Settings')

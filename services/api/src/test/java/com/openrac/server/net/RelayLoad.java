@@ -109,6 +109,7 @@ public final class RelayLoad implements AutoCloseable {
             port = free.getLocalPort();
         }
         Environment.load(new String[]{"--mode", "standalone", "--port", Integer.toString(port), "--max-connections-per-address", "104",
+                "--max-games-per-ip", "13", "--lan-announce", "false",
                 "--keep-alive-idle-seconds", "60", "--family-party-sizes", "rac3-60-1:24", "--tls-directory", directory.toString(), "--tls-key", "", "--tls-cert", "",
                 "--database-url", "", "--result-file", directory.resolve("results.mv").toString(), "--names-index", directory.resolve("names.mv").toString(),
                 "--names-snapshot", "", "--names-hub-key", "", "--allow-plain", "false", "--server-locked", "false", "--server-password", ""});

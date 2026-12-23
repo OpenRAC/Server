@@ -117,6 +117,10 @@ class NetworkTests {
                 Assertions.assertEquals("OK", AdminCli.local(new String[]{"grant", "Operator", "owner", ""}));
                 Assertions.assertTrue(AdminCli.local(new String[]{"list", "", "", ""}).contains("Operator"));
                 unauthorized();
+                String code = https("web/login/launcher", Map.of()).get("code").getAsString();
+                String reply = AccountController.directory().request("web:" + code, "", System.currentTimeMillis() / 1000,
+                        java.net.InetAddress.ofLiteral("127.0.0.2"));
+                Assertions.assertEquals("near", reply.split(":")[5]);
                 JsonObject login = https("auth/login", Map.of("username", "Operator", "password", password));
                 JsonObject session = https("auth/totp/setup", Map.of("challenge", login.get("challenge").getAsString(),
                         "code", Factors.code(ApiTests.seed(login), System.currentTimeMillis() / 30_000)));
@@ -188,17 +192,33 @@ class NetworkTests {
                     send(denied, new AccountPacket(Opcodes.Account.TOKEN, credential));
                     Assertions.assertEquals(Opcodes.Error.SESSION_INVALID.ordinal(), receive(denied, Packets.ERROR).readUnsignedByte());
                 }
+                removeName();
             } finally {
                 server.stop();
             }
         }
     }
 
+    /** Use the operator's real authentication and signed removal exchange. */
+    private void removeName() throws Exception {
+        com.openrac.hub.accounts.identity.Directory hub = AccountController.directory();
+        try (InputStream resource = getClass().getResourceAsStream("/public-records.txt")) {
+            List<String> records = new String(resource.readAllBytes(), StandardCharsets.UTF_8).lines().toList();
+            long now = Instant.now().getEpochSecond();
+            for (int i : List.of(0, 1)) hub.request("apply:" + records.get(i), "", now);
+        }
+        long id = hub.getLog().lookup("Nick").id();
+        Admin.RemoveName request = new Admin.RemoveName(id, "Nick", "Name rule");
+        Assertions.assertEquals("OK", RemoveName.execute(request));
+        Assertions.assertEquals("", hub.getLog().lookup("#" + id).name());
+        Assertions.assertEquals("STALE_REVISION", RemoveName.execute(request));
+    }
+
     /** Optional acceptance run on the same ephemeral, loopback-only TLS fixture. */
 
     private void checkBrowser(String password) throws Exception {
-        Assertions.assertEquals("OK", AdminCli.local(new String[]{"grant", "Webowner", "owner", ""}));
-        Assertions.assertEquals("OK", AdminCli.local(new String[]{"grant", "Watcher", "viewer", ""}));
+        https("admins", Map.of("account", 5, "role", "owner"));
+        https("admins", Map.of("account", 6, "role", "viewer"));
         Process process = new ProcessBuilder("node", "services/api/src/test/browser.cjs", Integer.toString(pagePort))
                 .redirectErrorStream(true).start();
         try {
@@ -285,7 +305,7 @@ class NetworkTests {
             String record = stored.getAsJsonArray("evidence").get(0).getAsJsonObject().get("record").getAsString();
             Assertions.assertEquals("City · Session " + target + " · Test message", ChatText.describe(record));
             try (Socket modern = socket("server", gamePort)) {
-                int observer = enterLobby(modern, accounts, 6, false, NetworkConstants.EXT_ADMIN);
+                int observer = enterLobby(modern, accounts, 6, false, NetworkConstants.EXT_ADMIN | NetworkConstants.EXT_MODERATOR);
                 party(modern, Opcodes.Party.ROLES);
                 OutgoingPacket report = new OutgoingPacket(Packets.REPORT.ordinal(), 0);
                 report.writeInt(target);
@@ -308,6 +328,17 @@ class NetworkTests {
                         Map.of("decision", "dismiss", "reason", "Reviewed"));
                 send(modern, report);
                 Assertions.assertEquals(0, receive(modern, Packets.GAME_ADMIN).readUnsignedShort());
+
+                // The same connection sees a scoped grant, promotion and revocation.
+                https("admins", Map.of("account", 6, "role", "moderator", "scopes", List.of(scope)));
+                Assertions.assertEquals(71, roster(modern, observer, target, 5));
+                https("admins", Map.of("account", 6, "role", "admin"));
+                Assertions.assertEquals(71, roster(modern, observer, target, 3) & 71);
+                https("DELETE", "admins", Map.of("account", 6));
+                Assertions.assertEquals(64, roster(modern, observer, target, 0));
+                https("admins", Map.of("account", 6, "role", "moderator", "expiresAt", Instant.now().plusSeconds(2).toString()));
+                Assertions.assertEquals(71, roster(modern, observer, target, 5));
+                Assertions.assertEquals(64, roster(modern, observer, target, 0));
             }
             trustedInvite(staff, subject);
         }
@@ -390,6 +421,31 @@ class NetworkTests {
         send(socket, card);
         receive(socket, Packets.ROSTER);
         return id;
+    }
+
+    /** Read the badge and permissions from one extended replacement roster. */
+
+    private int roster(Socket socket, int self, int target, int role) throws Exception {
+        // A previous report can still have an outstanding roster.
+        for (int attempt = 0; attempt < 10; attempt++) {
+            InputBuffer frame = party(socket, Opcodes.Party.ROLES);
+            int count = frame.readUnsignedByte();
+            int mask = -1;
+            int badge = -1;
+            for (int i = 0; i < count; i++) {
+                int id = frame.readInt();
+                int powers = frame.readUnsignedShort();
+                frame.readString();
+                int rank = frame.readUnsignedByte();
+                if (id == self) badge = rank;
+                if (id == target) mask = powers;
+            }
+            frame.readString();
+            frame.readUnsignedByte();
+            Assertions.assertEquals(0, frame.size());
+            if (badge == role) return mask;
+        }
+        throw new AssertionError("Missing live role " + role);
     }
 
     /** Policy updates can replace the roster before a decision reaches the sender. */
@@ -554,11 +610,14 @@ class NetworkTests {
      */
 
     private JsonObject https(String path, Object request) throws Exception {
+        return https(request == null ? "GET" : "POST", path, request);
+    }
+
+    private JsonObject https(String method, String path, Object request) throws Exception {
         try (Socket socket = socket("api", apiPort)) {
             String body = request == null ? "" : Router.json.toJson(request);
-            String method = request == null ? "GET" : "POST";
             String headers = method + " /v1/" + path + " HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer " + bearer
-                    + "\r\nX-OpenRAC-Admin: 1\r\nContent-Type: application/json\r\nContent-Length: " + body.length() + "\r\n\r\n";
+                    + "\r\nOrigin: http://localhost:3000\r\nX-OpenRAC-Admin: 1\r\nContent-Type: application/json\r\nContent-Length: " + body.length() + "\r\n\r\n";
             socket.getOutputStream().write((headers + body).getBytes(StandardCharsets.UTF_8));
             String response = new String(socket.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
             Assertions.assertTrue(response.startsWith("HTTP/1.1 200"), path);

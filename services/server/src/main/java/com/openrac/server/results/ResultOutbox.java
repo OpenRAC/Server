@@ -44,7 +44,7 @@ public final class ResultOutbox implements AutoCloseable {
      */
 
     public static ResultOutbox open(ServerKey key, Path path, NameLog directory) {
-        ResultOutbox service = new ResultOutbox(key, new RankingStore(path));
+        ResultOutbox service = new ResultOutbox(key, new RankingStore(path, directory::profile));
         directory.onDeletion(account -> {
             if (!service.worker.isShutdown()) service.worker.execute(() -> service.store.delete(account));
         });

@@ -116,7 +116,9 @@ class DatabaseTests {
                         Map.of("decision", "dismiss", "reason", "No evidence")).get("status").getAsString());
                 Assertions.assertEquals(409, router.handle("POST", "/v1/" + route, "127.0.0.1", authorization, true,
                         Router.json.toJson(Map.of("decision", "accept", "reason", "Already reviewed"))).status());
-                post(router, authorization, "players/" + id + "/notes", Map.of("note", "Test"));
+                Assertions.assertEquals(403, router.handle("POST", "/v1/players/" + id + "/notes", "127.0.0.1", authorization,
+                        true, Router.json.toJson(Map.of("note", "Self"))).status());
+                post(router, authorization, "players/" + subject + "/notes", Map.of("note", "Test"));
                 post(router, authorization, "bans", Map.of("target", "account", "value", Long.toString(subject), "duration", 60, "reason", "Test"));
                 for (String path : List.of("auth/me", "players?q=" + username, "players/" + id, "matches?map=44", "admins", "audit",
                         "bans", "settings", "analytics/concurrency", "fairplay/events", "overview", "reports")) {

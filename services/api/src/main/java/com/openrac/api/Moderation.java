@@ -29,15 +29,17 @@ final class Moderation {
         actor.role().require(Role.Permission.MANAGE_MODERATORS);
         if (input.method.equals("GET")) return input.page(Operators.list(sql));
 
-        boolean grant = input.method.equals("POST");
-        if (grant) input.fields("account", "role");
+        boolean grant = !input.method.equals("DELETE");
+        if (grant) input.fields("account", "role", "scopes", "expiresAt");
         else input.fields("account");
 
         long account = Input.id(input.body.has("account") && input.body.get("account").isJsonPrimitive() ? input.body.get("account").getAsString() : "");
         input.target = Long.toString(account);
         Role next = grant ? Role.parse(input.text("role", 16)) : null;
         input.reason = grant ? next.wire() : "REVOKE";
-        Operators.change(sql, actor, account, next, null);
+        Operators.change(sql, actor, account, next, null, Operators.parse(input));
+        if (grant) input.retained = account;
+
         return Map.of("ok", true);
     }
 
@@ -87,12 +89,12 @@ final class Moderation {
         input.target = Long.toString(account);
         requirePlayer(sql, account);
         long now = System.currentTimeMillis();
+        AdminService.target(sql, actor, account);
         if (note) {
             input.fields("note");
             sql.update("INSERT INTO player_notes(account_id, actor, issued, note) VALUES (?, ?, ?, ?)", account, actor.id(), now, input.text("note", 2048));
             return Map.of("ok", true);
         }
-        AdminService.target(sql, actor, account);
         input.fields("duration", "chat", "voice", "reason");
         input.reason = input.optional("reason", "", 512);
         boolean chat = input.flag("chat", true);
@@ -102,8 +104,19 @@ final class Moderation {
 
         String id = UUID.randomUUID().toString();
         long expires = now + duration * 1000L;
-        mute(sql, id, account, chat, voice, input.reason, actor.id(), now, expires, "");
+        String next = id;
+        for (String scope : scopes(sql, actor)) {
+            mute(sql, next, account, chat, voice, input.reason, actor.id(), now, expires, scope);
+            next = UUID.randomUUID().toString();
+        }
         return Map.of("id", id, "expiresAt", Instant.ofEpochMilli(expires).toString());
+    }
+
+    /** Scoped staff can issue restrictions only on their selected registrations. */
+
+    private static List<String> scopes(Sql sql, Auth.Principal actor) {
+        Operators.Policy policy = Operators.policy(sql, actor.id());
+        return policy.global() ? List.of("") : policy.selected();
     }
 
     static Object ban(Input input, Sql sql, Auth.Principal actor) {
@@ -114,8 +127,9 @@ final class Moderation {
         String subject = input.text("value", 64);
         switch (target) {
             case "ACCOUNT" -> {
-                requirePlayer(sql, Input.id(subject));
-                AdminService.target(sql, actor, Input.id(subject));
+                input.retained = Input.id(subject);
+                requirePlayer(sql, input.retained);
+                AdminService.target(sql, actor, input.retained);
             }
             case "DEVICE" -> {
                 actor.role().require(Role.Permission.PERSONAL_DATA);
@@ -147,7 +161,11 @@ final class Moderation {
         input.target = Set.of("IP", "IP_PREFIX", "DEVICE").contains(target) ? id : subject;
         long now = System.currentTimeMillis();
         long expires = permanent ? Long.MAX_VALUE : now + duration * 1000L;
-        ban(sql, id, target, subject, input.reason, actor.id(), now, expires, "");
+        String next = id;
+        for (String scope : scopes(sql, actor)) {
+            ban(sql, next, target, subject, input.reason, actor.id(), now, expires, scope);
+            next = UUID.randomUUID().toString();
+        }
         return sql.queryOne("SELECT * FROM bans WHERE id = ?", Moderation::banRow, id);
     }
 
@@ -191,6 +209,7 @@ final class Moderation {
         Long duration = sql.queryOne("SELECT expires - issued FROM bans WHERE id = ? AND revoked IS NULL", row -> row.getLong(1), input.target);
         if (duration == null) throw Problem.missing();
 
+        Operators.policy(sql, actor.id()).require(sql.queryOne("SELECT server_scope FROM bans WHERE id = ?", row -> row.getString(1), input.target));
         if (duration > WEEK * 1000L) actor.role().require(Role.Permission.BAN_PERMANENT);
 
         sql.update("UPDATE bans SET revoked = ? WHERE id = ?", System.currentTimeMillis(), input.target);

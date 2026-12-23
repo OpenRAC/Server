@@ -102,8 +102,11 @@ final class Panel {
         if (!element.isJsonObject()) return;
 
         JsonObject object = element.getAsJsonObject();
-        if (object.has("record") && object.has("digest") && object.get("record").isJsonPrimitive())
-            object.addProperty("description", ChatText.describe(object.get("record").getAsString()));
+        if (object.has("record") && object.has("digest")) {
+            JsonElement record = object.remove("record");
+            String text = record.isJsonPrimitive() ? ChatText.describe(record.getAsString()) : "Unreadable receipt";
+            object.addProperty("description", text);
+        }
 
         for (String key : object.keySet()) {
             JsonElement value = object.get(key);

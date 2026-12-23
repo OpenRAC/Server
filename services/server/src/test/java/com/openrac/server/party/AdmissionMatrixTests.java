@@ -64,6 +64,27 @@ class AdmissionMatrixTests {
         Assertions.assertNull(AdmissionPolicy.check(party, guest, 3, false, false));
     }
 
+    @Test
+    @DisplayName("Only negotiated listings carry the single Quick Match preference bit")
+    void preference() {
+        Session host = user(), viewer = user();
+        PartyController.create(host, "game", FAMILY, 1, 8);
+        Party party = host.getParty();
+        byte[] old = ListingV2.row(party, viewer, 1, 0).toByteArray();
+        Assertions.assertEquals(0, viewer.quickOffer());
+        viewer.setExtensions(NetworkConstants.EXT_FILTERS | NetworkConstants.EXT_QUICK_MATCH);
+        byte[] modern = ListingV2.row(party, viewer, 1, 0).toByteArray();
+        Assertions.assertEquals(NetworkConstants.OFFER_QUICK_MATCH, viewer.quickOffer());
+        Assertions.assertEquals(old.length, modern.length);
+        int changed = 0;
+        for (int i = 0; i < old.length; i++) {
+            if (old[i] == modern[i]) continue;
+            Assertions.assertEquals(NetworkConstants.LIST_SUITS, modern[i] ^ old[i]);
+            changed++;
+        }
+        Assertions.assertEquals(1, changed);
+    }
+
     private Session user() {
         Session session = new Session(new EmbeddedChannel(), "user", true, false, true);
         session.setClient(1, "", DiscRegion.PAL, 8);
@@ -140,6 +161,22 @@ class AdmissionMatrixTests {
     }
 
     @Test
+    @DisplayName("A creator who left a game that goes on can open another")
+    void testCreatorLeaves() {
+        Session host = user(), peer = user();
+        host.identify("Host", "ce".repeat(32), "", 0);
+        PartyController.create(host, "", FAMILY, 1, 4);
+        Party first = host.getParty();
+        PartyController.join(peer, first.getCode(), FAMILY, 1);
+        Assertions.assertSame(first, peer.getParty());
+        PartyController.leave(host);
+        Assertions.assertSame(first, peer.getParty());
+        PartyController.create(host, "", FAMILY, 1, 4);
+        Assertions.assertNotNull(host.getParty());
+        Assertions.assertNotSame(first, host.getParty());
+    }
+
+    @Test
     @DisplayName("Open games on a shared address have their own quota")
     void testAddressQuota() {
         for (int index = 0; index <= com.openrac.server.Constants.MAX_GAMES_PER_IP; index++) {
@@ -209,7 +246,21 @@ class AdmissionMatrixTests {
             }
         }
         Assertions.assertEquals(Opcodes.Error.TRY_LATER, lock.check("friend", "ip", password, 20));
-        Assertions.assertNull(lock.check("k0", "ip", password, 600_020));
+        Assertions.assertEquals(Opcodes.Error.TRY_LATER, lock.check("k0", "other", password, 600_003));
+        Assertions.assertNull(lock.check("k0", "other", password, 600_004));
+        Assertions.assertEquals(Opcodes.Error.TRY_LATER, lock.check("friend", "ip", password, 600_018));
+        Assertions.assertNull(lock.check("k0", "ip", password, 600_019));
+    }
+
+    @Test
+    @DisplayName("The full lock starts when the fifth derivation fails")
+    void passwordFinishTime() {
+        Passwords lock = new Passwords(password);
+        for (int i = 0; i < 4; i++) lock.check("slow", "network", incorrect, i);
+        java.util.concurrent.atomic.AtomicLong ticks = new java.util.concurrent.atomic.AtomicLong(500);
+        Assertions.assertEquals(Opcodes.Error.ROOM_PASSWORD, lock.check("slow", "network", incorrect, () -> ticks.getAndAdd(50)));
+        Assertions.assertEquals(Opcodes.Error.TRY_LATER, lock.check("slow", "network", password, 600_549));
+        Assertions.assertNull(lock.check("slow", "network", password, 600_550));
     }
 
     @Test

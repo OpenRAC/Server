@@ -54,6 +54,7 @@ public class Server {
     private final ServerTls tls = ServerTls.load("server");
 
     private Channel channel;
+    private final com.openrac.server.discovery.LanAnnouncement lan = new com.openrac.server.discovery.LanAnnouncement();
     private Channel udpChannel; // The one datagram socket every session shares.
     private Channel httpChannel; // The launcher's mod sets.
     private Api api;
@@ -149,7 +150,9 @@ public class Server {
 
         // One process may run the hub its region registers with, started first.
         if (Constants.MODE == Mode.ALL) {
-            hub = new Hub(ServerTls.load("hub"));
+            ServerTls authority = ServerTls.load("hub");
+            if (Constants.OFFICIAL) NameReplica.requireOfficialKey(ServerKeys.resolve(authority.getIdentity()).publicKey());
+            hub = new Hub(authority);
             hub.trustLocal(ServerKeys.resolve(tls.getIdentity()).publicKey());
             hub.start(host, com.openrac.hub.Constants.PORT);
             ServerTls identity = ServerTls.load("api");
@@ -159,6 +162,7 @@ public class Server {
             api.start();
         }
 
+        if (Constants.OFFICIAL) NameReplica.requireOfficial();
         subscriptions.start();
         results = ResultOutbox.open(ServerKeys.resolve(tls.getIdentity()),
                 Path.of(Environment.getString("RESULT_FILE", "data/results.mv")), NameReplica.current());
@@ -185,6 +189,8 @@ public class Server {
                 .sync()
                 .channel();
 
+        if (Environment.getBoolean("LAN_ANNOUNCE", false)) lan.start((java.net.InetSocketAddress) channel.localAddress());
+        saver.scheduleWithFixedDelay(ModerationStore.local::flushFlags, 1, 1, TimeUnit.SECONDS);
         sweeper.scheduleWithFixedDelay(() -> PartyController.sweep(Clock.now()), 1, 1, TimeUnit.SECONDS);
 
         // Standalone servers have no hub to register with.
@@ -234,6 +240,12 @@ public class Server {
         }
     }
 
+    /** @return The co-located private API in combined mode. */
+
+    public Api getApi() {
+        return api;
+    }
+
     /**
      * Closes the listening channel and shuts the event loops down gracefully.
      */
@@ -245,6 +257,7 @@ public class Server {
         if (Constants.MODE.registers()) HubController.stop();
 
         // A failed bind leaves no channel to close.
+        lan.close();
         if (channel != null) channel.close().syncUninterruptibly();
         if (udpChannel != null) udpChannel.close().syncUninterruptibly();
 
@@ -257,6 +270,7 @@ public class Server {
         subscriptions.close();
         saver.shutdownNow();
         sweeper.shutdownNow();
+        ModerationStore.local.flushFlags();
 
         // Both quiet periods run at once before either is awaited.
         Future<?> boss = bossGroup.shutdownGracefully();

@@ -144,10 +144,23 @@ jobs:
           cache-from: type=gha
 
       - name: Start PostgreSQL, the hub and a game server
-        run: docker compose up -d --wait --wait-timeout 120
+        run: |
+          docker compose up -d --wait --wait-timeout 120 hub
+          pin=$(docker compose exec -T hub tail -c 32 /app/data/tls/hub/identity.pub | od -An -tx1 | tr -d ' \n')
+          test "${#pin}" -eq 64
+          printf 'NAMES_HUB_KEY=%s\nNAMES_INDEX=data/names.mv\n' "$pin" > .env
+          docker compose up -d --wait --wait-timeout 120
 
-      - name: Log in at the hub and prove it to the game server
-        run: python3 scripts/smoke_test.py --wait 90
+      - name: Sign in to the hub and game server over TLS
+        run: |
+          for service in hub server; do
+            for attempt in $(seq 1 30); do
+              docker compose exec -T "$service" test -s "/app/data/tls/$service/public/cert.pem" && break
+              sleep 1
+            done
+            docker compose cp "$service:/app/data/tls/$service/public/cert.pem" "$RUNNER_TEMP/$service.pem"
+          done
+          python3 scripts/smoke_test.py --wait 90 --hub-cert "$RUNNER_TEMP/hub.pem" --server-cert "$RUNNER_TEMP/server.pem"
 
       - name: Show the services' logs
         if: always()

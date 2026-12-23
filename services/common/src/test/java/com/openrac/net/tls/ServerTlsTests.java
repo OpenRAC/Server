@@ -2,6 +2,7 @@ package com.openrac.net.tls;
 
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
+import io.netty.channel.ChannelFutureListener;
 import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.embedded.EmbeddedChannel;
 import io.netty.handler.ssl.SslHandler;
@@ -111,6 +112,46 @@ public class ServerTlsTests {
             }
 
             Assertions.assertEquals(1, slots.availablePermits());
+        }
+
+        /** Keep the refusal inside the selected transport even for a fragmented first read. */
+        @Test
+        @DisplayName("An address refusal waits for TLS or a legacy prefix and flushes before close")
+        void testAddressRefusal() {
+            ServerTls tls = ServerTls.load(data);
+            for (boolean secure : new boolean[]{false, true}) {
+                Semaphore slots = new Semaphore(1);
+                EmbeddedChannel server = new EmbeddedChannel(new TlsDetector(tls.getContext(), slots, true, false));
+                EmbeddedChannel client = new EmbeddedChannel();
+                try {
+                    ServerTls.refuseWhenReady(server, () -> server.writeAndFlush(Unpooled.copyInt(0x0418))
+                            .addListener(ChannelFutureListener.CLOSE));
+                    Assertions.assertNull(server.readOutbound());
+                    if (secure) {
+                        client.pipeline().addLast(ServerTls.hubClient(tls).newHandler(client.alloc(), "localhost", 7177));
+                        transfer(client, server);
+                        transfer(server, client);
+                        transfer(client, server);
+                    } else {
+                        server.writeInbound(Unpooled.wrappedBuffer(new byte[]{0}));
+                        Assertions.assertNull(server.readOutbound());
+                        server.writeInbound(Unpooled.wrappedBuffer(new byte[]{1}));
+                    }
+                    transfer(server, client);
+                    ByteBuf frame = client.readInbound();
+                    Assertions.assertNotNull(frame);
+                    try {
+                        Assertions.assertEquals(0x0418, frame.readInt());
+                    } finally {
+                        frame.release();
+                    }
+                    Assertions.assertFalse(server.isOpen());
+                    Assertions.assertEquals(1, slots.availablePermits());
+                } finally {
+                    client.finishAndReleaseAll();
+                    server.finishAndReleaseAll();
+                }
+            }
         }
 
         @Test

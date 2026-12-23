@@ -34,7 +34,7 @@ public final class AdminService {
 
     /** Only a local observation may make a kick conditional. */
 
-    private record Pending(Admin.GameAction action, KickReason reason) {}
+    private record Pending(Admin.GameAction action, KickReason reason, boolean modern) {}
 
     /**
      * @param session Current player.
@@ -50,7 +50,7 @@ public final class AdminService {
     static Roles protectedRole(Session target) {
         Roles game = role(target);
         Roles web = RegionAdmin.policy().protection(target.getAccountId());
-        return game.compareTo(web) >= 0 ? game : web;
+        return game.strongest(web);
     }
 
     private static boolean permitted(Session actor, Session target, Admin.Operation op) {
@@ -127,7 +127,7 @@ public final class AdminService {
 
     public static void receive(Session actor, InputBuffer in) {
         int op = in.readUnsignedByte();
-        if (!actor.filters() || !AdmissionPolicy.secure(actor) || op >= Admin.Operation.values().length) throw new BufferUnderflowException();
+        if (!actor.filters() || !AdmissionPolicy.secure(actor) || op >= Admin.Operation.LOCAL_AUDIT.ordinal()) throw new BufferUnderflowException();
         Admin.Operation operation = Admin.Operation.values()[op];
         if (actor.adminProtocol() && operation != Admin.Operation.REPORT) throw new BufferUnderflowException();
         int id = in.readInt();
@@ -140,7 +140,7 @@ public final class AdminService {
             Party party = actor.getParty();
             List<Session> audience = party == null ? LobbyRooms.members(actor) : party.getMembers();
             Session target = audience.stream().filter(member -> member.getId() == id).findFirst().orElse(null);
-            List<Admin.Evidence> evidence = operation == Admin.Operation.REPORT ? actor.reports.match(id, in, System.currentTimeMillis()) : List.of();
+            List<Admin.Evidence> evidence = operation == Admin.Operation.REPORT ? actor.reports.match(id, in, com.openrac.utils.Clock.now()) : List.of();
             if (evidence != null && in.size() != 0) throw new BufferUnderflowException();
             // A receipt proves delivery even outside the sender's room.
             if (target == null && evidence != null && !evidence.isEmpty()) target = SessionRegistry.get(id);
@@ -162,8 +162,37 @@ public final class AdminService {
 
     private static boolean submit(Session actor, Session target, int id, Admin.Operation op, int seconds, String reason,
                                   List<Admin.Evidence> evidence, boolean ok) {
+        return submit(actor, target, id, op, seconds, reason, evidence, ok, false);
+    }
+
+    /** Managed menu sanctions wait for the same transaction as legacy actions. */
+
+    static boolean managed(Session actor, Session target, int kind, int minutes, String reason) {
+        // A managed region must fail closed while disconnected.
+        if (!HubController.moderates()) return false;
+
+        return submit(actor, target, target.getId(), Admin.Operation.values()[kind], minutes * 60, reason, List.of(), true, true);
+    }
+
+    /** Record region-only decisions without ever replaying them as hub mutations. */
+
+    static void audit(Session actor, Session target, String operation, String reason) {
+        if (!HubController.requiresAudit() || pending.size() >= 512) return;
+
+        // Code and case prefixes share the reason field's byte budget.
+        reason = Sanctions.clipped(reason, NetworkConstants.ACTION_REASON_BYTES);
+        String id = UUID.randomUUID().toString();
+        Admin.GameAction action = new Admin.GameAction(id, Admin.Operation.LOCAL_AUDIT, actor.getAccountId(), actor.getId(), role(actor),
+                target == null ? 0 : target.getAccountId(), target == null ? actor.getId() : target.getId(), Roles.PLAYER, operation,
+                actor.getParty() == null ? "" : actor.getParty().getCode(), 0, reason, List.of(), "OK");
+        pending.put(id, new Pending(action, null, false));
+        HubController.submit(action);
+    }
+
+    private static boolean submit(Session actor, Session target, int id, Admin.Operation op, int seconds, String reason,
+                                  List<Admin.Evidence> evidence, boolean ok, boolean modern) {
         // Never copy the client's reason into operational logs.
-        KickReason kick = ok && op == Admin.Operation.KICK ? actor.getParty().kickReason(actor, target) : null;
+        KickReason kick = ok && !modern && op == Admin.Operation.KICK ? actor.getParty().kickReason(actor, target) : null;
         Log.info("Moderation session=" + actor.getId() + " target=" + id + " action=" + op + " allowed=" + ok
                 + (kick == null ? "" : " reason=" + kick) + ".");
         // Record the observed state even when the native reason is generic.
@@ -187,7 +216,7 @@ public final class AdminService {
                 target == null ? 0 : target.getAccountId(), id, target == null ? Roles.PLAYER : role(target),
                 ok ? subject(op, target) : "", actor.getParty() == null ? "" : actor.getParty().getCode(), seconds, reason,
                 ok ? evidence : List.of(), ok ? "OK" : "DENIED");
-        pending.put(request, new Pending(action, kick));
+        pending.put(request, new Pending(action, kick, modern));
         HubController.submit(action);
         return true;
     }
@@ -209,9 +238,25 @@ public final class AdminService {
         Pending request = pending.remove(result.room());
         if (request == null) return;
         Admin.GameAction action = request.action();
+        // An audit acknowledgement never authorizes an action.
+        if (action.operation() == Admin.Operation.LOCAL_AUDIT) return;
+
         Session actor = SessionRegistry.get(action.session());
         if (actor == null || actor.getAccountId() != action.actor()) return;
         boolean accepted = action.decision().equals("OK") && (result.message().equals("OK") || result.message().equals("DUPLICATE"));
+        if (request.modern) {
+            // Recheck the exact member after the authorization round trip.
+            if (accepted && action.operation() == Admin.Operation.KICK) {
+                Session target = GameAdmin.target(actor, action.member());
+                String room = actor.getParty() == null ? "" : actor.getParty().getCode();
+                accepted = target != null && target.getAccountId() == action.target() && room.equals(action.room())
+                        && (GameAdmin.powers(actor, target) & 1 << ModerationStore.KICK) != 0;
+                if (accepted) GameAdmin.kick(actor, target, action.reason());
+            }
+
+            GameAdmin.receipt(actor, accepted);
+            return;
+        }
         if (accepted && action.operation() == Admin.Operation.KICK) {
             /* Search the original party, including seats waiting to resume. A late result
              * must never follow the target into another party or remove a replacement. */

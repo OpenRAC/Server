@@ -119,7 +119,7 @@ public final class Opcodes {
         ALREADY_PLAYING, // Another session needs signed consent to close.
         MODS, // Turn off mods before logging in.
         GAME_DATA, // The submitted match data differs.
-        ROOM_PASSWORD, POLICY_CHANGED, FILTERED, SECURE_ONLY, RESERVATION_EXPIRED;
+        ROOM_PASSWORD, POLICY_CHANGED, FILTERED, SECURE_ONLY, RESERVATION_EXPIRED, ADDRESS_LIMIT;
 
         /**
          * Resolves an error reason from its byte.
@@ -145,7 +145,8 @@ public final class Opcodes {
         RESULT, // Server reports a finished game for the history and stats.
 
         NAMES, // Name directory request and the pages answering it.
-        NAMES_CHANGED; // Hub tells subscribers the name directory changed.
+        NAMES_CHANGED, // Hub tells subscribers the name directory changed.
+        NAME_SNAPSHOT; // Empty request, then ordered signed checkpoint fragments.
 
         /**
          * Resolves a hub opcode from its byte.

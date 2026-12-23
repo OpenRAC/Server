@@ -10,7 +10,7 @@ public record EncryptedBlobStore(long version, String signed) {
         else {
             byte[] bytes = Base64.getDecoder().decode(command.value());
             // XChaCha20 nonce, nonempty ciphertext and authentication tag.
-            ProfileStore.require(bytes.length > 40 && bytes.length <= 12288, "quota");
+            ProfileStore.require(bytes.length > 40 && bytes.length <= 4096, "quota");
         }
         return new EncryptedBlobStore(command.version(), command.signed());
     }

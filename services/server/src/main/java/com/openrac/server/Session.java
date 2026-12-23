@@ -17,6 +17,8 @@ import com.openrac.server.hub.RegionAdmin;
 import com.openrac.server.hub.Telemetry;
 import com.openrac.net.limits.RateLimit;
 import com.openrac.net.packets.DiscRegion;
+import com.openrac.net.packets.Packets;
+import com.openrac.net.packets.model.GameModeration;
 import com.openrac.net.packets.model.OutgoingPacket;
 import com.openrac.net.packets.model.OutputBuffer;
 import com.openrac.net.packets.out.DataPacket;
@@ -34,6 +36,7 @@ import com.openrac.utils.logger.Log;
 import java.net.InetSocketAddress;
 import java.security.SecureRandom;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * A player's connection after its greeting: the session id the server assigned, the display name
@@ -61,6 +64,7 @@ public class Session {
             reply.writeShort((short) Constants.MAX_CLIENT_PROTOCOL);
         }
         send(reply);
+        publishVoiceMute();
     }
 
     /** @return Whether the client speaks versioned admission. */
@@ -119,6 +123,24 @@ public class Session {
     private final boolean keepsAlive; // This client sends TIME every few seconds.
     private volatile boolean away; // Its connection dropped and its slot waits for it.
     private volatile long awayAt; // Clock.now() of the drop.
+    private final AtomicLong activity = new AtomicLong();
+    private volatile long loads;
+
+    /** @return The number of map loads announced on this session. */
+    public long loads() {
+        return loads;
+    }
+
+    /** @return A change counter for traffic outside the data check. */
+    public long activity() {
+        return activity.get();
+    }
+
+    /** Records a check packet without counting it as other traffic. */
+    public void touchCheck() {
+        heardAt = Clock.now();
+    }
+
     private volatile long heardAt = Clock.now(); // Clock.now() of the last packet or datagram.
 
     private volatile String uiFamily; // The family whose screens it last asked for.
@@ -296,7 +318,8 @@ public class Session {
      */
 
     public void touch() {
-        heardAt = Clock.now();
+        activity.incrementAndGet();
+        touchCheck();
     }
 
     /**
@@ -312,6 +335,7 @@ public class Session {
     public boolean refreshLimits() {
         Admin.Limits before = limits;
         limits = Sanctions.refresh(this, before, RegionAdmin.policy().limits(accountId, playerKey, installId, channel.remoteAddress()));
+        if (limits.voice() != before.voice()) publishVoiceMute();
         // An unchanged policy refresh has no new sanctions to report.
         if (!before.equals(limits))
             Log.info("Sanctions session=" + id + " banned=" + limits.banned() + " chatMuted=" + chatMuted() + " voiceMuted=" + voiceMuted() + ".");
@@ -469,6 +493,11 @@ public class Session {
         return card;
     }
 
+    /** @return The offer bit acknowledging personalized Quick Match listings. */
+    public int quickOffer() {
+        return filters() && (extensions() & NetworkConstants.EXT_QUICK_MATCH) != 0 ? NetworkConstants.OFFER_QUICK_MATCH : 0;
+    }
+
     /**
      * @return Whether the client understands the integrity exchange.
      */
@@ -619,7 +648,9 @@ public class Session {
         // Retain the departing room until its leave has been recorded.
         if (this.party != null) Telemetry.event(Admin.Kind.LEAVE, this, this.party, "LEFT", 0);
 
+        boolean previousMute = this.party != null && this.party.muted(this, true);
         this.party = party;
+        if (previousMute || party != null && party.muted(this, true)) publishVoiceMute();
         metrics.roomSince = System.currentTimeMillis();
         if (party != null) Telemetry.event(Admin.Kind.JOIN, this, party, "JOINED", 0);
     }
@@ -654,6 +685,19 @@ public class Session {
 
     public void setVoiceMuted(boolean muted) {
         voiceMuted = muted;
+        publishVoiceMute();
+    }
+
+    /** Send the effective voice deadline on the reliable channel, including early lifts. */
+    public void publishVoiceMute() {
+        if (!adminProtocol() || (extensions & NetworkConstants.EXT_VOICE_MUTE) == 0) return;
+        Party room = party;
+        long until = limits.voice();
+        boolean indefinite = voiceMuted || until == Long.MAX_VALUE || room != null && room.muted(this, true);
+        int seconds = indefinite ? -1 : (int)Math.clamp((until - System.currentTimeMillis() + 999) / 1000, 0, Integer.MAX_VALUE);
+        OutgoingPacket state = new OutgoingPacket(Packets.GAME_ADMIN.ordinal(), GameModeration.Command.VOICE_MUTE.ordinal());
+        state.writeInt(seconds);
+        send(state);
     }
 
     /**
@@ -692,6 +736,7 @@ public class Session {
      */
 
     public void setLoadingUntil(long until) {
+        if (until > 0) loads++;
         this.loadingUntil = until;
     }
 

@@ -52,7 +52,7 @@ public final class Status extends IncomingPacket {
         if (ResultOutbox.current() != null) flags |= ServerDetails.RANKED;
         int admins = 0;
         for (Session session : SessionRegistry.members())
-            if (!session.isAway() && session.getChannel().isActive() && AdminService.role(session).compareTo(Roles.ADMIN) >= 0) admins++;
+            if (!session.isAway() && session.getChannel().isActive() && AdminService.role(session).rank() >= Roles.MODERATOR.rank()) admins++;
         return new ServerDetails(description, CAPACITY, modes, flags, admins);
     }
 

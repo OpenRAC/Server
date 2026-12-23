@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 
 /** Loads enforcement state on hub startup and after administrative mutations. */
 
@@ -29,6 +30,12 @@ public final class Policies {
      */
 
     public static Admin.Command command(Sql sql) {
+        return command(sql, false);
+    }
+
+    /** @param sql Policy source. @param memory Whether the hub lacks SQL. @return Hub policy. */
+
+    public static Admin.Command command(Sql sql, boolean memory) {
         long now = System.currentTimeMillis();
         List<Admin.Rule> rules = new ArrayList<>(sql.queryAll("SELECT target, subject, expires, server_scope, actor, reason FROM bans WHERE revoked IS NULL AND expires > ?",
                 row -> new Admin.Rule(PlayerKeys.hash(row.getString(1) + ":" + row.getString(2)), row.getLong(3), true, false, false, row.getString(4),
@@ -48,11 +55,33 @@ public final class Policies {
         Admin.Settings settings = sql.queryOne("SELECT motd, signups_open, maintenance, maintenance_message, max_players, max_rooms FROM admin_settings WHERE id = 1",
                 row -> new Admin.Settings(row.getString(1), row.getBoolean(2), row.getBoolean(3), row.getString(4), row.getInt(5), row.getInt(6)));
         Map<String, Roles> protections = new HashMap<>();
-        sql.queryAll("SELECT account_id, role_name FROM admin_roles WHERE role_name IN ('OWNER', 'ADMIN', 'MODERATOR')",
-                row -> Map.entry(PlayerKeys.hash("ACCOUNT:" + row.getLong(1)), "OWNER".equals(row.getString(2)) ? Roles.OWNER : Roles.ADMIN))
-                .forEach(entry -> protections.put(entry.getKey(), entry.getValue()));
-        Admin.Policy policy = new Admin.Policy(settings, rules, sql.queryAll("SELECT server_scope, account_id, role_name FROM server_roles",
-                row -> new Admin.Grant(row.getString(1), row.getLong(2), Roles.valueOf(row.getString(3)))), Map.copyOf(protections));
+        List<Admin.Grant> grants = new ArrayList<>(sql.queryAll("SELECT server_scope, account_id, role_name FROM server_roles",
+                row -> new Admin.Grant(row.getString(1), row.getLong(2), Roles.valueOf(row.getString(3)))));
+        sql.queryAll("""
+                SELECT r.account_id, r.role_name, p.scopes, p.expires FROM admin_roles r
+                LEFT JOIN staff_policy p ON p.account_id = r.account_id
+                WHERE r.role_name <> 'VIEWER' AND (p.expires IS NULL OR p.expires = 0 OR p.expires > ?)
+                """, row -> {
+            long id = row.getLong(1);
+            Roles role = Roles.valueOf(row.getString(2));
+            String scopes = row.getString(3);
+            // An existing panel-only operator has no gameplay appointment.
+            if (scopes == null) protections.put(PlayerKeys.hash("ACCOUNT:" + id), role);
+            else for (String scope : scopes.split(",", -1)) grants.add(new Admin.Grant(scope, id, role, row.getLong(4)));
+
+            return id;
+        }, now);
+        // Include viewers, old bans and indirect sanctions even without active restrictions.
+        Set<Long> retained = memory ? Set.copyOf(sql.queryAll("""
+                SELECT a.id FROM accounts a JOIN web_credentials w ON w.account_id = a.id
+                WHERE a.player_key IS NULL AND (
+                    EXISTS (SELECT 1 FROM admin_roles WHERE account_id = a.id)
+                    OR EXISTS (SELECT 1 FROM server_roles WHERE account_id = a.id)
+                    OR EXISTS (SELECT 1 FROM bans WHERE target = 'ACCOUNT' AND subject = CAST(a.id AS VARCHAR))
+                    OR EXISTS (SELECT 1 FROM sanction_accounts WHERE account_id = a.id)
+                    OR EXISTS (SELECT 1 FROM verified_rankings WHERE account_id = a.id))
+                """, row -> row.getLong(1))) : Set.of();
+        Admin.Policy policy = new Admin.Policy(settings, rules, List.copyOf(grants), Map.copyOf(protections), retained);
         return new Admin.Command(0, Admin.Action.POLICY, 0, "", 0, candidates, policy);
     }
 }

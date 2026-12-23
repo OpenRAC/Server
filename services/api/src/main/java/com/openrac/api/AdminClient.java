@@ -22,6 +22,7 @@ import com.openrac.net.packets.model.InputBuffer;
 import com.openrac.net.packets.out.AdminPacket;
 import com.openrac.net.tls.ServerTls;
 
+import java.nio.BufferUnderflowException;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.TimeUnit;
@@ -100,6 +101,48 @@ final class AdminClient implements HubLink {
         return receive(Admin.Menus.class);
     }
 
+    /** @return The current hub's private, short-lived network key. */
+
+    @Override
+    public synchronized String networkKey() {
+        connect();
+        // An older hub can still serve the panel.
+        if (handler.ready.networkKey.isEmpty()) throw Problem.unavailable();
+
+        return handler.ready.networkKey;
+    }
+
+    /** Send only to a hub advertising the signed removal operation. */
+    synchronized String removeName(Admin.RemoveName request) {
+        connect();
+        if ((handler.ready.features & Admin.READY_REMOVE_NAME) == 0) return "UNSUPPORTED";
+        handler.expected = Admin.Reply.class;
+        AdminPacket.send(channel, Admin.Op.REMOVE_NAME, request);
+        return receive(Admin.Reply.class).result();
+    }
+
+    static final ScopedValue<String> source = ScopedValue.newInstance();
+
+    /** @param request Authenticated player operation. @return Directory result. */
+
+    @Override
+    public synchronized Admin.WebReply web(Admin.WebRequest request) {
+        connect();
+        handler.expected = Admin.WebReply.class;
+        AdminPacket.send(channel, Admin.Op.WEB, withSource(request, handler.ready.features));
+        return receive(Admin.WebReply.class);
+    }
+
+    /** Only negotiated social writes carry the API's trusted transport address. */
+    static Admin.WebRequest withSource(Admin.WebRequest request, int features) {
+        if ((features & Admin.READY_SOCIAL_ADDRESS) == 0) return request;
+        return switch (request.operation()) {
+            case INVITE, ACCEPT, REMOVE, UNBLOCK, LEAVE ->
+                    new Admin.WebRequest(request.operation(), request.account(), request.peer(), source.orElse(""), request.proof());
+            default -> request;
+        };
+    }
+
     /** A broken link is replaced on the next poll, never mid-command. */
 
     @Override
@@ -169,6 +212,23 @@ final class AdminClient implements HubLink {
         throw Problem.unavailable();
     }
 
+    /** Earlier hubs sent nothing, just the flags or just the network key. */
+
+    static final class Ready {
+        final String networkKey;
+        final int features;
+
+        Ready(InputBuffer payload) {
+            // A lone byte is always the capability mask.
+            if (payload.size() > 1) {
+                networkKey = payload.readStrictString(64);
+                if (!PlayerKeys.valid(networkKey) || payload.size() > 1) throw new BufferUnderflowException();
+            } else networkKey = "";
+
+            features = payload.size() == 1 ? payload.readUnsignedByte() : 0;
+        }
+    }
+
     /** Each reconnect gets its own queue and one signing opportunity. */
 
     private final class Handler extends PacketHandler {
@@ -176,6 +236,7 @@ final class AdminClient implements HubLink {
         private final ArrayBlockingQueue<Object> responses = new ArrayBlockingQueue<>(1);
         private volatile Class<?> expected;
         private boolean signed;
+        private Ready ready;
 
         /** @param context Lost channel. */
 
@@ -206,8 +267,10 @@ final class AdminClient implements HubLink {
                 signed = true;
                 String proof = identity.sign((Admin.DOMAIN + nonce).getBytes(StandardCharsets.UTF_8));
                 context.writeAndFlush(new AdminPacket(Admin.Op.PROOF, identity.publicKey(), proof));
-            } else if (signed && expected == null && op == Admin.Op.READY) responses.offer(op);
-            else if (signed && expected != null && op == Admin.Op.RESPONSE) {
+            } else if (signed && ready == null && op == Admin.Op.READY) {
+                ready = new Ready(payload);
+                responses.offer(op);
+            } else if (signed && expected != null && op == Admin.Op.RESPONSE) {
                 Object response = reader.read(payload, expected, Admin.SNAPSHOT_BYTES);
                 if (response != null) responses.offer(response);
             } else context.close();

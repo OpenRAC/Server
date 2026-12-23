@@ -4,8 +4,10 @@ import com.openrac.hub.accounts.identity.NameLog;
 import com.openrac.hub.home.HomeStorage;
 import com.openrac.hub.accounts.identity.Profile;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.function.LongPredicate;
 
 /**
  * Where the hub keeps accounts and their sessions. Every call may block, so the hub only makes them
@@ -13,6 +15,35 @@ import java.util.List;
  */
 
 public interface AccountStore {
+    Duration RESERVATION = Duration.ofDays(60);
+    int RESERVATION_BATCH = 32;
+
+    /** @param now Hub time. @param bound Signed accounts, including clan members. @return Released spellings. */
+
+    List<String> expireReservations(Instant now, LongPredicate bound);
+
+    /** A released website name stays unavailable through the normal grace period. */
+
+    record Hold(String name, long account, long until) {}
+
+    /** @return Website names still subject to cooldown. */
+
+    List<Hold> holds();
+
+    /** @param name Reserved spelling. @param hash Website credential only. @return The new account. */
+
+    Account register(String name, String hash);
+
+    /** @param hold Previous spelling. @param next New spelling, empty for deletion.
+     * @param session Digest of the current session. @param verifier Digest of the checked hash for deletion.
+     */
+
+    void release(Hold hold, String next, String session, String verifier);
+
+    /** @param id Unbound numeric identity. @return The hash usable for migration only. */
+
+    String binding(long id);
+
     /** Private state lives as long as this account database. */
     HomeStorage homes();
 
@@ -56,6 +87,18 @@ public interface AccountStore {
      */
 
     void commit(Profile profile, long sequence, String entry);
+
+    /**
+     * Commit a first binding under the same directory lock as password changes.
+     * @param profile First named revision.
+     * @param sequence Journal position.
+     * @param entry Signed entry.
+     * @param verifier Website verifier checked before the transaction.
+     */
+
+    default void bind(Profile profile, long sequence, String entry, String verifier) {
+        commit(profile, sequence, entry);
+    }
 
     /**
      * @param name An account name, in any case.

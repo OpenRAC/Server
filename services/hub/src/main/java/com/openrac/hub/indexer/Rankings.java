@@ -1,5 +1,6 @@
 package com.openrac.hub.indexer;
 
+import com.openrac.hub.accounts.identity.Profile;
 import com.openrac.hub.stats.StatsStore.LadderPage;
 import com.openrac.hub.stats.StatsStore.LadderRow;
 import com.openrac.hub.stats.StatsStore.Position;
@@ -35,8 +36,24 @@ public final class Rankings {
 
     private record Pair(long player, long opponent) {}
     private final Map<Pair, Integer> repeats = new HashMap<>();
+    private final Map<Pair, Integer> otherModes = new HashMap<>();
+    private int mode = -1;
     private final Map<Long, Rank> ranks = new HashMap<>();
+    // Twice the least common multiple of 1 through 23 opponents.
+    private static final long WIN = 10_708_457_760L;
+    private final Map<Long, Long> fractions = new HashMap<>();
     private Match last;
+
+    /** Freeze opponent age at match end, independent of delivery or rebuild time. */
+    public static int youngSlots(Match match, Function<String, Profile> profiles) {
+        int bits = 0;
+        for (Row row : match.roster()) {
+            if (row.seat().account() == 0) continue;
+            Profile profile = profiles.apply(row.seat().root());
+            if (profile != null && profile.younger(match.end() / 1000, 7 * 86400)) bits |= 1 << row.seat().slot();
+        }
+        return bits;
+    }
 
     /** Derived ladder totals for one verified account. */
 
@@ -70,8 +87,19 @@ public final class Rankings {
      */
 
     public static Rankings rebuild(Collection<Match> history) {
+        return rebuild(history, ignored -> 0);
+    }
+
+    /** A missing mask identifies a result accepted under the original rules. */
+    public static Rankings rebuild(Collection<Match> history, Function<Match, Integer> masks) {
+        return rebuild(history, masks, -1);
+    }
+
+    /** Count opponents across all modes even when displaying a single game mode. */
+    public static Rankings rebuild(Collection<Match> history, Function<Match, Integer> masks, int mode) {
         Rankings result = new Rankings();
-        history.stream().sorted(ORDER).forEach(result::append);
+        result.mode = mode;
+        history.stream().sorted(ORDER).forEach(match -> result.append(match, masks.apply(match)));
         return result;
     }
 
@@ -91,9 +119,13 @@ public final class Rankings {
     }
 
     /** Returns only the accounts whose rows need writing in the caller's transaction. */
-    public Set<Long> append(Match match) {
+    public Set<Long> append(Match match, Integer young) {
         if (!ordered(match)) throw new IllegalArgumentException("out of order");
-        if (last != null && last.end() / 86_400_000 != match.end() / 86_400_000) repeats.clear();
+        if (last != null && last.end() / 86_400_000 != match.end() / 86_400_000) {
+            repeats.clear();
+            otherModes.clear();
+        }
+        boolean include = mode < 0 || mode == match.mode();
         last = match;
         Set<Long> changed = new HashSet<>();
         for (Row row : match.roster()) {
@@ -101,21 +133,34 @@ public final class Rankings {
             if (account == 0 || row.played() < 10_000) continue;
             Rank prior = ranks.getOrDefault(account, new Rank(row.seat().root(), 0, 0, 0, 0, 0, 0, 0, 0));
             boolean finished = match.complete() && eligible(row, match);
-            int opponents = 0, weight = 0;
+            int opponents = 0, weight = 0, halves = 0;
             if (finished) {
                 for (Row other : match.roster()) {
                     if (!eligible(other, match) || row.seat().side() == other.seat().side()) continue;
-                    int count = repeats.merge(new Pair(account, other.seat().account()), 1, Integer::sum);
-                    weight += count == 1 ? 100 : count == 2 ? 25 : 0;
+                    Pair pair = new Pair(account, other.seat().account());
+                    if (!include) {
+                        otherModes.merge(pair, 1, Integer::sum);
+                        continue;
+                    }
+                    int count = repeats.merge(pair, 1, Integer::sum);
+                    // Historical mode boards counted only matches in that mode.
+                    if (young != null && mode >= 0) count += otherModes.getOrDefault(pair, 0);
+                    int age = young != null && (young & (1 << other.seat().slot())) != 0 ? 1 : 2;
+                    weight += age * (count == 1 ? 100 : count == 2 || young != null ? 25 : 0);
+                    if (young == null || count <= 2) halves += age;
                     opponents++;
                 }
             }
+            if (!include) continue;
             boolean win = finished && opponents > 0 && row.seat().side() == match.winner();
-            int gain = opponents == 0 ? 0 : (win ? 100 : match.winner() == -1 ? 40 : 10) * weight / (100 * opponents);
+            int gain = opponents == 0 ? 0 : (win ? 100 : match.winner() == -1 ? 40 : 10) * weight / (200 * opponents);
+            long credit = fractions.getOrDefault(account, 0L);
+            if (win) credit += WIN / (2 * opponents) * halves;
+            fractions.put(account, credit % WIN);
             boolean quitHost = row.state() == Participation.LEFT && match.hosts().stream().anyMatch(h -> h.client() == row.seat().client());
             int points = (int) Math.clamp((long) prior.points + gain - (quitHost ? 10 : 0), 0, Integer.MAX_VALUE);
             ranks.put(account, new Rank(row.seat().root(), points, prior.games + (finished && opponents > 0 ? 1 : 0),
-                    prior.wins + (win ? 1 : 0), prior.kills + row.score().kills(), prior.deaths + row.score().deaths(),
+                    prior.wins + (int) (credit / WIN), prior.kills + row.score().kills(), prior.deaths + row.score().deaths(),
                     prior.suicides + row.score().suicides(), prior.partials + (finished && opponents > 0 ? 0 : 1), prior.played + row.played()));
             changed.add(account);
         }

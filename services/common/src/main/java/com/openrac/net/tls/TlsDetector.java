@@ -34,6 +34,7 @@ final class TlsDetector extends ByteToMessageDecoder {
 
     private ScheduledFuture<?> deadline;
     private boolean refused;
+    Runnable refusal;
 
     /**
      * @param context The listener's shared TLS context.
@@ -93,6 +94,7 @@ final class TlsDetector extends ByteToMessageDecoder {
                 release();
                 // The packet handlers log errors for failed handshakes.
                 if (result.isSuccess()) {
+                    if (refusal != null) refusal.run();
                     // TLS 1.3 completes one round trip after ClientHello.
                     ctx.channel().attr(ServerTls.handshakeMillis).set((int) TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
                     Log.info(ctx.channel().id().asShortText() + " negotiated " + tls.engine().getSession().getProtocol() + ".");
@@ -107,6 +109,11 @@ final class TlsDetector extends ByteToMessageDecoder {
         // Legacy traffic bypasses TLS only by explicit listener policy.
         if (allowPlain) {
             release();
+            if (refusal != null) {
+                refused = true;
+                refusal.run();
+                return;
+            }
             ctx.pipeline().remove(this);
             return;
         }

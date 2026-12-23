@@ -142,6 +142,8 @@ public class Hub {
 
         sweeper.scheduleWithFixedDelay(() -> ServerController.sweep(Clock.now()), 1, 1, TimeUnit.SECONDS);
         sweeper.scheduleWithFixedDelay(() -> Background.run("replicate homes", AccountController.directory()::replicate), 5, 30, TimeUnit.SECONDS);
+        sweeper.scheduleWithFixedDelay(() -> Background.run("expire website names",
+                () -> AccountController.directory().expireReservations(java.time.Instant.now())), 1, 60, TimeUnit.SECONDS);
         sweeper.scheduleWithFixedDelay(AccountController::sweep, Constants.LOGIN_WINDOW_SECONDS, Constants.LOGIN_WINDOW_SECONDS, TimeUnit.SECONDS);
         sweeper.scheduleWithFixedDelay(() -> Background.run("export names", () -> NameArchive.export(names)), 0, 1, TimeUnit.HOURS);
 

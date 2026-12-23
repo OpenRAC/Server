@@ -22,6 +22,7 @@ import java.util.*;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BiConsumer;
+import java.util.function.LongSupplier;
 
 /**
  * Runs under the Directory writer lock. Device edits and administrative decisions
@@ -30,9 +31,12 @@ import java.util.function.BiConsumer;
  */
 public final class ProfileStore {
     static final Gson json = new GsonBuilder().disableHtmlEscaping().create();
+    public final SocialLimits limits = new SocialLimits();
     private final ServerKey key;
     private final NameLog log;
     private final HomeStorage storage;
+    private final HomeQuota quota;
+    private final LongSupplier ticks;
     private final String address;
     private final Set<String> destinations;
     private final Set<String> authorities;
@@ -93,7 +97,7 @@ public final class ProfileStore {
         Set<String> blocks = new LinkedHashSet<>();
         Inbox inbox = new Inbox();
         boolean visible;
-        long lastSent;
+        transient long nextSend;
         Clan clan;
         String tag = "";
         Map<String, Long> outgoing = new LinkedHashMap<>();
@@ -121,11 +125,20 @@ public final class ProfileStore {
      */
 
     public ProfileStore(ServerKey key, NameLog log, HomeStorage storage) {
-        this(key, log, storage, Environment.getString("HOME_ADDRESS", ""),
-                endpoints(Environment.getString("HOME_MIRRORS", "")), endpoints(Environment.getString("HOME_AUTHORITIES", "")));
+        this(key, log, storage, com.openrac.utils.Clock::now);
     }
 
-    ProfileStore(ServerKey key, NameLog log, HomeStorage storage, String address, Set<String> destinations, Set<String> authorities) {
+    /** The invitation quota uses elapsed milliseconds, independent of signed expiry times. */
+    public ProfileStore(ServerKey key, NameLog log, HomeStorage storage, LongSupplier ticks) {
+        this(key, log, storage, Environment.getString("HOME_ADDRESS", ""),
+                endpoints(Environment.getString("HOME_MIRRORS", "")), endpoints(Environment.getString("HOME_AUTHORITIES", "")),
+                Environment.getInt("HOME_MAX_PLAYERS", 100000), Environment.getBoolean("HOME_LOCAL_ONLY", false), ticks);
+    }
+
+    ProfileStore(ServerKey key, NameLog log, HomeStorage storage, String address, Set<String> destinations, Set<String> authorities,
+                 int maximum, boolean local, LongSupplier ticks) {
+        this.ticks = ticks;
+        quota = new HomeQuota(log, maximum, local);
         this.key = key;
         this.log = log;
         this.storage = storage;
@@ -133,6 +146,7 @@ public final class ProfileStore {
         this.destinations = destinations;
         this.authorities = authorities;
         storage.load(key, (slot, text) -> {
+            quota.remember(slot.substring(slot.lastIndexOf('/') + 1));
             if (slot.contains("/")) mirrors.put(slot, text);
             else {
                 State state = json.fromJson(text, State.class);
@@ -161,11 +175,22 @@ public final class ProfileStore {
         State edit(String root) {
             return changes.computeIfAbsent(root, id -> {
                 State previous = players.get(id);
-                return previous == null ? new State() : json.fromJson(json.toJson(previous), State.class);
+                if (previous == null) return new State();
+                State copy = json.fromJson(json.toJson(previous), State.class);
+                copy.nextSend = previous.nextSend;
+                return copy;
             });
         }
 
+        /** Only a committed transaction spends this player's invitation slot. */
+        void invite(State own) {
+            long now = ticks.getAsLong();
+            require(now >= own.nextSend, "quota");
+            own.nextSend = now + 5000;
+        }
+
         void commit() {
+            require(quota.fits(changes.keySet()), "quota");
             Map<String, String> rows = new HashMap<>();
             changes.forEach((root, state) -> {
                 state.revision++;
@@ -174,6 +199,7 @@ public final class ProfileStore {
                 rows.put(root, json.toJson(state));
             });
             storage.save(rows);
+            changes.keySet().forEach(quota::remember);
             players.putAll(changes);
             changes.forEach((root, state) -> {
                 if (!state.pending.isEmpty()) dirty.add(root);
@@ -203,6 +229,7 @@ public final class ProfileStore {
             } catch (IllegalArgumentException unbound) {
                 continue;
             }
+            if (left.equals(right) || !quota.fits(Set.of(left, right))) continue;
             State previous = players.get(left);
             if (previous != null && previous.imported.contains(right)) continue;
             Transaction tx = new Transaction();
@@ -319,6 +346,85 @@ public final class ProfileStore {
             // Cancellation requires an ordered identity change in Directory.
             case CANCEL_RECOVERY -> throw new IllegalArgumentException("invalid");
         };
+    }
+
+    /** @param request Website session operation. @param now Hub second. @return Private view or public clans. */
+
+    public synchronized Admin.WebReply web(Admin.WebRequest request, long now) {
+        // Only public clan rosters can be read without a player.
+        if (request.operation() == Admin.WebOp.CLANS) {
+            List<Admin.WebClan> clans = players.entrySet().stream()
+                    .filter(e -> e.getValue().clan != null && e.getKey().equals(e.getValue().clan.leader))
+                    .map(e -> webClan(e.getValue())).toList();
+            return new Admin.WebReply("ok", 0, List.of(), Map.of(), List.of(), clans);
+        }
+
+        Profile account = log.lookup("#" + request.account());
+        String root = account.root();
+        reconcile(root);
+        State state = players.getOrDefault(root, new State());
+        // A read must not advance the home revision.
+        if (request.operation() == Admin.WebOp.HOME) {
+            Map<Long, String> friends = new LinkedHashMap<>();
+            state.friends.keySet().forEach(peer -> contact(friends, peer, "accepted"));
+            state.outgoing.forEach((peer, until) -> {
+                // Expired requests no longer authorize acceptance.
+                if (until > now) contact(friends, peer, "outgoing");
+            });
+            state.inbox.items.values().stream().filter(item -> item.kind().equals("invite") && item.expires() > now)
+                    .forEach(item -> contact(friends, item.from(), "incoming"));
+            List<Long> blocks = state.blocks.stream().map(log::profile).filter(Objects::nonNull).filter(p -> p.id() > 0).map(Profile::id).toList();
+            return new Admin.WebReply("ok", account.id(), List.copyOf(account.devices()), friends, blocks,
+                    state.clan == null ? List.of() : List.of(webClan(state)));
+        }
+
+        limits.take("write", root, request.value(), now, 30);
+        Transaction tx = new Transaction();
+        State own = tx.edit(root);
+        // Clan departure has no peer and uses normal succession.
+        if (request.operation() == Admin.WebOp.LEAVE) {
+            require(own.clan != null, "missing");
+            Clans.leave(tx, root, own.clan);
+        } else {
+            String peer = log.lookup("#" + request.peer()).root();
+            require(!root.equals(peer), "owner");
+            String action = switch (request.operation()) {
+                case REMOVE -> "revoke";
+                case INVITE -> "invite";
+                case ACCEPT -> "accept";
+                case UNBLOCK -> "unblock";
+                default -> throw new IllegalArgumentException("invalid");
+            };
+            String value = peer;
+            // Match the game's invitation lifetime.
+            if (action.equals("invite")) value += "," + (now + 7 * 86400);
+            else if (action.equals("accept")) {
+                Inbox.Message item = own.inbox.items.get("invite" + peer);
+                require(item != null, "missing");
+                value = item.id();
+            }
+
+            String ticket = "web:" + UUID.randomUUID();
+            apply(new Command(root, "", action, own.revision + 1, value, ticket), account, own, tx, now);
+        }
+
+        tx.commit();
+        return new Admin.WebReply("ok", account.id());
+    }
+
+    /** Omit unclaimed and remote roots without a numeric player. */
+
+    private void contact(Map<Long, String> friends, String root, String status) {
+        Profile player = log.profile(root);
+        // An offline portable proof need not have a local profile.
+        if (player != null && player.id() > 0 && !player.deleted()) friends.put(player.id(), status);
+    }
+
+    /** Keep inboxes, leader keys and notices out of public clan data. */
+
+    private Admin.WebClan webClan(State state) {
+        Clan clan = state.clan;
+        return new Admin.WebClan(clan.id, clan.name, state.tag, describe(clan).members());
     }
 
     /**
@@ -480,14 +586,24 @@ public final class ProfileStore {
     /** Existing ACCOUNT/IDENTITY framing, with a separate signed domain for social commands. */
     public synchronized String request(String request, long now, BiConsumer<String, String> journal) {
         require(request.length() <= 31500 && request.matches("[ -~]+"), "invalid");
-        if (request.startsWith("lookup:")) return info(log.lookup(request.substring(7)), now);
-        if (request.startsWith("publish:")) return Relocation.publish(request.substring(8), mirrors, storage);
+        if (request.startsWith("lookup:")) {
+            Profile account = log.lookup(request.substring(7));
+            State local = players.get(account.root());
+            if (local != null && !local.recovery.backup.isEmpty()) limits.backup(account.root(), now);
+            return info(account, now);
+        }
+        if (request.startsWith("publish:")) {
+            String root = Relocation.publish(request.substring(8), mirrors, storage, id -> foreign(id, now));
+            quota.remember(root);
+            return "ok";
+        }
         if (request.equals("features")) return "4," + key.publicKey() + "," + now;
         if (request.startsWith("move:")) {
             Relocation.Route route = Relocation.read(request.substring(5));
             Profile account = log.lookup(route.root());
             require(key.publicKey().equals(route.hub()) && account.devices().contains(route.device())
                     && (address.isEmpty() || address.equals(route.address())), "owner");
+            limits.write(route.root(), now);
             Transaction tx = new Transaction();
             State own = tx.edit(route.root());
             require(own.revision < route.version() && account.waitState().candidate().isEmpty(), "stale");
@@ -508,10 +624,18 @@ public final class ProfileStore {
             throw new IllegalArgumentException("missing");
         }
         if (request.startsWith("openrac-mirror-v1|")) {
-            Replication.receive(request, authorities, address, mirrors, storage);
+            String root = Replication.receive(request, authorities, address, mirrors, storage, id -> foreign(id, now));
+            quota.remember(root);
             return "ok";
         }
-        if (request.startsWith("copy:")) return mirrors.getOrDefault(request.substring(5), "missing");
+        if (request.startsWith("copy:")) {
+            String copy = mirrors.getOrDefault(request.substring(5), "missing");
+            if (copy.startsWith("openrac-mirror-v1|")) {
+                Replication.Image image = Replication.read(copy);
+                if (!image.backup().isEmpty()) limits.backup(image.root(), now);
+            }
+            return copy;
+        }
         String[] f = request.split("\\|", -1);
         require(f.length >= 2 && PlayerKeys.valid(f[1]), "invalid");
         if (f.length == 7 && f[3].equals("visit"))
@@ -522,16 +646,19 @@ public final class ProfileStore {
         if (f[0].equals("openrac-recovery-v1") || f[0].equals("openrac-finish-v1")) {
             boolean begin = f[0].equals("openrac-recovery-v1");
             String candidate = begin ? state.recovery.verify(f, account, state, log, now) : Recovery.finish(f, account, now);
+            limits.write(account.root(), now);
             journal.accept(begin ? "pending" : "replace", candidate);
             return info(log.profile(account.root()), now);
         }
         Command command = Command.parse(request, f);
         require(account.devices().contains(command.author), "owner");
+        if (command.action.equals("receipt")) limits.write(command.root, now);
         if (command.action.equals("rank") || command.action.equals("receipt"))
             return PlayerIndex.request(command, account.id(), now);
         if (Set.of("details", "proof", "pulse").contains(command.action)) {
             require(Math.abs(now - command.version) <= 90, "expired");
             if (command.action.equals("pulse")) {
+                limits.write(command.root, now);
                 presence.pulse(command.root, state.visible, now, command.value);
                 return view(state, now);
             }
@@ -558,6 +685,7 @@ public final class ProfileStore {
             if (command.action.equals("poll")) presence.poll(command.root, state.visible, now);
             return view(state, now);
         }
+        limits.write(command.root, now);
         if (command.version != state.revision + 1) {
             if (!command.action.equals("visible"))
                 Log.debug("home stale account=" + account.id() + " revision=" + state.revision);
@@ -566,6 +694,8 @@ public final class ProfileStore {
         Transaction tx = new Transaction();
         State own = tx.edit(account.root());
         apply(command, account, own, tx, now);
+        if (Set.of("profile", "blob", "clear", "backup").contains(command.action))
+            HomeQuota.profile(own.profile, own.blob.signed(), own.recovery.backup);
         tx.commit();
         if (!own.visible) presence.poll(account.root(), false, now);
         if (!command.action.equals("visible"))
@@ -573,20 +703,31 @@ public final class ProfileStore {
         return view(own, now);
     }
 
+    private void foreign(String root, long now) {
+        limits.write(root, now);
+        quota.foreign(root);
+    }
+
     private String certificate(String saved, String signed) {
         return saved == null || saved.isEmpty() ? log.certificate(signed.split("\\|", -1)[2]) : saved;
     }
 
+    /** Validate the public name and ordered home endpoints before applying server policy. */
+    static List<String> profileHomes(String value, String display) {
+        String[] data = value.split(";", -1);
+        require(data.length == 2 && data[0].equals(HexFormat.of().formatHex(display.getBytes(StandardCharsets.US_ASCII))), "owner");
+        List<String> homes = List.of(data[1].split(",", -1));
+        require(homes.size() <= 3 && new HashSet<>(homes).size() == homes.size(), "quota");
+        for (String endpoint : homes) validateEndpoint(endpoint);
+        return homes;
+    }
+
     private void apply(Command c, Profile account, State own, Transaction tx, long now) {
-        require(c.action.equals("blob") || c.action.equals("pair") || c.signed.length() <= 4096, "quota");
+        require(c.action.equals("pair") || c.signed.length() <= 4096, "quota");
         switch (c.action) {
             case "pair" -> Relocation.restore(c, own, now);
             case "profile" -> {
-                String[] data = c.value.split(";", -1);
-                require(data.length == 2 && data[0].equals(HexFormat.of().formatHex(account.display().getBytes(StandardCharsets.US_ASCII))), "owner");
-                List<String> homes = List.of(data[1].split(",", -1));
-                require(homes.size() <= 3 && new HashSet<>(homes).size() == homes.size(), "quota");
-                for (String endpoint : homes) validateEndpoint(endpoint);
+                List<String> homes = profileHomes(c.value, account.display());
                 require((address.isEmpty() ? homes.size() == 1 : homes.getFirst().equals(address))
                         && destinations.containsAll(secondaries(homes)), "home");
                 own.pending.addAll(secondaries(own.homes));
@@ -617,7 +758,9 @@ public final class ProfileStore {
                 } else {
                     require(item.kind().equals("invite") && !own.friends.containsKey(item.from()), "invalid");
                     require(own.friends.size() < 32 && other.friends.size() < 32, "quota");
-                    Pair pair = new Pair(now, item.signed(), c.signed, certificate(approval, item.signed()), log.certificate(c.author));
+                    // Website consent grants local friendship without portable device signatures.
+                    Pair pair = c.author.isEmpty() || item.signed().startsWith("web:") ? new Pair(now, "", "")
+                            : new Pair(now, item.signed(), c.signed, certificate(approval, item.signed()), log.certificate(c.author));
                     own.outgoing.remove(item.from());
                     other.approval.remove(c.root);
                     own.friends.put(item.from(), pair);
@@ -680,7 +823,7 @@ public final class ProfileStore {
         require(!peer.equals(c.root) && !own.blocks.contains(peer), "owner");
         State target = tx.edit(peer);
         require(!target.blocks.contains(c.root), "owner");
-        require(own.lastSent == 0 || now >= own.lastSent + 5, "quota");
+        tx.invite(own);
         String text = "";
         if (join) {
             require(own.friends.containsKey(peer) && mutual(c.root, peer), "owner");
@@ -703,10 +846,10 @@ public final class ProfileStore {
             own.outgoing.put(peer, Long.parseLong(data[1]));
             target.approval.keySet().removeIf(id -> !target.inbox.items.containsKey("invite" + id)
                     || target.inbox.items.get("invite" + id).expires() <= now);
-            target.approval.put(c.root, log.certificate(c.author));
+            // Only device invitations carry a delegation certificate.
+            if (!c.author.isEmpty()) target.approval.put(c.root, log.certificate(c.author));
         }
         target.inbox.send(c, text, now, Long.parseLong(data[1]));
-        own.lastSent = now;
     }
 
     private static void unlink(State state, String root) {

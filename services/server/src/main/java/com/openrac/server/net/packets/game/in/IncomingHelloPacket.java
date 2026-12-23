@@ -33,12 +33,19 @@ import com.openrac.utils.logger.Log;
  */
 
 public class IncomingHelloPacket extends IncomingPacket {
+    private final boolean required;
+
+    IncomingHelloPacket(boolean required) {
+        super(false);
+        this.required = required;
+    }
+
     /**
      * Creates the packet; the greeting is the one packet that needs no session.
      */
 
     public IncomingHelloPacket() {
-        super(false);
+        this(Constants.REQUIRE_INTEGRITY);
     }
 
     /**
@@ -104,6 +111,12 @@ public class IncomingHelloPacket extends IncomingPacket {
             return;
         }
 
+        if (required && protocol == Constants.CURRENT_PROTOCOL && (features & NetworkConstants.CLIENT_INTEGRITY) == 0) {
+            connection.getChannel().writeAndFlush(new ErrorPacket(Opcodes.Error.GAME_DATA, Constants.CHECK_REQUIRED))
+                    .addListener(ChannelFutureListener.CLOSE);
+            return;
+        }
+
         ServerKey key = ServerKeys.forChannel(connection.getChannel());
         int keyFeature = Login.feature(connection.getChannel(), key, features);
 
@@ -123,8 +136,8 @@ public class IncomingHelloPacket extends IncomingPacket {
         // Servers without key login also support public rooms, observations and probes.
         session.setExtensions(keyFeature != 0 ? extensions : extensions & (NetworkConstants.EXT_PING
                 | NetworkConstants.EXT_ROOMS | NetworkConstants.EXT_INVITES | NetworkConstants.EXT_FILTERS
-                | NetworkConstants.EXT_ADMIN | NetworkConstants.EXT_FAIRPLAY | NetworkConstants.EXT_NOTICES
-                | NetworkConstants.EXT_SCORE_PING));
+                | NetworkConstants.EXT_ADMIN | NetworkConstants.EXT_MODERATOR | NetworkConstants.EXT_FAIRPLAY | NetworkConstants.EXT_NOTICES
+                | NetworkConstants.EXT_SCORE_PING | NetworkConstants.EXT_VOICE_MUTE | NetworkConstants.EXT_QUICK_MATCH));
         connection.setSession(session);
 
         Log.info("Session " + session.getId() + " (" + name + ", version " + version + ", protocol " + protocol + ", " + region + ", width " + width
@@ -145,7 +158,7 @@ public class IncomingHelloPacket extends IncomingPacket {
             session.enableChat(keyFeature != 0);
             if ((session.social.offer(session) & NetworkConstants.OFFER_RECONNECT) != 0) session.allowReconnect();
             offer.writeUnsignedByte(NetworkConstants.OFFER_CHAT | (filters ? NetworkConstants.OFFER_FILTERS : 0)
-                    | session.social.offer(session)
+                    | session.social.offer(session) | session.quickOffer()
                     | (notices ? NetworkConstants.OFFER_NOTICES : 0)
                     | (Status.settings().locked() ? NetworkConstants.OFFER_LOCKED : 0));
         }

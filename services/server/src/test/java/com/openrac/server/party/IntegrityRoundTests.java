@@ -13,6 +13,7 @@ import com.openrac.net.packets.Opcodes;
 import com.openrac.net.packets.Packets;
 import com.openrac.net.packets.model.InputBuffer;
 import com.openrac.net.packets.model.OutgoingPacket;
+import com.openrac.server.Constants;
 import com.openrac.server.Session;
 import com.openrac.server.relay.RelayFrame;
 import com.openrac.utils.Clock;
@@ -41,6 +42,8 @@ class IntegrityRoundTests {
         int number;
         byte[] nonce;
         int errors;
+        int errorsAtEnd;
+        String message;
         int releases;
 
         Peer(DiscRegion region) {
@@ -58,7 +61,11 @@ class IntegrityRoundTests {
             InputBuffer input = new InputBuffer(packet.toByteArray());
             int id = input.readUnsignedByte();
             // Count only the data mismatch reason, not other errors.
-            if (id == Packets.ERROR.ordinal() && input.readUnsignedByte() == Opcodes.Error.GAME_DATA.ordinal()) errors++;
+            if (id == Packets.ERROR.ordinal() && input.readUnsignedByte() == Opcodes.Error.GAME_DATA.ordinal()) {
+                errors++;
+                message = input.readString();
+            }
+            if (id == Packets.PARTY.ordinal() && input.readUnsignedByte() == Opcodes.Party.END.ordinal()) errorsAtEnd = errors;
 
             // Only integrity packets carry a challenge.
             if (id != Packets.INTEGRITY.ordinal()) return;
@@ -117,6 +124,65 @@ class IntegrityRoundTests {
             PartyController.leave(peer);
             ((EmbeddedChannel) peer.getChannel()).finishAndReleaseAll();
         }
+    }
+
+    @Test
+    @DisplayName("Only three consecutive active misses remove a member")
+    void requiredReplies() {
+        Peer host = join(DiscRegion.PAL);
+        Peer active = join(DiscRegion.PAL);
+        Peer quiet = join(DiscRegion.PAL);
+        Peer loading = join(DiscRegion.PAL);
+        Peer brief = join(DiscRegion.PAL);
+        Peer reconnect = join(DiscRegion.PAL);
+        Peer slow = join(DiscRegion.PAL);
+        PartyController.state(host, MatchState.STARTED, false);
+        Party party = host.getParty();
+        party.integrity = new IntegrityRound(true);
+        loading.setLoadingUntil(Long.MAX_VALUE);
+        long now = Clock.now();
+        for (int round = 0; round < 6; round++, now += 50_000) {
+            PartyController.checkData(party, now);
+            for (Peer peer : peers) {
+                PartyController.ready(peer, now);
+                if (peer != quiet) peer.touch();
+            }
+            host.reply(1, 1);
+            brief.setLoadingUntil(now + 1_000);
+            brief.setLoadingUntil(0);
+            if (round == 2) active.reply(1, 1);
+            if (round % 2 == 1) party.resumed(reconnect);
+            PartyController.checkData(party, now + 11_000);
+            slow.reply(1, 1);
+            if (round < 5) Assertions.assertSame(party, active.getParty());
+        }
+        Assertions.assertNull(active.getParty());
+        Assertions.assertEquals(1, active.errors);
+        for (Peer member : List.of(host, quiet, loading, brief, reconnect, slow)) Assertions.assertSame(party, member.getParty());
+    }
+
+    @Test
+    @DisplayName("Three active host misses end the match without accusing anyone of a mismatch")
+    void missedHostChecks() {
+        Peer host = join(DiscRegion.PAL);
+        Peer peer = join(DiscRegion.PAL);
+        PartyController.state(host, MatchState.STARTED, false);
+        Party party = host.getParty();
+        party.integrity = new IntegrityRound(true);
+        long now = Clock.now();
+        for (int round = 0; round < 3; round++, now += 50_000) {
+            PartyController.checkData(party, now);
+            PartyController.ready(host, now);
+            host.touch();
+            peer.reply(1, 1);
+            PartyController.checkData(party, now + 11_000);
+        }
+        Assertions.assertNull(host.getParty());
+        Assertions.assertNull(peer.getParty());
+        Assertions.assertEquals(1, host.errorsAtEnd);
+        Assertions.assertEquals(Constants.CHECK_REQUIRED, host.message);
+        Assertions.assertEquals("MISSING", host.metrics.integrity);
+        Assertions.assertEquals(0, peer.errors);
     }
 
     @Nested
@@ -233,7 +299,9 @@ class IntegrityRoundTests {
             c.reply(7, 1);
             for (Peer peer : peers) {
                 Assertions.assertNull(peer.getParty());
-                Assertions.assertEquals(peer == a ? 1 : 0, peer.errors);
+                Assertions.assertEquals(1, peer.errorsAtEnd);
+                Assertions.assertEquals(1, peer.errors);
+                Assertions.assertEquals("Game data does not match.", peer.message);
             }
         }
     }

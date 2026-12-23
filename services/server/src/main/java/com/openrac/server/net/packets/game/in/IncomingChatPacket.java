@@ -43,48 +43,41 @@ public class IncomingChatPacket extends IncomingPacket {
     public void handle(Connection connection, InputBuffer payload) {
         Session session = connection.getSession();
 
+        Message message = read(payload, extended, whisper);
+        if (message == null || whisper && !session.social.rooms(session) || !whisper && extended && session.card() == null)
+            connection.reject(whisper ? "sent an invalid whisper" : "sent an invalid chat message");
+        else if (whisper) ChatRouter.whisper(session, message.destination, message.id, message.text);
+        else ChatRouter.send(session, message.destination, message.format, message.id, message.bytes, message.text);
+    }
+
+    /** Destination is a session for whispers and a channel otherwise. */
+    record Message(int destination, int format, int id, byte[] bytes, String text) {}
+
+    /** Decode a complete client message without changing the session or forwarding it. */
+    static Message read(InputBuffer payload, boolean extended, boolean whisper) {
         if (whisper) {
             int target = payload.readInt();
-            int message = payload.readInt();
+            int id = payload.readInt();
             String text = payload.readUtf8(payload.size(), Constants.MAX_CHAT_LENGTH);
-            if (!session.social.rooms(session) || target <= 0 || message == 0 || !displayable(text))
-                connection.reject("sent an invalid whisper");
-            else ChatRouter.whisper(session, target, message, text);
-            return;
+            if (target <= 0 || id == 0 || !displayable(text)) return null;
+            return new Message(target, 0, id, null, text);
         }
 
         // Legacy chat has no header and always goes to the party.
         int channel = extended ? payload.readUnsignedByte() : ChatRouter.PARTY;
         int format = extended ? payload.readUnsignedByte() : 0;
         int id = extended ? payload.readInt() : 0;
-
-        // Extended chat needs a card and a known channel, format and id.
-        if (extended && (session.card() == null || channel > ChatRouter.TEAM || format > 1 || id == 0)) {
-            connection.reject("sent an invalid chat header");
-            return;
-        }
+        if (extended && (channel > ChatRouter.TEAM || format > 1 || id == 0)) return null;
 
         // Quick messages are one preset index, never free text.
         if (format == 1) {
-            // The index must be a single byte inside the preset list.
-            if (payload.size() != 1 || Byte.toUnsignedInt(payload.buffer().get(payload.buffer().position())) > 7) {
-                connection.reject("sent an invalid quick message");
-                return;
-            }
-            ChatRouter.send(session, channel, format, id, payload.readRemainingBytes(), null);
-            return;
+            if (payload.size() != 1 || Byte.toUnsignedInt(payload.buffer().get(payload.buffer().position())) > 7) return null;
+            return new Message(channel, format, id, payload.readRemainingBytes(), null);
         }
 
-        // Extended chat is UTF-8 sized by the packet, legacy is a string.
-        String message = extended ? payload.readUtf8(payload.size(), Constants.MAX_CHAT_LENGTH) : payload.readStrictString(Constants.MAX_CHAT_LENGTH);
-
-        // Leftover bytes or an invisible text mean a broken client.
-        if (payload.size() != 0 || !displayable(message)) {
-            connection.reject("sent an invalid chat message");
-            return;
-        }
-
-        ChatRouter.send(session, channel, format, id, message.getBytes(StandardCharsets.UTF_8), message);
+        String text = extended ? payload.readUtf8(payload.size(), Constants.MAX_CHAT_LENGTH) : payload.readStrictString(Constants.MAX_CHAT_LENGTH);
+        if (payload.size() != 0 || !displayable(text)) return null;
+        return new Message(channel, format, id, text.getBytes(StandardCharsets.UTF_8), text);
     }
 
     /**

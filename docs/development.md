@@ -39,15 +39,48 @@ Most tests run a service's real pipeline on Netty's `EmbeddedChannel`. `NetworkF
 hub and a game server on real loopback sockets instead, linked as a region is, and takes a few
 seconds for the heartbeat.
 
+## Parser fuzzing
+
+Run `./gradlew --max-workers=4 fuzz` on Java 25. Jazzer runs each of six
+targets for 30 seconds in order. JVM startup and instrumentation take extra
+time. This opt-in source set is separate from `test`, `check` and the service
+jars. For a short local run, use `./gradlew :api:fuzzChat -PfuzzSeconds=5`.
+Individual tasks end in `Framing`, `Chat`, `Voice`, `Card`, `Profile` and `Web`.
+
+| Target | Committed seeds in `services/api/src/fuzz/seeds` |
+|---|---|
+| Framing | Length-prefixed CHAT2, a second packet, unknown id and the frame limit |
+| Chat | Legacy, CHAT2, preset, whisper and server echo from `ChatFlowTests` |
+| Voice | Bind and voice headers from `VoiceRouterTests`, with placeholder tags |
+| Card | The local bot's card from `LoadBot` |
+| Profile | The claim in `public-records.txt`, the signed Nick profile and its home list from `HomeTests` |
+| Web | Request target, newline and optional JSON, including the duplicate keys in `ApiTests` |
+
+The targets parse in memory. The voice target stops before key lookup. The
+profile target checks signed commands and separately parses the public fields.
+Jazzer adds inputs to `services/api/build/fuzz/<target>/corpus` and writes
+a reproducer beside that directory on a failure. Keep the original seeds
+unchanged. Reduce a failure to an ordinary test alongside the affected parser
+and run that test and the failing target after the fix.
+
 ## Checks
 
-Three scripts in `scripts/` check what the build does not. Each needs only Python 3:
+The checks below use Python 3. The key-login smoke test also needs TLS 1.3
+and OpenSSL with Ed25519 support. Use a fresh disposable Compose project.
 
 ```sh
 python3 scripts/check_conventions.py --all                  # every tracked file
 python3 scripts/check_conventions.py --base origin/master    # the files this branch changed
 python3 scripts/check_links.py                              # links and anchors in README.md and docs/
-python3 scripts/smoke_test.py                               # against a running docker compose up
+docker compose up -d --build --wait hub
+# In a new disposable checkout set the public directory pin before starting the region.
+pin=$(docker compose exec -T hub tail -c 32 /app/data/tls/hub/identity.pub | od -An -tx1 | tr -d ' \n')
+printf 'NAMES_HUB_KEY=%s\nNAMES_INDEX=data/names.mv\n' "$pin" >> .env
+docker compose up -d --wait
+pins=$(mktemp -d)
+docker compose cp hub:/app/data/tls/hub/public/cert.pem "$pins/hub.pem"
+docker compose cp server:/app/data/tls/server/public/cert.pem "$pins/server.pem"
+python3 scripts/smoke_test.py --hub-cert "$pins/hub.pem" --server-cert "$pins/server.pem"
 ```
 
 `check_conventions.py` counts the rules of [CODING_CONVENTIONS.md](CODING_CONVENTIONS.md) that a
@@ -58,9 +91,12 @@ messages, with `--commits BASE..HEAD`). Test methods and `@Nested` test classes 
 `@DisplayName` instead of JavaDoc. The rest of the self-check (a comment per branch, comments that
 restate their line, member order, reuse, wire values in `:common`) still needs a reader.
 
-`smoke_test.py` plays a client's first steps against a running hub and game server: `HELLO` and
-`ACCOUNT LOGIN` at the hub, `REGIONS` until the game server is listed, then `HELLO` and
-`ACCOUNT TOKEN` at the game server.
+`smoke_test.py` uses the public test player's start and claim on an empty
+loopback hub. It signs separate challenges at the hub and the first registered
+region, then compares account ids and names. Passing no certificates selects
+the original legacy password and token flow. A key-enabled hub refuses that
+form of registration. Use `--server-port` if the published game port differs
+from the registration.
 
 ## CI and releases
 

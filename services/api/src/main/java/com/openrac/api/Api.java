@@ -32,8 +32,8 @@ public final class Api implements AutoCloseable {
     private final ScheduledExecutorService poller = Executors.newScheduledThreadPool(2);
     private final ServerTls tls;
     private final HubLink hub;
-    private final Storage storage;
-    private final Router router;
+    final Storage storage;
+    final Router router;
     private final BanListPoller subscriptions;
     private AutoCloseable cli;
     private Channel channel;

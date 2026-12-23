@@ -10,11 +10,14 @@ import java.net.InetSocketAddress;
 import java.net.SocketAddress;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /** Versioned, private messages exchanged over authenticated service links. */
 
 public final class Admin {
+    public static final int READY_REMOVE_NAME = 1;
+    public static final int READY_SOCIAL_ADDRESS = 2;
     public static final int TELEMETRY_V1 = 1;
     public static final int ACTIONS = 2;
     public static final int GAME_ACTIONS = 4;
@@ -31,7 +34,34 @@ public final class Admin {
     /** The ordinal is the ADMIN opcode. */
 
     public enum Op {
-        BEGIN, CHALLENGE, PROOF, READY, SNAPSHOT, COMMAND, RESPONSE, REPORT, APPLY, ACK, DIRECTORY, GAME, SOCIAL, MENUS
+        BEGIN, CHALLENGE, PROOF, READY, SNAPSHOT, COMMAND, RESPONSE, REPORT, APPLY, ACK, DIRECTORY, GAME, SOCIAL, MENUS, WEB, REMOVE_NAME
+    }
+
+    /** Both account and spelling must still match the operator's selection. */
+    public record RemoveName(long account, String name, String reason) {}
+
+    /** The authenticated API can request only these player operations. */
+
+    public enum WebOp {
+        CHECK, REGISTER, RENAME, DELETE, PASSWORD, START, POLL, HOME, CLANS, INVITE, ACCEPT, REMOVE, UNBLOCK, LEAVE, SIGNED_IN, RETAIN
+    }
+
+    /** The API supplies the authenticated account, never a browser-selected actor. */
+
+    public record WebRequest(WebOp operation, long account, long peer, String value, String proof) {}
+
+    /** Public clan membership independent of any player's private inbox. */
+
+    public record WebClan(long id, String name, String tag, List<Long> members) {}
+
+    /** The only private fields permitted on this link belong to the caller. */
+
+    public record WebReply(String result, long account, List<String> devices, Map<Long, String> friends, List<Long> blocks, List<WebClan> clans) {
+        /** @param result Status. @param account Affected account or zero. */
+
+        public WebReply(String result, long account) {
+            this(result, account, List.of(), Map.of(), List.of(), List.of());
+        }
     }
 
     /** One public menu file or its validation failure. */
@@ -87,12 +117,18 @@ public final class Admin {
     /** Actions requested by players through a managed region. */
 
     public enum Operation {
-        KICK, MUTE_CHAT, MUTE_VOICE, BAN_KEY, BAN_DEVICE, BAN_PREFIX, REPORT, GRANT, REVOKE
+        KICK, MUTE_CHAT, MUTE_VOICE, BAN_KEY, BAN_DEVICE, BAN_PREFIX, REPORT, GRANT, REVOKE, LOCAL_AUDIT
     }
 
     /** An explicit account role on one authenticated region. */
 
-    public record Grant(String scope, long account, Roles role) {}
+    public record Grant(String scope, long account, Roles role, long expires) {
+        /** An existing region-specific grant has no deadline. */
+
+        public Grant(String scope, long account, Roles role) {
+            this(scope, account, role, 0);
+        }
+    }
 
     /** A recipient-bound record retained for a moderation report. */
 
@@ -243,7 +279,19 @@ public final class Admin {
 
     /** Full replacement permits expiry, revocation and reconnect without replaying commands. */
 
-    public record Policy(Settings settings, List<Rule> rules, List<Grant> grants, Map<String, Roles> protections) {
+    public record Policy(Settings settings, List<Rule> rules, List<Grant> grants, Map<String, Roles> protections, Set<Long> retained) {
+        /** Only a memory hub needs the API's reservation exceptions. */
+
+        public Policy(Settings settings, List<Rule> rules, List<Grant> grants, Map<String, Roles> protections) {
+            this(settings, rules, grants, protections, Set.of());
+        }
+
+        /** @param account Website reservation. @return Whether staff or sanctions protect it. */
+
+        public boolean retains(long account) {
+            return retained != null && retained.contains(account);
+        }
+
         /** Creates a region policy without protected operator accounts. */
         public Policy(Settings settings, List<Rule> rules, List<Grant> grants) {
             this(settings, rules, grants, Map.of());
@@ -267,9 +315,15 @@ public final class Admin {
          */
 
         public Policy forScope(String scope) {
+            return forScope(scope, false);
+        }
+
+        /** @param scope Registration digest. @param official Hub-verified status. @return Applicable policy only. */
+
+        public Policy forScope(String scope, boolean official) {
             return new Policy(settings, rules.stream().filter(r -> r.scope == null || r.scope.isEmpty() || scope.equals(r.scope))
                     .map(r -> new Rule(r.subject, r.expires, r.ban, r.chat, r.voice, "", r.prefix, r.author, r.reason, r.appeal)).toList(),
-                    grants == null ? List.of() : grants.stream().filter(g -> scope.equals(g.scope)).toList(),
+                    grants == null ? List.of() : grants.stream().filter(g -> !scope.isEmpty() && (scope.equals(g.scope) || official && g.scope.isEmpty())).toList(),
                     scope.isEmpty() || protections == null ? Map.of() : protections);
         }
 
@@ -280,7 +334,9 @@ public final class Admin {
 
         public Roles role(long account) {
             if (account <= 0 || grants == null) return Roles.PLAYER;
-            return grants.stream().filter(g -> g.account == account).map(Grant::role).findFirst().orElse(Roles.PLAYER);
+            long now = System.currentTimeMillis();
+            return grants.stream().filter(g -> g.account == account && (g.expires == 0 || g.expires > now))
+                    .map(Grant::role).reduce(Roles.PLAYER, Roles::strongest);
         }
 
         public static final Policy open = new Policy(Settings.defaults, List.of());

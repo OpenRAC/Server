@@ -67,22 +67,30 @@ final class Replication {
     }
 
     static void receive(String record, Set<String> authorities, String address, Map<String, String> mirrors, HomeStorage storage) {
+        receive(record, authorities, address, mirrors, storage, ignored -> {});
+    }
+
+    static String receive(String record, Set<String> authorities, String address, Map<String, String> mirrors, HomeStorage storage,
+                        java.util.function.Consumer<String> admit) {
         String[] fields = record.split("\\|", 3);
         ProfileStore.require(fields.length == 3 && fields[0].equals("openrac-mirror-v1") && authorities.contains(fields[1]), "owner");
         int end = record.lastIndexOf('|');
         ProfileStore.require(PlayerKeys.verify(fields[1], record.substring(0, end), record.substring(end + 1)), "owner");
         Image next = read(record);
         ProfileStore.require(!address.isEmpty() && address.equals(next.target), "owner");
+        HomeQuota.profile(next.profile, next.blob, next.backup);
+        admit.accept(next.root);
         String slot = fields[1] + "/" + next.root;
         String previous = mirrors.get(slot);
             // Lost acknowledgement.
-        if (record.equals(previous)) return;
+        if (record.equals(previous)) return next.root;
         if (previous != null) {
             Image old = read(previous);
             ProfileStore.require(next.revision > old.revision && next.identity >= old.identity, "stale");
         }
         storage.save(Map.of(slot, record));
         mirrors.put(slot, record);
+        return next.root;
     }
 
     /** Only operator-allowlisted TLS destinations. Never dial an arbitrary profile field. */

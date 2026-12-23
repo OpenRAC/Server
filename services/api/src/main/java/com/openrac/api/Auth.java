@@ -1,8 +1,5 @@
 package com.openrac.api;
 
-import at.favre.lib.crypto.bcrypt.BCrypt;
-
-import com.openrac.hub.Constants;
 import com.openrac.hub.accounts.AccountController;
 import com.openrac.hub.database.Sql;
 import com.openrac.identity.PlayerKeys;
@@ -17,6 +14,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.Function;
 
 /** A password authorizes a short, peer-bound challenge only. */
 
@@ -25,9 +23,10 @@ final class Auth {
     private static final long ABSOLUTE = 43_200_000;
     private static final long STEP = 30_000;
     private static final long WINDOW = 600_000;
-    private final Map<String, Challenge> pending = new HashMap<>();
-    private final Map<String, Attempts> rates = new HashMap<>();
-    private final String dummy = BCrypt.withDefaults().hashToString(Constants.PASSWORD_COST, Factors.token().toCharArray());
+    private final ExpiringTable<Challenge> pending = new ExpiringTable<>(2048, 300_000);
+    private final ExpiringTable<Attempts> names = new ExpiringTable<>(20_000, WINDOW);
+    private final ExpiringTable<Attempts> addresses = new ExpiringTable<>(20_000, WINDOW);
+    private final String dummy = Passwords.hash(Factors.token());
     private final Factors factors;
     private final Clock clock;
 
@@ -40,35 +39,22 @@ final class Auth {
 
     synchronized Object authenticate(Input input, Sql sql) {
         long now = clock.millis();
-        pending.values().removeIf(challenge -> challenge.until <= now);
-        rates.values().removeIf(attempt -> attempt.until <= now);
-        Attempts peer = rate("IP:" + input.ip, 100, now);
-        boolean login = input.path.equals("/v1/auth/login");
-        String username = "";
-        Challenge challenge = null;
-        if (login) {
-            input.fields("username", "password");
-            username = input.text("username", 16);
-            if (!AccountController.isValidName(username)) throw Problem.invalid();
-        } else {
-            input.fields("challenge", "code");
-            challenge = pending.remove(PlayerKeys.hash(input.text("challenge", 64)));
-            if (challenge == null || !challenge.ip.equals(input.ip)) {
-                peer.failures++;
-                throw Problem.unauthorized();
-            }
-            username = challenge.username;
+        Attempts peer = rate(addresses, "IP:" + input.peer, 100, now);
+        input.fields("challenge", "code");
+        Challenge challenge = pending.remove(PlayerKeys.hash(input.text("challenge", 64)), now);
+        if (challenge == null || !challenge.ip.equals(input.ip)) {
+            peer.failures++;
+            throw Problem.unauthorized();
         }
-        Attempts account = rate("NAME:" + username.toLowerCase(Locale.ROOT), 40, now);
+        String username = challenge.username;
+        Attempts account = rate(names, "NAME:" + username.toLowerCase(Locale.ROOT), 40, now);
         try {
             Identity identity = identity(sql, username);
             if (identity != null) input.actor = Long.toString(identity.id);
 
-            if (login) return login(input, identity, now);
-
             // A host-side role or password change invalidates outstanding challenges.
             if (identity == null || identity.id != challenge.id || identity.granted != challenge.granted
-                    || !Factors.equal(challenge.credential, PlayerKeys.hash(identity.password))) throw Problem.unauthorized();
+                    || !Factors.equal(challenge.credential, PlayerKeys.hash(identity.credential()))) throw Problem.unauthorized();
 
             Object response = finish(input, sql, identity, challenge, now);
             account.failures = 0;
@@ -87,11 +73,12 @@ final class Auth {
      * @return The current window after charging one request.
      */
 
-    private Attempts rate(String key, int limit, long now) {
-        // Bound the number of invented usernames retained at once.
-        if (rates.size() >= 20_000 && !rates.containsKey(key)) throw limited();
-
-        Attempts attempts = rates.computeIfAbsent(key, ignored -> new Attempts(now + WINDOW));
+    private Attempts rate(ExpiringTable<Attempts> table, String key, int limit, long now) {
+        Attempts attempts = table.get(key, now);
+        if (attempts == null) {
+            attempts = new Attempts();
+            table.put(key, attempts, now);
+        }
         if (++attempts.requests > limit || attempts.failures >= (limit == 40 ? 5 : 30)) throw limited();
 
         return attempts;
@@ -111,33 +98,85 @@ final class Auth {
 
     private Identity identity(Sql sql, String name) {
         return sql.queryOne("""
-                SELECT a.id, a.name, COALESCE(a.password_hash, r.password_hash), r.granted_at, t.sealed_seed, t.last_step
+                SELECT a.id, a.name, COALESCE(w.password_hash, a.password_hash, r.password_hash), r.granted_at,
+                    t.sealed_seed, t.last_step, COALESCE(a.password_hash, r.password_hash), a.player_key
                 FROM accounts a JOIN admin_roles r ON r.account_id = a.id LEFT JOIN admin_totp t ON t.account_id = a.id
-                WHERE lower(a.name) = lower(?) AND COALESCE(a.password_hash, r.password_hash) IS NOT NULL
-                """, row -> new Identity(row.getLong(1), row.getString(2), row.getString(3), row.getLong(4), row.getString(5), row.getLong(6)), name);
+                LEFT JOIN web_credentials w ON w.account_id = a.id LEFT JOIN staff_policy p ON p.account_id = a.id
+                WHERE lower(a.name) = lower(?) AND (p.expires IS NULL OR p.expires = 0 OR p.expires > ?)
+                """, row -> new Identity(row.getLong(1), row.getString(2), row.getString(3), row.getLong(4), row.getString(5), row.getLong(6),
+                        row.getString(7), row.getString(8)), name, clock.millis());
     }
 
-    /**
-     * @param input Password submission.
-     * @param identity Operator or null for a dummy check.
-     * @param now Clock in milliseconds.
-     * @return A peer-bound challenge with a provisioning URI on first use.
-     */
+    /** Snapshot both credentials before bcrypt and recheck the grant under the operator lock. */
 
-    private Object login(Input input, Identity identity, long now) {
+    Function<Sql, Object> login(Input input, Sql sql) {
+        input.fields("username", "password");
+        String username = input.text("username", 16);
+        if (!AccountController.isValidName(username)) throw Problem.invalid();
+
+        Attempts peer;
+        Attempts account;
+        synchronized (this) {
+            long now = clock.millis();
+            peer = rate(addresses, "IP:" + input.peer, 100, now);
+            account = rate(names, "NAME:" + username.toLowerCase(Locale.ROOT), 40, now);
+        }
+        Identity before = identity(sql, username);
+        if (before != null) input.actor = Long.toString(before.id);
+
+        if (!verify(input, before)) {
+            synchronized (this) {
+                account.failures++;
+                peer.failures++;
+            }
+            throw Problem.unauthorized();
+        }
+        return tx -> {
+            Identity current = identity(tx, username);
+            if (current == null || before.id != current.id || before.granted != current.granted
+                    || !before.credential().equals(current.credential())) throw Problem.unauthorized();
+
+            synchronized (this) {
+                return challenge(input, current, clock.millis());
+            }
+        };
+    }
+
+    /** A legacy panel password can remain valid beside a website credential. */
+
+    private boolean verify(Input input, Identity identity) {
         String password = input.optional("password", "", 72);
-        if (password.isEmpty() || password.getBytes(StandardCharsets.UTF_8).length > 72) throw Problem.unauthorized();
+        if (password.isEmpty() || password.getBytes(StandardCharsets.UTF_8).length > 72) return false;
 
         // Use the same bcrypt work for unknown names and non-admins.
-        if (!BCrypt.verifyer().verify(password.toCharArray(), identity == null ? dummy : identity.password).verified || identity == null)
-            throw Problem.unauthorized();
+        String expected = identity == null || identity.password == null ? dummy : identity.password;
+        boolean valid = Passwords.matches(password, expected);
+        // Keep previously provisioned operators working after adding a website password.
+        if (!valid && identity != null && identity.legacy != null && !identity.legacy.equals(expected))
+            valid = Passwords.matches(password, identity.legacy);
 
-        if (pending.size() >= 2048) throw limited();
+        return valid && identity != null && identity.password != null;
+    }
 
+    /** A website bearer authorizes only the first step of staff authentication. */
+
+    synchronized Object website(Input input, Sql sql, long account) {
+        long now = clock.millis();
+        rate(names, "WEB:" + account, 40, now);
+        String name = sql.queryOne("SELECT name FROM accounts WHERE id = ?", row -> row.getString(1), account);
+        Identity identity = identity(sql, name);
+        if (identity == null || identity.id != account) throw Problem.unauthorized();
+
+        return challenge(input, identity, now);
+    }
+
+    /** Enrollment still requires a fresh authenticator proof. */
+
+    private Object challenge(Input input, Identity identity, long now) {
         String token = Factors.token();
         byte[] seed = identity.seed == null ? Factors.random(20) : null;
-        pending.put(PlayerKeys.hash(token), new Challenge(identity.id, identity.name, identity.granted, PlayerKeys.hash(identity.password), input.ip,
-                seed, now + 300_000));
+        pending.put(PlayerKeys.hash(token), new Challenge(identity.id, identity.name, identity.granted, PlayerKeys.hash(identity.credential()), input.ip,
+                seed), now);
         if (seed == null) return Map.of("status", "totp_required", "challenge", token);
 
         String label = URLEncoder.encode(identity.name, StandardCharsets.UTF_8).replace("+", "%20");
@@ -204,7 +243,7 @@ final class Auth {
 
     Principal session(Input input, Sql sql, boolean touch) {
         boolean authEndpoint = input.path.startsWith("/v1/auth/");
-        if (authEndpoint) sessionRate("PEER:" + input.ip);
+        if (authEndpoint) sessionRate(addresses, "PEER:" + input.peer);
         String authorization = input.authorization;
         if (!authorization.matches("Bearer [A-Za-z0-9_-]{43}")) throw Problem.unauthorized();
 
@@ -213,13 +252,14 @@ final class Auth {
         Principal principal = sql.queryOne("""
                 SELECT a.id, a.name, r.role_name, s.token_hash FROM admin_sessions s
                 JOIN admin_roles r ON s.account_id = r.account_id JOIN accounts a ON a.id = s.account_id
+                LEFT JOIN staff_policy p ON p.account_id = a.id
                 WHERE s.token_hash = ? AND s.issued > ? AND s.touched > ?
-                AND COALESCE(a.password_hash, r.password_hash) IS NOT NULL
-                """, row -> new Principal(row.getLong(1), row.getString(2), Role.valueOf(row.getString(3)), row.getString(4)), hash, now - ABSOLUTE, now - IDLE);
+                AND (p.expires IS NULL OR p.expires = 0 OR p.expires > ?)
+                """, row -> new Principal(row.getLong(1), row.getString(2), Role.valueOf(row.getString(3)), row.getString(4)), hash, now - ABSOLUTE, now - IDLE, now);
         if (principal == null || !Factors.equal(principal.hash, hash)) throw Problem.unauthorized();
 
         input.actor = Long.toString(principal.id);
-        if (authEndpoint) sessionRate("ACCOUNT:" + principal.id);
+        if (authEndpoint) sessionRate(names, "ACCOUNT:" + principal.id);
         if (touch) sql.update("UPDATE admin_sessions SET touched = ? WHERE token_hash = ?", now, hash);
 
         return principal;
@@ -230,12 +270,8 @@ final class Auth {
      * @param key Namespaced peer or operator id.
      */
 
-    private synchronized void sessionRate(String key) {
-        long now = clock.millis();
-        Attempts prior = rates.get(key);
-        if (prior != null && prior.until <= now) rates.remove(key);
-
-        rate(key, 1200, now);
+    private synchronized void sessionRate(ExpiringTable<Attempts> table, String key) {
+        rate(table, key, 1200, clock.millis());
     }
 
     void expire(Sql sql) {
@@ -246,28 +282,32 @@ final class Auth {
     /** Two limits per window, one for requests and one for failures. */
 
     private static final class Attempts {
-        final long until;
         int requests;
         int failures;
-
-        Attempts(long until) {
-            this.until = until;
-        }
     }
 
     /** Internal state never projected into an HTTP response. */
 
-    private record Identity(long id, String name, String password, long granted, String seed, long step) {}
+    private record Identity(long id, String name, String password, long granted, String seed, long step, String legacy, String root) {
+        String credential() {
+            return password + ":" + legacy + ":" + root;
+        }
+    }
 
     /** A challenge is consumed even on a wrong code. */
 
-    private record Challenge(long id, String username, long granted, String credential, String ip, byte[] seed, long until) {}
+    private record Challenge(long id, String username, long granted, String credential, String ip, byte[] seed) {}
 
     /** Only explicit account fields leave the API. */
 
     record Principal(long id, String name, Role role, String hash) {
-        Object me() {
-            return Map.of("account", Map.of("id", id, "username", name), "role", role.wire(), "permissions", role.permissions());
+        Object me(Sql sql) {
+            Map<String, Object> result = new HashMap<>();
+            result.put("account", Map.of("id", id, "username", name));
+            result.put("role", role.wire());
+            result.put("permissions", role.permissions());
+            Operators.policy(sql, id).describe(result);
+            return result;
         }
     }
 }

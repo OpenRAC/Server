@@ -30,6 +30,21 @@ public final class Ingest implements Rankings.Source {
     private final Map<UUID, Map<String, Delivery>> receipts = new HashMap<>();
     private final Set<UUID> removed = new HashSet<>();
     private final Set<Long> deleted = new HashSet<>();
+    private final Map<UUID, Integer> masks = new HashMap<>();
+
+    /** @return The fixed age masks for website projections, including zero for mature opponents. */
+    public synchronized Map<UUID, Integer> weights() {
+        return Map.copyOf(masks);
+    }
+
+    /** Load the original admission masks without changing historical results. */
+    public static Map<UUID, Integer> weights(Sql sql) {
+        Map<UUID, Integer> result = new HashMap<>();
+        for (Map.Entry<UUID, Integer> row : sql.queryAll("SELECT match_id, young_slots FROM result_weights",
+                rs -> Map.entry(rs.getObject(1, UUID.class), rs.getInt(2)))) result.put(row.getKey(), row.getValue());
+        return result;
+    }
+
     private Rankings rankings = new Rankings();
 
     /** @return The active hub index, if the service has started. */
@@ -59,6 +74,7 @@ public final class Ingest implements Rankings.Source {
         this.trust = trust;
         this.profiles = profiles;
         if (sql == null) return;
+        masks.putAll(weights(sql));
         removed.addAll(sql.queryAll("SELECT match_id FROM result_tombstones", r -> r.getObject(1, UUID.class)));
         deleted.addAll(sql.queryAll("SELECT account_id FROM result_deletions", r -> r.getLong(1)));
         for (SignedResult result : sql.queryAll("SELECT envelope FROM signed_results", r -> SignedResult.read(r.getBytes(1)))) {
@@ -109,20 +125,24 @@ public final class Ingest implements Rankings.Source {
         }
 
 
+        int mask = Rankings.youngSlots(m, profiles);
+        masks.put(m.id(), mask);
         records.put(m.id(), result);
         try {
             boolean ordered = rankings.ordered(m);
-            Set<Long> changes = ordered ? rankings.append(m) : null;
+            Set<Long> changes = ordered ? rankings.append(m, mask) : null;
             if (!ordered) rebuildMemory();
             if (sql != null) sql.transaction(tx -> {
                 tx.update("INSERT INTO signed_results (match_id, issuer, ended_ms, envelope) VALUES (?, ?, ?, ?)",
                         m.id(), m.issuer(), m.end(), bytes);
+                tx.update("INSERT INTO result_weights (match_id, young_slots) VALUES (?, ?)", m.id(), mask);
                 persist(tx, changes);
                 record(tx, result, uploader, Receipt.STORED, now);
             });
             // In-memory hubs use the same receipt projection without SQL.
             else record(null, result, uploader, Receipt.STORED, now);
         } catch (RuntimeException failure) {
+            masks.remove(m.id());
             records.remove(m.id());
             rebuildMemory();
             throw failure;
@@ -182,6 +202,7 @@ public final class Ingest implements Rankings.Source {
         records.values().removeIf(result -> {
             Match match = result.match();
             if (match.roster().stream().noneMatch(row -> deleted.contains(row.seat().account()))) return false;
+            masks.remove(match.id());
             receipts.remove(match.id());
             removed.add(match.id());
             return true;
@@ -221,7 +242,8 @@ public final class Ingest implements Rankings.Source {
 
     private void rebuildMemory() {
         long now = System.currentTimeMillis();
-        rankings = Rankings.rebuild(records.values().stream().filter(r -> check(r, now) == Receipt.STORED).map(SignedResult::match).toList());
+        rankings = Rankings.rebuild(records.values().stream().filter(r -> check(r, now) == Receipt.STORED).map(SignedResult::match).toList(),
+                match -> masks.get(match.id()));
     }
 
     /**

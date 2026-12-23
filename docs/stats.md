@@ -89,8 +89,14 @@ server interval, with at least one opposing account meeting those conditions.
 All other counted appearances add one partial and earn no win or points.
 
 A win, draw or loss starts at 100, 40 or 10 points. For each eligible opposing
-account the day's first meeting weighs 100%, the second 25% and later ones
-zero. Multiply by the average weight and round down. The day changes at UTC
+account the day's first meeting weighs 100% and later meetings 25%.
+The daily count spans modes, including on single-mode boards.
+From the third meeting on that opponent awards no win. A key less than
+seven days old at match end halves both contributions. Average across
+eligible opponents, round points down and carry fractional wins until
+they add up to a whole win. Hub and region store the young slots on
+first acceptance. Unknown registration times get no age discount. Results
+already stored without a mask keep the original 100/25/0 points and wins. The day changes at UTC
 midnight by match end. Only eligible completed meetings use up a weight.
 Explicit departure by any player who hosted costs 10 points once per counted
 match, floored at zero. A kicked or away player cannot earn finish points.

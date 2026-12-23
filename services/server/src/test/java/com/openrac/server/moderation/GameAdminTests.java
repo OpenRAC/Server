@@ -55,6 +55,46 @@ class GameAdminTests {
     }
 
     @Test
+    @DisplayName("Host outliers leave a pending review on the key without applying a sanction")
+    void testHostReview(@TempDir Path directory) {
+        Session host = user("Host", key);
+        try {
+            PartyController.create(host, "", "rac3-60-1", 1, 4);
+            ModerationStore store = new ModerationStore(directory, owner, "");
+            store.flagHost(host);
+            store.flagHost(host);
+            ModerationStore saved = new ModerationStore(directory, owner, "");
+            Assertions.assertEquals(1, saved.pending().size());
+            ModerationStore.Case flag = saved.pending().getFirst();
+            Assertions.assertEquals("k:" + key, flag.to());
+            Assertions.assertEquals("Server", flag.reporter());
+            Assertions.assertEquals(host.getId(), flag.source().subject());
+            Assertions.assertTrue(saved.matching(0, key, device, "Host", null, host.getId()).isEmpty());
+        } finally {
+            PartyController.leave(host);
+        }
+    }
+
+    @Test
+    @DisplayName("Only opted in clients receive the effective voice deadline and early lift")
+    void testVoiceDeadlines() {
+        Session target = user("Guest", key);
+        EmbeddedChannel channel = (EmbeddedChannel)target.getChannel();
+        target.setVoiceMuted(true);
+        Assertions.assertNull(channel.readOutbound());
+        target.setExtensions(NetworkConstants.EXT_ADMIN | NetworkConstants.EXT_VOICE_MUTE);
+        target.greet();
+        OutgoingPacket hello = channel.readOutbound();
+        Assertions.assertEquals(Packets.HELLO.ordinal(), hello.toByteArray()[0]);
+        OutgoingPacket muted = channel.readOutbound();
+        Assertions.assertArrayEquals(new byte[]{28, 11, -1, -1, -1, -1}, muted.toByteArray());
+        target.setVoiceMuted(false);
+        OutgoingPacket lifted = channel.readOutbound();
+        Assertions.assertArrayEquals(new byte[]{28, 11, 0, 0, 0, 0}, lifted.toByteArray());
+        channel.finishAndReleaseAll();
+    }
+
+    @Test
     @DisplayName("Game only mutes and hierarchy")
     void testGameOnlyMutesAndHierarchy() {
         Session creator = user("Host", owner), target = user("Guest", key);
@@ -156,7 +196,7 @@ class GameAdminTests {
             PartyController.state(host, com.openrac.net.packets.MatchState.STARTED, false);
             int gen = room.generation();
             Assertions.assertNotEquals(0, gen);
-            player.reports.movement(gen, data, System.currentTimeMillis());
+            player.reports.movement(gen, data, com.openrac.utils.Clock.now());
 
             // Altered health cannot match the first observation.
             byte[] sample = new byte[20];
@@ -198,7 +238,7 @@ class GameAdminTests {
             Assertions.assertEquals(0, proof.readUnsignedByte());
             Assertions.assertEquals(1, proof.readUnsignedByte());
             Assertions.assertArrayEquals(sample, proof.readRemainingBytes());
-            Assertions.assertFalse(player.reports.witnessed(gen, System.currentTimeMillis() + 120001));
+            Assertions.assertFalse(player.reports.witnessed(gen, com.openrac.utils.Clock.now() + 120001));
         } finally {
             PartyController.leave(player);
             PartyController.leave(host);
@@ -263,7 +303,36 @@ class GameAdminTests {
         bytes[20] ^= 1;
         Assertions.assertEquals(19, recipient.reports.lines(new InputBuffer(bytes), 100).size());
         Assertions.assertTrue(new Reports().lines(new InputBuffer(bytes), 100).isEmpty());
-        Assertions.assertTrue(recipient.reports.lines(new InputBuffer(bytes), 120050).isEmpty());
+        Assertions.assertTrue(recipient.reports.lines(new InputBuffer(bytes), com.openrac.utils.Clock.now() + 120000).isEmpty());
+    }
+
+    @Test
+    @DisplayName("Quick Match uses the first day and reviewed low trust independently")
+    void quickMatch(@TempDir Path folder) {
+        ModerationStore store = new ModerationStore(folder, owner, "");
+        Session player = user("Player", key);
+        long now = System.currentTimeMillis() / 1000;
+        store.registered(key, now);
+        Assertions.assertTrue(store.prefersSimilar(player, now + 86399));
+        Assertions.assertFalse(store.prefersSimilar(player, now + 86400));
+        store.completed(Set.of(), Set.of("k:" + key));
+        Assertions.assertTrue(store.prefersSimilar(player, now + 86400));
+    }
+
+    @Test
+    @DisplayName("Staff see key age and unreviewed flags across restarts")
+    void localRecord(@TempDir Path folder) {
+        ModerationStore store = new ModerationStore(folder, owner, "");
+        store.registered(key, System.currentTimeMillis() / 1000 - 5 * 86400);
+        int before = store.score("k:" + key).trust().score();
+        store.flag(key);
+        store.flag(key);
+        store.flag("");
+        store.flushFlags();
+        ModerationStore.Record saved = new ModerationStore(folder, owner, "").score("k:" + key);
+        Assertions.assertEquals(5, saved.ageDays());
+        Assertions.assertEquals(2, saved.flags());
+        Assertions.assertEquals(before, saved.trust().score());
     }
 
     @Test

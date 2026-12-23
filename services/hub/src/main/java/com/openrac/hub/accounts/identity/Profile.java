@@ -12,17 +12,33 @@ import java.util.Set;
  */
 
 public record Profile(String root, long version, long id, Set<String> devices, String name, String claim, String previous,
-                      long renamed, long recovered, boolean deleted, RecoveryWait waitState) {
+                      long renamed, long recovered, boolean deleted, RecoveryWait waitState, long created) {
+    /** Older checkpoints and portable device certificates carry no registration time. */
+    public Profile(String root, long version, long id, Set<String> devices, String name, String claim, String previous,
+                   long renamed, long recovered, boolean deleted, RecoveryWait waitState) {
+        this(root, version, id, devices, name, claim, previous, renamed, recovered, deleted, waitState, 0);
+    }
+
+    /** @return Whether the signed registration is younger than the given duration in seconds. */
+    public boolean younger(long at, long seconds) {
+        return created > 0 && at - created < seconds;
+    }
+
+    static Profile start(Change change) {
+        return start(change, 0);
+    }
+
+
     /**
      * @param change First device certificate.
      * @return The new unnamed account.
      */
 
-    static Profile start(Change change) {
+    static Profile start(Change change, long now) {
         Change.require(change.action().equals("start") && change.version() == 1 && change.root().equals(change.author()), "owner");
         Change.require(PlayerKeys.valid(change.value()) && !change.root().equals(change.value()), "invalid");
 
-        return new Profile(change.root(), 1, 0, Set.of(change.value()), "", "", "", 0, 0, false, RecoveryWait.empty);
+        return new Profile(change.root(), 1, 0, Set.of(change.value()), "", "", "", 0, 0, false, RecoveryWait.empty, now);
     }
 
     /**
@@ -71,7 +87,7 @@ public record Profile(String root, long version, long id, Set<String> devices, S
             if (!pending.candidate().isEmpty()) pending = pending.cancel(now);
         } else if (change.action().equals("remove")) {
             // A moderator can force a rename only with a public reason.
-            Change.require(admins.contains(change.author()) && !name.isEmpty() && change.text().matches("[ -~]{1,128}") && !change.text().isBlank(), "owner");
+            Change.require((hub.equals(change.author()) || admins.contains(change.author())) && !name.isEmpty() && change.text().matches("[ -~]{1,128}") && !change.text().isBlank(), "owner");
             display = "";
             latest = "";
             undo = "";
@@ -115,7 +131,7 @@ public record Profile(String root, long version, long id, Set<String> devices, S
             }
         }
 
-        return new Profile(root, change.version(), account, Set.copyOf(keys), display, latest, undo, lastRename, lastRecovery, removed, pending);
+        return new Profile(root, change.version(), account, Set.copyOf(keys), display, latest, undo, lastRename, lastRecovery, removed, pending, created);
     }
 
     /**

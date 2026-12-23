@@ -15,6 +15,8 @@ Use canonical DNS names or IPs with explicit ports.
 
 | Service | Setting | Example |
 | --- | --- | --- |
+| Any home | `HOME_MAX_PLAYERS` | 100000 by default, zero stops new allocations |
+| Any home | `HOME_LOCAL_ONLY` | false by default. True requires a live local directory root for incoming mirrors and redirects |
 | Primary | `HOME_ADDRESS` | `account.example.org:7177` |
 | Primary | `HOME_MIRRORS` | `east.example.org:7177,west.example.org:7177` |
 | Each secondary | `HOME_ADDRESS` | Its own entry from the primary list |
@@ -28,6 +30,17 @@ Validate the identity and certificate with the mirror operator first.
 Deploy the updated identity log reader to game servers and subscribers before
 enabling weak recovery. Older clients can still use the account service.
 Older readers of the public journal cannot validate the two new events.
+
+## Request budgets
+
+Every rolling minute allows 30 social writes per root and 120 per source
+IPv4 address or IPv6 /64. The home charges verified commands across devices,
+connections and website writes. The authenticated API supplies the transport
+address in the unused value field of social writes. Older APIs share a
+fallback address. Invitation sends also retain their five-second interval.
+Reads keep their existing limits. A lookup or mirror copy that returns an
+encrypted recovery backup has a separate budget of 5 per root and 20 per
+network per minute. A full budget returns `quota`.
 
 ## Ordering, migration and outages
 
@@ -95,8 +108,12 @@ The existing ACCOUNT identity operation carries `home:` requests. The
 
 `home:features` reports relocation support, the destination key and time
 before registration. Extra data travels separately from the old view so a
-pair of delegation chains fits in one bounded reply. The private list payload
-is at most 12,288 bytes including its nonce and tag. The launcher accepts
+pair of delegation chains fits in one bounded reply. The full profile limit is 4096 UTF-8 bytes across the signed profile,
+signed encrypted list (including base64, nonce, tag and signature) and
+recovery backup. Friend, clan and inbox records have separate limits.
+Primary and mirror writes both check the total. Player quotas count a root
+once across local rows, mirrors, redirects and retained deletion records.
+Reducing the limit keeps existing records and prevents new allocations. The launcher accepts
 plain JSON or a bounded zlib stream after decryption and limits expansion to
 65,536 bytes.
 

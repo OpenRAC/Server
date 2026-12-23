@@ -21,7 +21,7 @@ import javax.crypto.spec.PBEKeySpec;
 final class Passwords {
     private static final SecureRandom random = new SecureRandom();
     private static final Semaphore workers = new Semaphore(8);
-    private static final Map<String, ArrayDeque<Long>> failures = new HashMap<>();
+    private static final Map<String, Attempts> failures = new HashMap<>();
     private static final int WINDOW = 600_000;
     private final byte[] salt = new byte[16];
     private final byte[] verifier;
@@ -69,29 +69,65 @@ final class Passwords {
     }
 
     Opcodes.Error check(Session session, String secret) {
-        return check(AdmissionPolicy.identity(session), Admin.address(session.getChannel().remoteAddress()), secret, Clock.now());
+        return check(AdmissionPolicy.identity(session), Admin.address(session.getChannel().remoteAddress()), secret, Clock::now);
     }
 
     Opcodes.Error check(String key, String ip, String secret, long now) {
-        synchronized (failures) {
-            failures.values().removeIf(times -> {
-                while (!times.isEmpty() && now - times.peekFirst() >= WINDOW) times.removeFirst();
-                return times.isEmpty();
-            });
-            if (failures.size() >= 32768 || full(key, 5) || full(ip, 20)) return Opcodes.Error.TRY_LATER;
-            for (String bucket : new String[]{key, ip}) failures.computeIfAbsent(bucket, _ -> new ArrayDeque<>()).add(now);
-        }
-        if (!MessageDigest.isEqual(verifier, derive(secret))) return Opcodes.Error.ROOM_PASSWORD;
-        synchronized (failures) {
-            for (String bucket : new String[]{key, ip}) {
-                ArrayDeque<Long> times = failures.get(bucket);
-                if (times != null) times.removeFirstOccurrence(now);
-            }
-        }
-        return null;
+        return check(key, ip, secret, () -> now);
     }
 
-    private static boolean full(String bucket, int limit) {
-        return failures.containsKey(bucket) && failures.get(bucket).size() >= limit;
+    Opcodes.Error check(String key, String ip, String secret, java.util.function.LongSupplier clock) {
+        Attempts actor;
+        Attempts network;
+        synchronized (failures) {
+            long now = clock.getAsLong();
+            failures.values().removeIf(bucket -> bucket.expire(now));
+            if (failures.size() >= 32768) return Opcodes.Error.TRY_LATER;
+            actor = failures.computeIfAbsent("key/" + key, ignored -> new Attempts(5));
+            network = failures.computeIfAbsent("ip/" + ip, ignored -> new Attempts(20));
+            if (actor.full(now) || network.full(now)) return Opcodes.Error.TRY_LATER;
+            actor.pending++;
+            network.pending++;
+        }
+        boolean correct = false;
+        try {
+            correct = MessageDigest.isEqual(verifier, derive(secret));
+            return correct ? null : Opcodes.Error.ROOM_PASSWORD;
+        } finally {
+            synchronized (failures) {
+                long now = clock.getAsLong();
+                actor.complete(correct, now);
+                network.complete(correct, now);
+            }
+        }
+    }
+
+    /** A pending check reserves a slot but only confirmed failures start lockout. */
+    private static final class Attempts {
+        private final int limit;
+        private final ArrayDeque<Long> times = new ArrayDeque<>();
+        private int pending;
+        private long until = Long.MIN_VALUE;
+
+        Attempts(int limit) {
+            this.limit = limit;
+        }
+
+        boolean expire(long now) {
+            times.removeIf(time -> now - time >= WINDOW);
+            return pending == 0 && times.isEmpty() && now >= until;
+        }
+
+        boolean full(long now) {
+            return now < until || pending + times.size() >= limit;
+        }
+
+        void complete(boolean correct, long now) {
+            pending--;
+            if (correct) return;
+            expire(now);
+            times.addLast(now);
+            if (times.size() == limit) until = now + WINDOW;
+        }
     }
 }

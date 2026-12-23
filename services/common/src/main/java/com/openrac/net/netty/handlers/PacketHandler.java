@@ -1,9 +1,13 @@
 package com.openrac.net.netty.handlers;
 
+import io.netty.channel.ChannelFutureListener;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.SimpleChannelInboundHandler;
 
+import com.openrac.net.packets.Opcodes;
 import com.openrac.net.packets.Packets;
+import com.openrac.net.packets.out.ErrorPacket;
+import com.openrac.net.tls.ServerTls;
 import com.openrac.net.packets.model.InputBuffer;
 import com.openrac.utils.logger.Log;
 
@@ -18,6 +22,15 @@ import java.nio.ByteBuffer;
  */
 
 public abstract class PacketHandler extends SimpleChannelInboundHandler<ByteBuffer> {
+    private boolean refused;
+
+    /** No HELLO may enter the router while the refusal is being flushed. */
+    protected final void addressLimit(ChannelHandlerContext ctx) {
+        refused = true;
+        ServerTls.refuseWhenReady(ctx.channel(), () -> ctx.writeAndFlush(new ErrorPacket(Opcodes.Error.ADDRESS_LIMIT))
+                .addListener(ChannelFutureListener.CLOSE));
+    }
+
     /**
      * Resolves the packet id and routes the payload.
      * @param ctx The channel handler context.
@@ -26,6 +39,7 @@ public abstract class PacketHandler extends SimpleChannelInboundHandler<ByteBuff
 
     @Override
     protected void channelRead0(ChannelHandlerContext ctx, ByteBuffer buffer) {
+        if (refused) return;
         // An empty frame has no id to route by.
         Packets packet = buffer.hasRemaining() ? Packets.getFromByte(Byte.toUnsignedInt(buffer.get())) : null;
 

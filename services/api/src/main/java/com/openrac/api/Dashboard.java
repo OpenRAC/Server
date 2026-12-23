@@ -35,6 +35,7 @@ final class Dashboard {
     private final Map<Channel, String> subscribers = new ConcurrentHashMap<>();
     private final Map<Integer, String> previous = new HashMap<>();
     private final Set<String> down = new HashSet<>();
+    private long nextExpiry = Long.MAX_VALUE;
     private volatile Admin.Snapshot current = new Admin.Snapshot("", List.of(), List.of(), List.of());
     private volatile int offline;
     private volatile long heard;
@@ -84,12 +85,12 @@ final class Dashboard {
             if (next.actions() != null) {
                 for (Admin.Submission item : next.actions()) {
                     String result = AdminService.accept(storage.sql, item, heard);
-                    if (result.equals("OK") && item.action().operation() != Admin.Operation.REPORT && item.action().operation() != Admin.Operation.KICK)
+                    if (result.equals("OK") && !Set.of(Admin.Operation.REPORT, Admin.Operation.KICK, Admin.Operation.LOCAL_AUDIT).contains(item.action().operation()))
                         dirty = true;
                     hub.execute(new Admin.Command(0, Admin.Action.GAME_RESULT, item.server(), item.action().id(), item.action().session(), result, null));
                 }
             }
-            if (dirty) refreshPolicy();
+            if (dirty || heard >= nextExpiry) refreshPolicy();
 
             Set<Integer> registered = new HashSet<>();
             for (Admin.Server server : next.servers()) {
@@ -142,13 +143,21 @@ final class Dashboard {
             storage.sql.transaction(tx -> {
                 // Keep exceptions, issuer pins and local decisions in one revision.
                 Operators.lock(tx);
-                command[0] = Policies.command(tx);
+                command[0] = Policies.command(tx, storage.memory());
+                // Refresh rosters on the first poll after an appointment ends.
+                nextExpiry = command[0].policy().grants().stream().mapToLong(Admin.Grant::expires).filter(end -> end > 0).min().orElse(Long.MAX_VALUE);
             });
             dirty = !"OK".equals(hub.execute(command[0]));
         } catch (RuntimeException offline) {
             // Committed decisions will be retried by the next successful poll.
             heard = 0;
         }
+    }
+
+    /** Counts and connected accounts must come from one registration snapshot. */
+
+    List<Admin.Server> registrations() {
+        return current.servers();
     }
 
     boolean online() {
@@ -336,6 +345,7 @@ final class Dashboard {
             input.reason = room ? input.text("reason", 512) : input.optional("reason", "", 512);
         }
         Admin.Server region = server((int) server);
+        Operators.policy(tx, actor.id()).require(Admin.scope(region));
         if ((region.capabilities() & Admin.ACTIONS) == 0) throw new Problem(409, "ACTIONS_DISABLED", "This server does not accept actions.");
 
         if (action == Admin.Action.KICK) {

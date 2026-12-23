@@ -12,6 +12,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import com.openrac.TestKeys;
 import com.openrac.hub.accounts.identity.Change;
@@ -45,6 +46,8 @@ import com.openrac.net.packets.out.HubPacket;
 import com.openrac.net.packets.out.StatsPacket;
 
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -170,11 +173,94 @@ public class PostgresStoreTests {
          */
 
         private Flyway migrateTo(String target) {
+            return migrateTo(target, "classpath:db/migration");
+        }
+
+        private Flyway migrateTo(String target, String location) {
             FluentConfiguration config = Flyway.configure().dataSource(database.getPool()).schemas(SCHEMA)
-                    .locations("classpath:db/migration").target(target).cleanDisabled(false);
+                    .locations(location).target(target).cleanDisabled(false);
             // Embedded PostgreSQL multiplexes sessions over one transaction at a time.
             config.getConfigurationExtension(PostgreSQLConfigurationExtension.class).setTransactionalLock(false);
             return config.load();
+        }
+
+        private Database openSchema(boolean migrate) {
+            String url = System.getenv("TEST_DATABASE_URL");
+            String separator = url.contains("?") ? "&" : "?";
+            return new Database(url + separator + "currentSchema=" + SCHEMA, System.getenv().getOrDefault("TEST_DATABASE_USER", "openrac"),
+                    System.getenv().getOrDefault("TEST_DATABASE_PASSWORD", ""), 2, migrate);
+        }
+
+        @Test
+        @DisplayName("V68 and the reservations release both upgrade in order and preserve login times")
+        void reservationUpgrade() {
+            for (String target : List.of("68", "69")) {
+                Flyway previous = migrateTo(target);
+                previous.clean();
+                previous.migrate();
+                Sql sql = new Sql(database.getPool());
+                sql.update("INSERT INTO shared_family.accounts (name, created_at) VALUES ('Reserved', to_timestamp(100))");
+                sql.update("""
+                        INSERT INTO shared_family.admin_audit (happened, actor, action, target, reason, result, client_ip)
+                        VALUES (200000, '1', 'WEB_LOGIN', '1', '', 'OK', '127.0.0.1')
+                        """);
+                // A newer login must survive upgrading an already backfilled account.
+                if (target.equals("69")) sql.update("UPDATE shared_family.accounts SET last_login = to_timestamp(300)");
+
+                try (Database upgraded = openSchema(true)) {
+                    Sql current = new Sql(upgraded.getPool());
+                    Assertions.assertEquals(target.equals("69") ? 300 : 200,
+                            current.queryOne("SELECT extract(epoch FROM last_login) FROM accounts", row -> row.getInt(1)).intValue());
+                    Assertions.assertEquals(List.of("69", "70"), current.queryAll("""
+                            SELECT version FROM flyway_schema_history WHERE version IN ('69', '70') ORDER BY installed_rank
+                            """, row -> row.getString(1)));
+                    Assertions.assertTrue(Ingest.weights(current).isEmpty());
+                } finally {
+                    previous.clean();
+                }
+            }
+        }
+
+        @Test
+        @DisplayName("A hub with the original V69 weights keeps its masks and gains reservations once")
+        void weightsUpgrade(@TempDir Path legacy) throws Exception {
+            // Run the released files through Flyway to generate genuine history and checksums.
+            try (java.util.stream.Stream<Path> files = Files.list(Path.of("services/hub/src/main/resources/db/migration"))) {
+                for (Path file : files.toList()) {
+                    String name = file.getFileName().toString();
+                    if (name.equals("V69__idle_reservations.sql")) continue;
+                    Files.copy(file, legacy.resolve(name.replace("V70__result_weights.sql", "V69__result_weights.sql")));
+                }
+            }
+            Flyway previous = migrateTo("69", "filesystem:" + legacy);
+            previous.clean();
+            previous.migrate();
+            UUID match = UUID.randomUUID();
+            Sql sql = new Sql(database.getPool());
+            sql.update("INSERT INTO shared_family.signed_results VALUES (?, ?, 1, ?)", match, "a".repeat(64), new byte[]{1});
+            sql.update("INSERT INTO shared_family.result_weights VALUES (?, 42)", match);
+            sql.update("INSERT INTO shared_family.accounts (name, created_at) VALUES ('Reserved', to_timestamp(100))");
+            sql.update("""
+                    INSERT INTO shared_family.admin_audit (happened, actor, action, target, reason, result, client_ip)
+                    VALUES (200000, '1', 'WEB_LOGIN', '1', '', 'OK', '127.0.0.1')
+                    """);
+            Flyway latest = migrateTo("latest");
+            try {
+                for (int attempt = 0; attempt < 2; attempt++) {
+                    try (Database upgraded = openSchema(true)) {
+                        Sql current = new Sql(upgraded.getPool());
+                        Assertions.assertEquals(42, Ingest.weights(current).get(match).intValue());
+                        Assertions.assertEquals(Boolean.TRUE, current.queryOne("SELECT last_login = to_timestamp(200) FROM accounts", row -> row.getBoolean(1)));
+                        Assertions.assertEquals(List.of("V69__idle_reservations.sql", "V70__result_weights.sql"), current.queryAll("""
+                                SELECT script FROM flyway_schema_history WHERE version IN ('69', '70') ORDER BY version
+                                """, row -> row.getString(1)));
+                    }
+                }
+                latest.validate();
+                Assertions.assertEquals(0, latest.migrate().migrationsExecuted);
+            } finally {
+                latest.clean();
+            }
         }
 
         @Test
@@ -202,11 +288,8 @@ public class PostgresStoreTests {
             Flyway isolated = migrateTo("latest");
             isolated.clean();
             isolated.migrate();
-            String url = System.getenv("TEST_DATABASE_URL");
             // Keep the fixture journal independent of real store contract accounts.
-            String separator = url.contains("?") ? "&" : "?";
-            try (Database connection = new Database(url + separator + "currentSchema=" + SCHEMA, System.getenv().getOrDefault("TEST_DATABASE_USER", "openrac"),
-                    System.getenv().getOrDefault("TEST_DATABASE_PASSWORD", ""), 2, false)) {
+            try (Database connection = openSchema(false)) {
                 Sql sql = new Sql(connection.getPool());
                 PostgresAccountStore accounts = new PostgresAccountStore(sql);
                 TestKeys authority = TestKeys.create();

@@ -10,8 +10,14 @@ All three listeners share a pool of `MAX_HANDSHAKES` (128) slots in one process.
 takes a slot before the first byte. The server closes it if TLS has not finished within five seconds
 of acceptance. Partial input never extends the deadline. A completed handshake, admission of a legacy
 client or closure releases the slot. With no free slot the server closes new connections immediately.
-The per-address limit of eight includes pending connections. The hello and HTTP timers run from
-acceptance too.
+Pending connections count toward `MAX_CONNECTIONS_PER_ADDRESS`. The hub defaults to 8
+and the game server to 16 so a household or LAN party can reconnect while old
+connections still count. In combined mode the listeners count the same open connections.
+The hello and HTTP timers run from acceptance too. A hub or game connection over
+the address limit receives packet 4 (ERROR), reason 24 (ADDRESS_LIMIT), with no payload
+before the channel closes. The listener waits for a successful TLS handshake or an
+allowed legacy prefix before writing the frame. The refused connection cannot route
+requests and does not consume an address slot.
 
 ## The game server
 
@@ -70,12 +76,18 @@ the drops held back since the last; see [game-server.md](game-server.md#statisti
 UDP `STATE` has the same rate per session as `DATA`. Over it, a datagram is dropped, never struck:
 UDP never closes a session.
 
-One address may hold `MAX_CONNECTIONS_PER_ADDRESS` (16) connections, and a connection that has not
-said hello within `HELLO_TIMEOUT_SECONDS` (10) is closed.
+The hub and game close connections that have not said hello within
+`HELLO_TIMEOUT_SECONDS` (10). [Password lockouts](game-moderation.md#authority-and-admission)
+apply across room and server joins, including reconnects.
 
 ## The hub
 
-The hub keeps the same per-address connection limit and hello deadline. A client gets 10 requests
+The [social write and backup budgets](SOCIAL_HOMES.md#request-budgets) apply across
+connections. The hub measures the five-second invitation interval with its monotonic
+clock. Only a committed transaction spends the slot. Restarting the process clears
+the interval. Signed request times and expiry dates use the civil clock.
+
+A client gets 10 requests
 in a burst, then 2 a second (`HUB_REQUEST_BURST`, `HUB_REQUEST_PER_SECOND`); once logged in, 40 in a
 burst, then 10 a second (`HUB_ACCOUNT_REQUEST_BURST`, `HUB_ACCOUNT_REQUEST_PER_SECOND`), as the game
 asks for its ladders, career and account info right after login. A request past them is answered

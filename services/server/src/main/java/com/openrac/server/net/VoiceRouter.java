@@ -1,5 +1,6 @@
 package com.openrac.server.net;
 
+import io.netty.buffer.ByteBuf;
 import io.netty.channel.Channel;
 
 import com.openrac.net.packets.MatchState;
@@ -10,7 +11,6 @@ import com.openrac.server.Session;
 import com.openrac.server.party.Party;
 import com.openrac.utils.logger.Log;
 
-import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -96,15 +96,15 @@ public final class VoiceRouter {
      * @param udp The UDP channel to forward on.
      * @param sender The speaking session.
      * @param link The sender's authenticated link.
-     * @param body The revision followed by the encoded audio.
+     * @param body Borrowed sender id, revision and encoded audio.
      * @param now The receive time in nanoseconds.
      */
 
-    static void route(Channel udp, Session sender, SecureDatagram link, byte[] body, long now) {
+    static void route(Channel udp, Session sender, SecureDatagram link, ByteBuf body, long now) {
         Party party = sender.getParty();
 
         VoiceRouter router = party == null ? sender.social.voice : party.voice();
-        if (router == null || body.length < 4) {
+        if (router == null || body.readableBytes() < 8) {
             drop(sender, "no-party");
             return;
         }
@@ -113,7 +113,7 @@ public final class VoiceRouter {
 
         // The sender must be in the audience the frame was recorded against.
         if (source == null || source.side < 0 || source.link != link || !source.present(party, router)
-                || ByteBuffer.wrap(body).getInt() != audience.revision) {
+                || body.getInt(4) != audience.revision) {
             drop(sender, "audience");
             return;
         }
@@ -133,30 +133,26 @@ public final class VoiceRouter {
         }
 
         sender.metrics.voice.increment();
-        byte[] message = ByteBuffer.allocate(4 + body.length).putInt(sender.getId()).put(body).array();
+        boolean queued = false;
         for (Member listener : audience.members) {
             // Only listeners on the speaker's side hear it.
             if (listener == source || com.openrac.server.chat.Social.blocked(sender, listener.session) || source.side != listener.side || !listener.link.listening(now)) continue;
 
             // A roster change mid-loop makes this audience stale.
             if (router.current != audience || !source.present(party, router) || !listener.present(party, router)) continue;
-            listener.link.send(udp, Opcodes.Datagram.VOICE, message);
-
-            // Skip building the message unless verbose logging is on.
-            if (Log.isVerbose()) Log.verbose("Voice forward session=" + sender.getId() + " listener=" + listener.session.getId()
-                    + " revision=" + audience.revision + ".");
+            queued |= listener.link.send(udp, Opcodes.Datagram.VOICE, body);
         }
+        if (queued) udp.flush();
     }
 
     /**
-     * Logs a dropped voice frame.
+     * Counts a dropped voice frame.
      * @param sender The session that sent it.
      * @param reason Why it was dropped.
      */
 
     private static void drop(Session sender, String reason) {
         sender.getStats().reject(sender, "VOICE", reason);
-        Log.debug("Voice drop session=" + sender.getId() + " reason=" + reason + ".");
     }
 
     /**

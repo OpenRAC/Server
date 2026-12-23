@@ -1,9 +1,17 @@
 openapi: 3.0.3
 info:
-  title: OpenRAC multiplayer administration
-  version: 1.0.0
+  title: OpenRAC multiplayer administration and player accounts
+  version: 1.1.0
   description: Private TLS 1.3 API shared with the embedded admin page. UTC times use ISO-8601. Durations are in seconds unless suffixed with Ms.
-    Use the X-OpenRAC-Admin header on every mutation. Player addresses are MASKED unless a role with PERSONAL_DATA
+    Use X-OpenRAC-Admin on panel mutations. The private /v1/web routes are for the site backend only.
+    For browser writes validate Origin at the site and forward that exact Origin (WEB_ORIGIN, default http://localhost:3000).
+    Send one trusted X-Forwarded-For address from API_TRUSTED_PROXIES. Use application/json and percent-encode path components.
+    Store token and pollToken separately in Secure HttpOnly SameSite=Strict cookies on the site only.
+    Pass them as Authorization Bearer on the indicated requests. Never return them to browser scripts.
+    Replace the session cookie whenever a token is issued and clear it on logout. No player token is an admin session.
+    UTC timestamps, numeric account ids, optional fields omitted when absent, opaque nextCursor absent on last page.
+    Error codes include INVALID_CREDENTIALS (401), ORIGIN (403), NOT_FOUND (404), NAME_UNAVAILABLE and ALREADY_APPEALED (409),
+    INVALID_INPUT, WEAK_PASSWORD and INVALID_WORK (422), RATE_LIMITED (429). Player addresses are MASKED unless a role with PERSONAL_DATA
     asks with reveal=true, and each such response writes a REVEAL record. A registration's host is not player data.
 servers:
 - url: https://127.0.0.1:7180
@@ -88,7 +96,7 @@ paths:
       operationId: login
       tags:
       - Authentication
-      summary: Verify the hub account password
+      summary: Verify website or existing operator credentials
       security: []
       parameters:
       - $ref: '#/components/parameters/Header'
@@ -1263,8 +1271,8 @@ paths:
       operationId: reports
       tags:
       - Moderation
-      summary: Review submitted evidence from the last 90 days
-      x-permission: PERSONAL_DATA
+      summary: Read submitted evidence from the last 90 days
+      x-permission: KICK
       parameters:
       - $ref: '#/components/parameters/Cursor'
       - $ref: '#/components/parameters/Limit'
@@ -1917,6 +1925,32 @@ paths:
         '429':
           $ref: '#/components/responses/Error429'
   /v1/admins:
+    put:
+      operationId: setOperator
+      tags:
+      - Administration
+      summary: Set a role by account with optional scopes and expiresAt. Replaces previous scope and expiry.
+      parameters:
+      - $ref: '#/components/parameters/Header'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Grant'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        default:
+          description: Request refused or service unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
     get:
       operationId: admins
       tags:
@@ -2527,6 +2561,995 @@ paths:
           $ref: '#/components/responses/Error422'
         '429':
           $ref: '#/components/responses/Error429'
+  /v1/web/names/{name}:
+    get:
+      operationId: webName
+      tags:
+      - Website
+      summary: Check availability and obtain a short-lived registration challenge for this name and address
+      security: []
+      parameters:
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 16
+          description: Printable ASCII without edge spaces. Check availability on the hub.
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebName'
+        default:
+          description: Request refused or service unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v1/web/register:
+    post:
+      operationId: webRegister
+      tags:
+      - Website
+      summary: Reserve the name and sign in. Save the ten recovery codes now.
+      security: []
+      parameters:
+      - name: Origin
+        in: header
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebRegistration'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebSession'
+        default:
+          description: Request refused or service unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v1/web/login:
+    post:
+      operationId: webLogin
+      tags:
+      - Website
+      summary: Sign in with the website password
+      security: []
+      parameters:
+      - name: Origin
+        in: header
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebCredentials'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebSession'
+        default:
+          description: Request refused or service unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v1/web/login/launcher:
+    post:
+      operationId: webLauncher
+      tags:
+      - Website
+      summary: Start a two-minute launcher sign-in. Keep pollToken server-side.
+      security: []
+      parameters:
+      - name: Origin
+        in: header
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebStart'
+        default:
+          description: Request refused or service unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v1/web/login/launcher/{id}:
+    get:
+      operationId: webPoll
+      tags:
+      - Website
+      summary: Use pollToken as bearer and the original Origin. Poll every two seconds. Approval returns a session once.
+      parameters:
+      - name: Origin
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebPoll'
+        default:
+          description: Request refused or service unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v1/web/logout:
+    post:
+      operationId: webLogout
+      tags:
+      - Website
+      summary: End this player session
+      parameters:
+      - name: Origin
+        in: header
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        default:
+          description: Request refused or service unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v1/web/password:
+    post:
+      operationId: webPassword
+      tags:
+      - Website
+      summary: Set or change the password. Require oldPassword unless signed in by launcher within five minutes. Ends all sessions.
+      parameters:
+      - name: Origin
+        in: header
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebPassword'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebSession'
+        default:
+          description: Request refused or service unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v1/web/password/reset:
+    post:
+      operationId: webReset
+      tags:
+      - Website
+      summary: Consume a recovery code, end all sessions and issue a fresh session
+      security: []
+      parameters:
+      - name: Origin
+        in: header
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebReset'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebSession'
+        default:
+          description: Request refused or service unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v1/web/recovery-codes:
+    post:
+      operationId: webCodes
+      tags:
+      - Website
+      summary: Replace all codes with password or launcher sign-in within five minutes. Send {} for launcher.
+      parameters:
+      - name: Origin
+        in: header
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebConfirm'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCodes'
+        default:
+          description: Request refused or service unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v1/web/me:
+    get:
+      operationId: webMe
+      tags:
+      - Website
+      summary: Read account, privacy settings and active sanctions
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebMe'
+        default:
+          description: Request refused or service unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    patch:
+      operationId: webPrivacy
+      tags:
+      - Website
+      summary: Change only specified fields. Default public profile and boards, private last seen and matches.
+      parameters:
+      - name: Origin
+        in: header
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebPatch'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebMe'
+        default:
+          description: Request refused or service unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    delete:
+      operationId: webDelete
+      tags:
+      - Website
+      summary: Confirm with password or recent launcher sign-in. Bound keys require signed delete via returned link. Names held
+        30 days.
+      parameters:
+      - name: Origin
+        in: header
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebConfirm'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebDeleted'
+        default:
+          description: Request refused or service unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v1/web/me/name:
+    post:
+      operationId: webRename
+      tags:
+      - Website
+      summary: Rename unbound account or return launcher link for signed claim
+      parameters:
+      - name: Origin
+        in: header
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebRename'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebRenamed'
+        default:
+          description: Request refused or service unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v1/web/me/sessions:
+    get:
+      operationId: webSessions
+      tags:
+      - Website
+      summary: List website sessions
+      parameters:
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebSessionInfoPage'
+        default:
+          description: Request refused or service unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    delete:
+      operationId: webEnd
+      tags:
+      - Website
+      summary: End one session by id or all other sessions with {}
+      parameters:
+      - name: Origin
+        in: header
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebEnd'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        default:
+          description: Request refused or service unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v1/web/me/devices:
+    get:
+      operationId: webDevices
+      tags:
+      - Website
+      summary: List approved launcher devices
+      parameters:
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebDevicePage'
+        default:
+          description: Request refused or service unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v1/web/me/matches:
+    get:
+      operationId: webMatches
+      tags:
+      - Website
+      summary: Read recent scoreboards
+      parameters:
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebMatchPage'
+        default:
+          description: Request refused or service unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v1/web/me/friends:
+    get:
+      operationId: webFriends
+      tags:
+      - Website
+      summary: List friendships and requests
+      parameters:
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebFriendPage'
+        default:
+          description: Request refused or service unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    post:
+      operationId: webAddFriend
+      tags:
+      - Website
+      summary: Send a friend request by name
+      parameters:
+      - name: Origin
+        in: header
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebFriendRequest'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        default:
+          description: Request refused or service unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v1/web/me/blocks:
+    get:
+      operationId: webBlocks
+      tags:
+      - Website
+      summary: List blocked accounts
+      parameters:
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebPlayerPage'
+        default:
+          description: Request refused or service unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v1/web/me/sanctions:
+    get:
+      operationId: webSanctions
+      tags:
+      - Website
+      summary: List own sanctions and appeal decisions
+      parameters:
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebSanctionPage'
+        default:
+          description: Request refused or service unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v1/web/me/stats:
+    get:
+      operationId: webStats
+      tags:
+      - Website
+      summary: All-time player statistics by mode
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebStats'
+        default:
+          description: Request refused or service unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v1/web/me/friends/{account}:
+    put:
+      operationId: webAccept
+      tags:
+      - Website
+      summary: Accept an incoming friend request
+      parameters:
+      - name: Origin
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: account
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        default:
+          description: Request refused or service unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    delete:
+      operationId: webRemove
+      tags:
+      - Website
+      summary: Remove a friend or cancel a request
+      parameters:
+      - name: Origin
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: account
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        default:
+          description: Request refused or service unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v1/web/me/clan:
+    get:
+      operationId: webMembership
+      tags:
+      - Website
+      summary: Read membership. Empty object if unaffiliated.
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebMembership'
+        default:
+          description: Request refused or service unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    delete:
+      operationId: webLeave
+      tags:
+      - Website
+      summary: Leave current clan
+      parameters:
+      - name: Origin
+        in: header
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        default:
+          description: Request refused or service unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v1/web/me/blocks/{account}:
+    delete:
+      operationId: webUnblock
+      tags:
+      - Website
+      summary: Unblock a player
+      parameters:
+      - name: Origin
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: account
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        default:
+          description: Request refused or service unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v1/web/me/appeals:
+    post:
+      operationId: webAppeal
+      tags:
+      - Website
+      summary: Submit one appeal against an own ban or mute
+      parameters:
+      - name: Origin
+        in: header
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebAppeal'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReceipt'
+        default:
+          description: Request refused or service unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v1/web/me/export:
+    get:
+      operationId: webExport
+      tags:
+      - Website
+      summary: Download own data without authentication secrets
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebExport'
+        default:
+          description: Request refused or service unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v1/web/leaderboards/{board}:
+    get:
+      operationId: webBoard
+      tags:
+      - Website
+      summary: Paged standings by points. All-time only. Search name or tag.
+      security: []
+      parameters:
+      - name: board
+        in: path
+        required: true
+        schema:
+          type: string
+          enum:
+          - overall
+          - siege
+          - ctf
+          - deathmatch
+          - clans
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      - name: search
+        in: query
+        required: false
+        schema:
+          type: string
+          maxLength: 32
+      - name: season
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - all
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebStandingPage'
+        default:
+          description: Request refused or service unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v1/web/players/{name}:
+    get:
+      operationId: webProfile
+      tags:
+      - Website
+      summary: Read a visible profile with up to ten recent matches. Optional player bearer for friend visibility.
+      security:
+      - {}
+      - Bearer: []
+      parameters:
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 16
+          description: Printable ASCII without edge spaces. Check availability on the hub.
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebProfile'
+        default:
+          description: Request refused or service unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v1/web/clans/{tag}:
+    get:
+      operationId: webClan
+      tags:
+      - Website
+      summary: Read a clan and visible members. Optional player bearer for friend visibility.
+      security:
+      - {}
+      - Bearer: []
+      parameters:
+      - name: tag
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebClan'
+        default:
+          description: Request refused or service unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v1/web/matches/{id}:
+    get:
+      operationId: webMatch
+      tags:
+      - Website
+      summary: Read a scoreboard with visible participants. Optional player bearer for friend visibility.
+      security:
+      - {}
+      - Bearer: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebMatch'
+        default:
+          description: Request refused or service unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v1/web/servers:
+    get:
+      operationId: webServers
+      tags:
+      - Website
+      summary: Server counts and visible players. Optional player bearer for friend visibility.
+      security:
+      - {}
+      - Bearer: []
+      parameters:
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebServerPage'
+        default:
+          description: Request refused or service unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v1/auth/web:
+    post:
+      operationId: adminWebLogin
+      tags:
+      - Administration
+      summary: Start the normal admin TOTP flow with a website session bearer
+      parameters:
+      - $ref: '#/components/parameters/Header'
+      - name: Origin
+        in: header
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Challenge'
+        default:
+          description: Request refused or service unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v1/admins/{id}/history:
+    get:
+      operationId: roleHistory
+      tags:
+      - Administration
+      summary: Role changes newest first for this account
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Successful request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoleEventPage'
+        default:
+          description: Request refused or service unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
 components:
   securitySchemes:
     Bearer:
@@ -2625,7 +3648,7 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
     Error409:
-      description: BAN_LIST_CONFLICT, REVIEWED, STALE_REVISION, LAST_OWNER, HOST_PASSWORD_REQUIRED, ACTIONS_DISABLED, ACTION_TIMEOUT, ACTION_FAILED, UNAVAILABLE
+      description: BAN_LIST_CONFLICT, REVIEWED, STALE_REVISION, LAST_OWNER, ACTIONS_DISABLED, ACTION_TIMEOUT, ACTION_FAILED, UNAVAILABLE
       content:
         application/json:
           schema:
@@ -3083,6 +4106,18 @@ components:
       type: object
       additionalProperties: false
       properties:
+        scopes:
+          type: array
+          items:
+            type: string
+            pattern: ^[0-9a-f]{64}$
+          uniqueItems: true
+          maxItems: 32
+          description: Empty for every official server. Otherwise stable scopes from GET /v1/servers.
+        expiresAt:
+          type: string
+          format: date-time
+          description: Future UTC instant. Omit for no expiry.
         account:
           type: object
           additionalProperties: false
@@ -3127,6 +4162,18 @@ components:
       type: object
       additionalProperties: false
       properties:
+        scopes:
+          type: array
+          items:
+            type: string
+            pattern: ^[0-9a-f]{64}$
+          uniqueItems: true
+          maxItems: 32
+          description: Empty for every official server. Otherwise stable scopes from GET /v1/servers.
+        expiresAt:
+          type: string
+          format: date-time
+          description: Future UTC instant. Omit for no expiry.
         account:
           type: integer
           format: int64
@@ -3142,6 +4189,18 @@ components:
       type: object
       additionalProperties: false
       properties:
+        scopes:
+          type: array
+          items:
+            type: string
+            pattern: ^[0-9a-f]{64}$
+          uniqueItems: true
+          maxItems: 32
+          description: Empty for every official server. Otherwise stable scopes from GET /v1/servers.
+        expiresAt:
+          type: string
+          format: date-time
+          description: Future UTC instant. Omit for no expiry.
         account:
           type: integer
           format: int64
@@ -4658,6 +5717,7 @@ components:
           enum:
           - OWNER
           - ADMIN
+          - MODERATOR
       required:
       - scope
       - account
@@ -4677,6 +5737,7 @@ components:
           enum:
           - owner
           - admin
+          - moderator
           - player
       required:
       - scope
@@ -4936,5 +5997,955 @@ components:
         nextCursor:
           type: string
           description: Forward unchanged. Absent at the end.
+      required:
+      - items
+    WebName:
+      type: object
+      additionalProperties: false
+      properties:
+        available:
+          type: boolean
+        status:
+          type: string
+          enum:
+          - free
+          - taken
+          - close
+          - invalid
+        challenge:
+          type: string
+        difficulty:
+          type: integer
+          format: int64
+        expiresAt:
+          type: string
+          format: date-time
+      required:
+      - available
+      - status
+    WebCredentials:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 16
+          description: Printable ASCII without edge spaces. Check availability on the hub.
+        password:
+          type: string
+          format: password
+          maxLength: 72
+          writeOnly: true
+      required:
+      - name
+      - password
+    WebRegistration:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 16
+          description: Printable ASCII without edge spaces. Check availability on the hub.
+        password:
+          type: string
+          format: password
+          minLength: 10
+          maxLength: 72
+          writeOnly: true
+          description: Up to 72 UTF-8 bytes. Common passwords refused.
+        challenge:
+          type: string
+        work:
+          type: string
+          pattern: ^[0-9]{1,12}$
+          description: Decimal nonce. SHA-256 of UTF-8 challenge + ":" + work must start with difficulty zero bits. Use challenge
+            from GET /web/names/{name}.
+      required:
+      - name
+      - password
+      - challenge
+      - work
+    WebCodes:
+      type: object
+      additionalProperties: false
+      properties:
+        recoveryCodes:
+          type: array
+          items:
+            type: string
+          minItems: 10
+          maxItems: 10
+      required:
+      - recoveryCodes
+    WebSession:
+      type: object
+      additionalProperties: false
+      properties:
+        token:
+          type: string
+        expiresAt:
+          type: string
+          format: date-time
+        recoveryCodes:
+          type: array
+          items:
+            type: string
+          minItems: 10
+          maxItems: 10
+      required:
+      - token
+      - expiresAt
+    WebStart:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        code:
+          type: string
+          pattern: ^[A-Z2-7]{8}$
+        link:
+          type: string
+          format: uri
+          description: openrac://login?code=XXXXXXXX&origin=<percent-encoded site origin>
+        pollToken:
+          type: string
+        expiresAt:
+          type: string
+          format: date-time
+      required:
+      - id
+      - code
+      - link
+      - pollToken
+      - expiresAt
+    WebPoll:
+      type: object
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum:
+          - pending
+          - approved
+          - expired
+        token:
+          type: string
+        expiresAt:
+          type: string
+          format: date-time
+      required:
+      - status
+    WebPassword:
+      type: object
+      additionalProperties: false
+      properties:
+        oldPassword:
+          type: string
+          format: password
+          maxLength: 72
+          writeOnly: true
+        newPassword:
+          type: string
+          format: password
+          minLength: 10
+          maxLength: 72
+          writeOnly: true
+          description: Up to 72 UTF-8 bytes. Common passwords refused.
+      required:
+      - newPassword
+    WebReset:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 16
+          description: Printable ASCII without edge spaces. Check availability on the hub.
+        code:
+          type: string
+        newPassword:
+          type: string
+          format: password
+          minLength: 10
+          maxLength: 72
+          writeOnly: true
+          description: Up to 72 UTF-8 bytes. Common passwords refused.
+      required:
+      - name
+      - code
+      - newPassword
+    WebConfirm:
+      type: object
+      additionalProperties: false
+      properties:
+        password:
+          type: string
+          format: password
+          maxLength: 72
+          writeOnly: true
+    WebRename:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 16
+          description: Printable ASCII without edge spaces. Check availability on the hub.
+      required:
+      - name
+    WebRenamed:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 16
+          description: Printable ASCII without edge spaces. Check availability on the hub.
+        link:
+          type: string
+          format: uri
+      required:
+      - name
+    WebDeleted:
+      type: object
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum:
+          - deleted
+          - launcher_required
+        link:
+          type: string
+          format: uri
+      required:
+      - status
+    WebPrivacy:
+      type: object
+      additionalProperties: false
+      properties:
+        profile:
+          type: string
+          enum:
+          - public
+          - friends
+          - private
+        lastSeen:
+          type: string
+          enum:
+          - public
+          - friends
+          - private
+        matches:
+          type: string
+          enum:
+          - public
+          - friends
+          - private
+        leaderboards:
+          type: boolean
+        bio:
+          type: string
+          maxLength: 160
+      required:
+      - profile
+      - lastSeen
+      - matches
+      - leaderboards
+      - bio
+    WebPatch:
+      type: object
+      additionalProperties: false
+      properties:
+        profile:
+          type: string
+          enum:
+          - public
+          - friends
+          - private
+        lastSeen:
+          type: string
+          enum:
+          - public
+          - friends
+          - private
+        matches:
+          type: string
+          enum:
+          - public
+          - friends
+          - private
+        leaderboards:
+          type: boolean
+        bio:
+          type: string
+          maxLength: 160
+      minProperties: 1
+    WebPlayer:
+      type: object
+      additionalProperties: false
+      properties:
+        account:
+          type: integer
+          format: int64
+        name:
+          type: string
+        tag:
+          type: string
+          description: Four uppercase hexadecimal digits for a bound account, empty while unbound.
+      required:
+      - account
+      - name
+      - tag
+    WebSanction:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum:
+          - ban
+          - mute
+        scope:
+          type: string
+        reason:
+          type: string
+        issuedAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+        active:
+          type: boolean
+        chat:
+          type: boolean
+        voice:
+          type: boolean
+        appeal:
+          $ref: '#/components/schemas/Appeal'
+      required:
+      - id
+      - kind
+      - scope
+      - reason
+      - issuedAt
+      - active
+      - chat
+      - voice
+    WebMe:
+      type: object
+      additionalProperties: false
+      properties:
+        account:
+          type: integer
+          format: int64
+        name:
+          type: string
+        tag:
+          type: string
+          description: Four uppercase hexadecimal digits for a bound account, empty while unbound.
+        role:
+          type: string
+          enum:
+          - player
+          - viewer
+          - moderator
+          - admin
+          - owner
+        keyBound:
+          type: boolean
+        nameReservedUntil:
+          type: string
+          format: date-time
+          description: Earliest possible release of an unbound website name, 60 days after registration or the latest sign-in. Omitted after binding. Protected accounts keep their names.
+        hasPassword:
+          type: boolean
+        needs:
+          type: array
+          items:
+            type: string
+            enum:
+            - bind_key
+            - set_password
+        privacy:
+          $ref: '#/components/schemas/WebPrivacy'
+        sanctions:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebSanction'
+      required:
+      - account
+      - name
+      - tag
+      - role
+      - keyBound
+      - hasPassword
+      - needs
+      - privacy
+      - sanctions
+    WebSessionInfo:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        current:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+        method:
+          type: string
+          enum:
+          - launcher
+          - password
+          - recovery
+      required:
+      - id
+      - current
+      - createdAt
+      - expiresAt
+      - method
+    WebEnd:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+    WebDevice:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          description: Public device key, lowercase hex.
+      required:
+      - id
+    WebScore:
+      type: object
+      additionalProperties: false
+      properties:
+        games:
+          type: integer
+          format: int64
+        wins:
+          type: integer
+          format: int64
+        kills:
+          type: integer
+          format: int64
+        deaths:
+          type: integer
+          format: int64
+        points:
+          type: integer
+          format: int64
+      required:
+      - games
+      - wins
+      - kills
+      - deaths
+      - points
+    WebStats:
+      type: object
+      additionalProperties: false
+      properties:
+        overall:
+          $ref: '#/components/schemas/WebScore'
+        siege:
+          $ref: '#/components/schemas/WebScore'
+        ctf:
+          $ref: '#/components/schemas/WebScore'
+        deathmatch:
+          $ref: '#/components/schemas/WebScore'
+      required:
+      - overall
+      - siege
+      - ctf
+      - deathmatch
+    WebParticipant:
+      type: object
+      additionalProperties: false
+      properties:
+        account:
+          type: integer
+          format: int64
+        name:
+          type: string
+        tag:
+          type: string
+          description: Four uppercase hexadecimal digits for a bound account, empty while unbound.
+        team:
+          type: integer
+          format: int64
+        kills:
+          type: integer
+          format: int64
+        deaths:
+          type: integer
+          format: int64
+        score:
+          type: integer
+          format: int64
+        won:
+          type: boolean
+      required:
+      - account
+      - name
+      - tag
+      - team
+      - kills
+      - deaths
+      - score
+      - won
+    WebMatch:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+        endedAt:
+          type: string
+          format: date-time
+        map:
+          type: integer
+          format: int64
+        mapName:
+          type: string
+        mode:
+          type: integer
+          format: int64
+        modeName:
+          type: string
+        duration:
+          type: integer
+          format: int64
+        players:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebParticipant'
+      required:
+      - id
+      - endedAt
+      - map
+      - mapName
+      - mode
+      - modeName
+      - duration
+      - players
+    WebFriend:
+      type: object
+      additionalProperties: false
+      properties:
+        account:
+          type: integer
+          format: int64
+        name:
+          type: string
+        tag:
+          type: string
+          description: Four uppercase hexadecimal digits for a bound account, empty while unbound.
+        status:
+          type: string
+          enum:
+          - incoming
+          - outgoing
+          - accepted
+      required:
+      - account
+      - name
+      - tag
+      - status
+    WebFriendRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 16
+          description: Printable ASCII without edge spaces. Check availability on the hub.
+      required:
+      - name
+    WebClan:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: integer
+          format: int64
+        tag:
+          type: string
+        name:
+          type: string
+        members:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebPlayer'
+      required:
+      - id
+      - tag
+      - name
+      - members
+    WebMembership:
+      type: object
+      additionalProperties: false
+      properties:
+        clan:
+          $ref: '#/components/schemas/WebClan'
+    WebAppeal:
+      type: object
+      additionalProperties: false
+      properties:
+        sanction:
+          type: string
+          format: uuid
+        message:
+          type: string
+          minLength: 1
+          maxLength: 1024
+      required:
+      - sanction
+      - message
+    WebReceipt:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+      required:
+      - id
+    WebStanding:
+      type: object
+      additionalProperties: false
+      properties:
+        rank:
+          type: integer
+          format: int64
+        account:
+          type: integer
+          format: int64
+        clan:
+          type: integer
+          format: int64
+        name:
+          type: string
+        tag:
+          type: string
+        games:
+          type: integer
+          format: int64
+        wins:
+          type: integer
+          format: int64
+        kills:
+          type: integer
+          format: int64
+        deaths:
+          type: integer
+          format: int64
+        points:
+          type: integer
+          format: int64
+      required:
+      - rank
+      - name
+      - tag
+      - games
+      - wins
+      - kills
+      - deaths
+      - points
+    WebProfile:
+      type: object
+      additionalProperties: false
+      properties:
+        account:
+          type: integer
+          format: int64
+        name:
+          type: string
+        tag:
+          type: string
+          description: Four uppercase hexadecimal digits for a bound account, empty while unbound.
+        role:
+          type: string
+          enum:
+          - player
+          - viewer
+          - moderator
+          - admin
+          - owner
+        bio:
+          type: string
+        lastSeen:
+          type: string
+          format: date-time
+        stats:
+          $ref: '#/components/schemas/WebStats'
+        matches:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebMatch'
+        clan:
+          $ref: '#/components/schemas/WebClan'
+      required:
+      - account
+      - name
+      - tag
+      - role
+      - bio
+      - stats
+    WebRosterPlayer:
+      type: object
+      additionalProperties: false
+      properties:
+        account:
+          type: integer
+          format: int64
+        name:
+          type: string
+        tag:
+          type: string
+        clanTag:
+          type: string
+          description: Empty when the player has no clan tag.
+        role:
+          type: string
+          enum: [player, viewer, moderator, admin, owner]
+      required: [account, name, tag, clanTag, role]
+    WebServer:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+        region:
+          type: string
+        official:
+          type: boolean
+        players:
+          type: integer
+          format: int64
+        capacity:
+          type: integer
+          format: int64
+        roster:
+          type: array
+          maxItems: 32
+          description: Distinct players visible under both profile and lastSeen privacy, sorted by name. The public players total includes everyone.
+          items:
+            $ref: '#/components/schemas/WebRosterPlayer'
+      required:
+      - name
+      - region
+      - official
+      - players
+      - capacity
+      - roster
+    WebExport:
+      type: object
+      additionalProperties: false
+      properties:
+        me:
+          $ref: '#/components/schemas/WebMe'
+        stats:
+          $ref: '#/components/schemas/WebStats'
+        membership:
+          $ref: '#/components/schemas/WebMembership'
+        friends:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebFriend'
+        blocks:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebPlayer'
+        matches:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebMatch'
+        devices:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebDevice'
+        sessions:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebSessionInfo'
+        sanctions:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebSanction'
+      required:
+      - me
+      - stats
+      - membership
+      - friends
+      - blocks
+      - matches
+      - devices
+      - sessions
+      - sanctions
+    RoleEvent:
+      type: object
+      additionalProperties: false
+      properties:
+        account:
+          type: integer
+          format: int64
+        actor:
+          type: string
+        action:
+          type: string
+          enum:
+          - grant
+          - revoke
+        role:
+          $ref: '#/components/schemas/PanelRole'
+        scopes:
+          type: array
+          items:
+            type: string
+            pattern: ^[0-9a-f]{64}$
+          uniqueItems: true
+          maxItems: 32
+          description: Empty for every official server. Otherwise stable scopes from GET /v1/servers.
+        expiresAt:
+          type: string
+          format: date-time
+        at:
+          type: string
+          format: date-time
+      required:
+      - account
+      - actor
+      - action
+      - scopes
+      - at
+    WebSessionInfoPage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebSessionInfo'
+        nextCursor:
+          type: string
+      required:
+      - items
+    WebDevicePage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebDevice'
+        nextCursor:
+          type: string
+      required:
+      - items
+    WebMatchPage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebMatch'
+        nextCursor:
+          type: string
+      required:
+      - items
+    WebFriendPage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebFriend'
+        nextCursor:
+          type: string
+      required:
+      - items
+    WebPlayerPage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebPlayer'
+        nextCursor:
+          type: string
+      required:
+      - items
+    WebSanctionPage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebSanction'
+        nextCursor:
+          type: string
+      required:
+      - items
+    WebStandingPage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebStanding'
+        nextCursor:
+          type: string
+      required:
+      - items
+    WebServerPage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebServer'
+        nextCursor:
+          type: string
+      required:
+      - items
+    RoleEventPage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/RoleEvent'
+        nextCursor:
+          type: string
       required:
       - items

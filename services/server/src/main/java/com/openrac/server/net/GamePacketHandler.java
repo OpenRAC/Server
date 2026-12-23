@@ -72,7 +72,7 @@ public class GamePacketHandler extends PacketHandler {
         // Only network connections have an address to count against.
         if (ctx.channel().remoteAddress() instanceof InetSocketAddress remote) {
             if (!ConnectionLimit.open(remote.getAddress(), Constants.MAX_CONNECTIONS_PER_ADDRESS)) {
-                reject(ctx, "has too many connections open");
+                addressLimit(ctx);
                 return;
             }
 
@@ -145,7 +145,10 @@ public class GamePacketHandler extends PacketHandler {
         }
 
         if (connection.getSession() != null && !connection.getSession().isOn(ctx.channel())) return;
-        if (connection.getSession() != null) connection.getSession().touch();
+        if (connection.getSession() != null) {
+            if (packet == Packets.INTEGRITY) connection.getSession().touchCheck();
+            else connection.getSession().touch();
+        }
 
         RateLimit limit = incoming.getRateLimit(connection);
         if (packet == Packets.PARTY && connection.getSession().filters() && payload.size() > 0) {
@@ -154,6 +157,12 @@ public class GamePacketHandler extends PacketHandler {
                 case LIST2, RESERVED, CHANNEL2, ACTION -> limit = connection.getAdmissionLimit();
                 case null, default -> { }
             }
+        }
+
+        // A lost LEAVE would keep the player in a game it has already left.
+        if (packet == Packets.PARTY && payload.size() > 0 && connection.getSession().getParty() != null) {
+            ByteBuffer buffer = payload.buffer();
+            if (Opcodes.Party.get(Byte.toUnsignedInt(buffer.get(buffer.position()))) == Opcodes.Party.LEAVE) limit = null;
         }
 
         // Over its rate, a packet is dropped and counts as a strike.

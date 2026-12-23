@@ -14,6 +14,7 @@ import com.openrac.net.packets.out.PartyPacket;
 import com.openrac.server.Session;
 import com.openrac.server.SessionRegistry;
 import com.openrac.server.chat.LobbyRooms;
+import com.openrac.server.hub.HubController;
 import com.openrac.server.hub.RegionAdmin;
 import com.openrac.server.moderation.ModerationStore.Audit;
 import com.openrac.server.moderation.ModerationStore.Case;
@@ -53,10 +54,19 @@ public final class GameAdmin extends IncomingPacket {
         if (actor == target || ModerationStore.identity(actor).equals(ModerationStore.identity(target))) return 0;
         Roles role = AdminService.role(actor), subject = AdminService.role(target);
         int powers = 1 << ModerationStore.REPORT;
-        if (role.compareTo(subject) <= 0) return powers;
+        if (role.rank() <= subject.rank()) return powers;
         if (role == Roles.OWNER && !target.getPlayerKey().isEmpty() && RegionAdmin.policy().role(target.getAccountId()) != Roles.ADMIN)
             powers |= 1 << (subject == Roles.ADMIN ? ModerationStore.REVOKE : ModerationStore.GRANT);
-        if (role.compareTo(RegionAdmin.policy().protection(target.getAccountId())) <= 0) return powers;
+        if (role.rank() <= RegionAdmin.policy().protection(target.getAccountId()).rank()) return powers;
+        // Moderators never receive team, rename, network or delegation bits.
+        if (role == Roles.MODERATOR) {
+            powers |= 1 << ModerationStore.KICK | 1 << ModerationStore.CHAT | 1 << ModerationStore.VOICE;
+            if (!target.getPlayerKey().isEmpty()) powers |= 1 << ModerationStore.KEY;
+            if (!target.getInstallId().isEmpty() && !protectedSubject(actor, target, ModerationStore.DEVICE)) powers |= 1 << ModerationStore.DEVICE;
+
+            return powers;
+        }
+
         Party room = actor.getParty();
         boolean together = room != null && room == target.getParty();
         boolean creator = together && room.creator() == actor.getId();
@@ -81,7 +91,7 @@ public final class GameAdmin extends IncomingPacket {
         String subject = ModerationStore.subject(target, kind);
         if (subject.isEmpty() || subject.equals(ModerationStore.subject(actor, kind))) return true;
         return SessionRegistry.members().stream().anyMatch(other -> other != target
-                && subject.equals(ModerationStore.subject(other, kind)) && AdminService.protectedRole(other).compareTo(AdminService.role(actor)) >= 0);
+                && subject.equals(ModerationStore.subject(other, kind)) && AdminService.protectedRole(other).rank() >= AdminService.role(actor).rank());
     }
 
     static void roster(Session viewer, List<Session> members) {
@@ -92,7 +102,7 @@ public final class GameAdmin extends IncomingPacket {
             out.writeInt(member.getId());
             out.writeShort((short)powers(viewer, member));
             out.writeString(member.getContactKey());
-            out.writeUnsignedByte(AdminService.role(member).ordinal());
+            out.writeUnsignedByte(AdminService.role(member).wire(viewer.extensions()));
         }
         out.writeString(Subscriptions.recipient());
         Party room = viewer.getParty();
@@ -152,17 +162,27 @@ public final class GameAdmin extends IncomingPacket {
             }
             require(type == Submission.MANUAL.ordinal());
             if (report && !connection.getAdmissionLimit().take()) return;
+            boolean[] queued = {false};
             boolean success = AdmissionPolicy.admitted(actor) && !actor.isAway() && !members(actor).isEmpty()
-                    && (report ? actor.reports.submit(actor, in) : command(actor, in));
-            OutgoingPacket receipt = reply(Command.PLAYER);
-            receipt.writeUnsignedByte(success ? 1 : 0);
-            actor.send(receipt);
+                    && (report ? actor.reports.submit(actor, in) : command(actor, in, queued));
+            // Managed commands reply only after commit.
+            if (!queued[0]) receipt(actor, success);
         }
     }
 
+    static void receipt(Session actor, boolean success) {
+        OutgoingPacket receipt = reply(Command.PLAYER);
+        receipt.writeUnsignedByte(success ? 1 : 0);
+        actor.send(receipt);
+    }
+
     static boolean command(Session actor, InputBuffer in) {
+        return command(actor, in, new boolean[1]);
+    }
+
+    private static boolean command(Session actor, InputBuffer in, boolean[] queued) {
         int value = in.readUnsignedByte();
-        require(value < Command.values().length);
+        require(value < Command.VOICE_MUTE.ordinal());
         Command op = Command.values()[value];
         if (op == Command.PLAYER) {
             int kind = in.readUnsignedByte();
@@ -171,10 +191,26 @@ public final class GameAdmin extends IncomingPacket {
             int team = kind == ModerationStore.TEAM ? in.readUnsignedByte() : 0;
             String reason = text(in, 128, false);
             require(in.size() == 0 && kind <= ModerationStore.IP && kind != ModerationStore.REPORT && team <= 1);
-            return target != null && (powers(actor, target) & (1 << kind)) != 0 && act(actor, target, kind, minutes, team, reason);
+            if (target == null || (powers(actor, target) & (1 << kind)) == 0) return false;
+
+            Roles grant = RegionAdmin.policy().role(actor.getAccountId());
+            // The hub owns durable restrictions on official servers.
+            if (HubController.requiresAudit() && grant.rank() >= Roles.MODERATOR.rank() && kind <= ModerationStore.NETWORK
+                    && (target.getAccountId() > 0 || kind != ModerationStore.CHAT && kind != ModerationStore.VOICE)) {
+                if (!durationAllowed(grant, kind, minutes)) return false;
+
+                queued[0] = AdminService.managed(actor, target, kind, minutes, reason);
+                return queued[0];
+            }
+
+            boolean accepted = act(actor, target, kind, minutes, team, reason);
+            if (accepted) AdminService.audit(actor, target, Action.values()[kind].name(), reason);
+
+            return accepted;
         }
         Roles role = AdminService.role(actor);
-        if (!server(role)) return false;
+        // Moderators can inspect reports but cannot decide their own cases.
+        if (!server(role) && !(role == Roles.MODERATOR && (op == Command.REPORTS || op == Command.DETAIL))) return false;
         if (op == Command.REPORTS || op == Command.GAMES || op == Command.BANS) {
             int page = in.readUnsignedShort();
             require(in.size() == 0);
@@ -184,7 +220,12 @@ public final class GameAdmin extends IncomingPacket {
             int id = in.readInt(), accept = in.readUnsignedByte();
             require(in.size() == 0 && accept <= 1);
             Audit audit = ModerationStore.entry(actor, "REVIEW", Integer.toString(id), 0, accept == 1 ? "Accepted" : "Dismissed");
-            return ModerationStore.local.review(actor, audit, id, accept == 1);
+            boolean accepted = ModerationStore.local.review(actor, audit, id, accept == 1);
+            // The embedded review queue already audits this decision.
+            if (accepted && com.openrac.server.Constants.MODE != com.openrac.server.hub.Mode.ALL)
+                AdminService.audit(actor, null, "REVIEW", id + " " + audit.reason());
+
+            return accepted;
         }
         if (op == Command.CLOSE) {
             String code = text(in, 6, false), reason = text(in, 128, false);
@@ -192,12 +233,16 @@ public final class GameAdmin extends IncomingPacket {
             Party party = PartyController.parties().stream().filter(p -> p.getCode().equals(code)).findFirst().orElse(null);
             if (party == null || !canClose(actor, party) || !ModerationStore.local.log(ModerationStore.entry(actor, "CLOSE", code, 0, reason))) return false;
             for (Session member : party.getMembers()) Sanctions.notice(member, Action.CLOSE.ordinal(), actor.getName(), reason, 0, true);
-            return "OK".equals(PartyController.moderate(new Admin.Command(0, Admin.Action.CLOSE, 0, code, 0, "", null, null)));
+            boolean closed = "OK".equals(PartyController.moderate(new Admin.Command(0, Admin.Action.CLOSE, 0, code, 0, "", null, null)));
+            if (closed) AdminService.audit(actor, null, "CLOSE", code + " " + reason);
+
+            return closed;
         }
         if (op == Command.BROADCAST) {
             String message = text(in, 256, false);
             require(in.size() == 0 && !message.startsWith("{RATCHET3_LOBBY_SETTINGS}"));
             if (!ModerationStore.local.log(ModerationStore.entry(actor, "BROADCAST", "all", 0, message))) return false;
+            AdminService.audit(actor, null, "BROADCAST", "Server announcement");
             for (Session member : SessionRegistry.members())
                 member.send(new com.openrac.net.packets.out.UiPacket(Opcodes.Ui.NOTICE, message));
             return true;
@@ -210,6 +255,8 @@ public final class GameAdmin extends IncomingPacket {
             if (rule == null || !canEdit(actor, rule)) return false;
             Audit audit = ModerationStore.entry(actor, op.name(), Integer.toString(id), minutes, reason);
             if (!ModerationStore.local.edit(audit, id, op == Command.LIFT)) return false;
+
+            AdminService.audit(actor, null, op.name(), id + " " + reason);
             refresh();
             return true;
         }
@@ -222,17 +269,30 @@ public final class GameAdmin extends IncomingPacket {
     }
 
     private static boolean canClose(Session actor, Party room) {
-        return room.getHost() == actor || AdminService.role(actor).compareTo(AdminService.protectedRole(room.getHost())) > 0;
+        return room.getHost() == actor || AdminService.role(actor).rank() > AdminService.protectedRole(room.getHost()).rank();
     }
 
     private static boolean canEdit(Session actor, Rule rule) {
         Roles role = AdminService.role(actor);
         if (rule.subject().equals(ModerationStore.subject(actor, rule.kind()))) return false;
         if (SessionRegistry.members().stream().anyMatch(member -> rule.subject().equals(ModerationStore.subject(member, rule.kind()))
-                && AdminService.protectedRole(member).compareTo(role) >= 0)) return false;
+                && AdminService.protectedRole(member).rank() >= role.rank())) return false;
         return !ModerationStore.identity(actor).equals(rule.subject()) && (role == Roles.OWNER
                 || rule.kind() != ModerationStore.NETWORK && rule.kind() != ModerationStore.IP && ModerationStore.local.role(rule.key(), Roles.PLAYER) != Roles.ADMIN
                 && ModerationStore.local.role(rule.key(), Roles.PLAYER) != Roles.OWNER);
+    }
+
+    /** Zero means permanent, including for a forged client request. */
+
+    static boolean durationAllowed(Roles role, int kind, int minutes) {
+        return role != Roles.MODERATOR || kind == ModerationStore.KICK
+                || minutes > 0 && minutes <= com.openrac.net.NetworkConstants.ACTION_MAX_SECONDS / 60;
+    }
+
+    static void kick(Session actor, Session target, String reason) {
+        Sanctions.kicked(target, actor.getName(), reason);
+        PartyController.leave(target);
+        target.close();
     }
 
     private static boolean act(Session actor, Session target, int kind, int minutes, int team, String reason) {
@@ -240,7 +300,10 @@ public final class GameAdmin extends IncomingPacket {
         // Room creation never turns a game mute into a server sanction.
         boolean creatorMute = room != null && room.creator() == actor.getId()
                 && (kind == ModerationStore.CHAT || kind == ModerationStore.VOICE);
-        boolean roomOnly = creatorMute || !server(AdminService.role(actor));
+        Roles role = AdminService.role(actor);
+        if (!durationAllowed(role, kind, minutes)) return false;
+
+        boolean roomOnly = creatorMute || role.rank() < Roles.MODERATOR.rank();
         String op = switch (Action.values()[kind]) {
             case RENAME -> "RENAME";
             case TEAM -> "TEAM_" + team;
@@ -271,9 +334,7 @@ public final class GameAdmin extends IncomingPacket {
         }
         if (kind == ModerationStore.KICK) {
             if (!ModerationStore.local.log(audit)) return false;
-            Sanctions.kicked(target, actor.getName(), reason);
-            PartyController.leave(target);
-            target.close();
+            kick(actor, target, reason);
             return true;
         }
         if (!ModerationStore.local.add(audit, kind, target)) return false;

@@ -17,6 +17,7 @@ import com.openrac.server.chat.LobbyRooms;
 import com.openrac.server.hub.RegionAdmin;
 import com.openrac.server.hub.Telemetry;
 import com.openrac.server.moderation.AdminService;
+import com.openrac.server.moderation.ModerationStore;
 import com.openrac.server.moderation.Reports;
 import com.openrac.server.moderation.Sanctions;
 import com.openrac.server.net.SecureDatagram;
@@ -395,7 +396,7 @@ public class PartyController {
         String address = Admin.address(session.getChannel().remoteAddress());
         String key = AdmissionPolicy.identity(session);
         if (!RegionAdmin.canHost() || !AdmissionPolicy.admitted(session)
-                || parties.values().stream().anyMatch(p -> p.creatorIdentity.equals(key))
+                || parties.values().stream().anyMatch(p -> p.isCreatedBy(key))
                 || !address.isEmpty() && parties.values().stream().filter(p -> p.creatorAddress.equals(address)).count() >= Constants.MAX_GAMES_PER_IP) {
             AdmissionPolicy.refuse(session, Opcodes.Error.TRY_LATER);
             return;
@@ -502,7 +503,7 @@ public class PartyController {
     /** Operational reasons never include player or operator free text. */
 
     public enum KickReason {
-        HOST, HOST_IDLE, HOST_AWAY, MODERATOR, PANEL, INTEGRITY_MISMATCH
+        HOST, HOST_IDLE, HOST_AWAY, MODERATOR, PANEL, INTEGRITY_MISMATCH, INTEGRITY_MISSING
     }
 
     /**
@@ -538,6 +539,7 @@ public class PartyController {
         if (party == null) return cancelReservation(session);
 
         party.remove(session, reason);
+        party.forgetCreator(session);
         session.setParty(null);
         LobbyRooms.enter(session);
 
@@ -759,32 +761,36 @@ public class PartyController {
 
             Session host = party.getHost();
             boolean badHost = result.mismatched().contains(host);
+            ErrorPacket required = new ErrorPacket(Opcodes.Error.GAME_DATA, Constants.CHECK_REQUIRED);
             ErrorPacket error = new ErrorPacket(Opcodes.Error.GAME_DATA, "Your game data does not match.");
 
-            // A flagged host is named in the log.
-            if (badHost) Log.info("Integrity host flag session=" + host.getId() + " reason=MISMATCH.");
-
             // A tie or an unreliable host ends the match without election.
-            if (result.tie() || badHost) {
+            if (result.tie() || badHost || result.skipped().contains(host)) {
+                ErrorPacket mismatch = new ErrorPacket(Opcodes.Error.GAME_DATA, "Game data does not match.");
+                for (Session member : party.getMembers()) {
+                    // Missing a required check never implies a mismatched digest.
+                    if (result.skipped().contains(member)) member.send(required);
+                    else if (result.tie() || badHost) member.send(mismatch);
+                    else if (result.mismatched().contains(member)) member.send(error);
+                }
+                if (badHost) ModerationStore.local.flagHost(host);
                 Log.warning("Integrity end party=" + party.getCode() + " host=" + host.getId() + ".");
                 party.finish();
                 parties.remove(party.getCode());
-                for (Session member : party.getMembers()) {
-                    // END alone tells other members the host cannot continue.
-                    if (result.mismatched().contains(member)) member.send(error);
-                    member.setParty(null);
-                }
+                for (Session member : party.getMembers()) member.setParty(null);
                 party.broadcast(new PartyPacket(Opcodes.Party.END));
                 for (Session member : party.getMembers()) LobbyRooms.enter(member);
                 return;
             }
 
             for (Session member : party.getMembers()) {
-                // Silence supplies no evidence of a disagreement.
-                if (!result.mismatched().contains(member)) continue;
-
-                member.send(error);
-                eject(member, KickReason.INTEGRITY_MISMATCH);
+                if (result.skipped().contains(member)) {
+                    member.send(required);
+                    eject(member, KickReason.INTEGRITY_MISSING);
+                } else if (result.mismatched().contains(member)) {
+                    member.send(error);
+                    eject(member, KickReason.INTEGRITY_MISMATCH);
+                }
             }
             party.integrity.release();
         }
@@ -817,7 +823,7 @@ public class PartyController {
         held.greet();
         UdpPacket offer = new UdpPacket(held.getToken(), Constants.PORT, Constants.FEATURES, held.getResumeToken());
         offer.writeString(com.openrac.server.discovery.Status.settings().policy());
-        offer.writeUnsignedByte(NetworkConstants.OFFER_CHAT | NetworkConstants.OFFER_FILTERS | held.social.offer(held)
+        offer.writeUnsignedByte(NetworkConstants.OFFER_CHAT | NetworkConstants.OFFER_FILTERS | held.social.offer(held) | held.quickOffer()
                 | ((held.extensions() & NetworkConstants.EXT_NOTICES) != 0 ? NetworkConstants.OFFER_NOTICES : 0));
         held.send(offer);
         SecureDatagram.offer(held);
@@ -887,7 +893,7 @@ public class PartyController {
         held.greet();
         UdpPacket offer = new UdpPacket(held.getToken(), Constants.PORT, Constants.FEATURES, held.getResumeToken());
         // Chat is offered only when both connections can chat.
-        if (fresh.canChat() && held.canChat()) offer.writeUnsignedByte(NetworkConstants.OFFER_CHAT | (fresh.filters() ? NetworkConstants.OFFER_FILTERS : 0));
+        if (fresh.canChat() && held.canChat()) offer.writeUnsignedByte(NetworkConstants.OFFER_CHAT | held.quickOffer() | (fresh.filters() ? NetworkConstants.OFFER_FILTERS : 0));
         else held.setCard(null);
         held.send(offer);
 
@@ -921,8 +927,7 @@ public class PartyController {
         awayLobby.values().removeIf(s -> now - s.getAwayAt() >= Constants.RESUME_SECONDS * 1000L);
         LobbyRooms.sweep(now);
         GameInvites.expire(now);
-        long wall = System.currentTimeMillis();
-        for (Session session : SessionRegistry.members()) session.reports.expire(wall);
+        for (Session session : SessionRegistry.members()) session.reports.expire(now);
         // Statistics go out every few seconds, not every sweep.
         if (now - statsAt >= Constants.STATS_LOG_SECONDS * 1000L) {
             statsAt = now;
@@ -946,7 +951,7 @@ public class PartyController {
             long tick = System.nanoTime();
             if (party.unstableHost(tick) && party.nextHost() != null) takeOver(party);
             for (Session member : party.getMembers()) {
-                if (!party.removeIdle(member, tick) || AdminService.role(member).compareTo(com.openrac.net.packets.model.Roles.ADMIN) >= 0) continue;
+                if (!party.removeIdle(member, tick) || AdminService.role(member).rank() >= com.openrac.net.packets.model.Roles.MODERATOR.rank()) continue;
                 com.openrac.server.moderation.Sanctions.notice(member, 0, "Game rules", "No input for 2 minutes.", Long.MAX_VALUE, true);
                 eject(member, KickReason.HOST_IDLE);
             }

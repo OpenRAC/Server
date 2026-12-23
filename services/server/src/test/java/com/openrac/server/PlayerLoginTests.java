@@ -137,6 +137,45 @@ class PlayerLoginTests {
 
         @ParameterizedTest
         @CsvSource({
+                // HELLO flags, extensions, voice deadline, final offer byte
+                "255, 8191,  false, 123",
+                "255, 16383, true,  123",
+                "255, 24575, false, 251",
+                "255, 32767, true,  251",
+                "247, 32767, true,  251"
+        })
+        @DisplayName("Voice deadlines and personalized Quick Match negotiate independently with or without key login")
+        void gameExtensions(int flags, int mask, boolean voice, int offer) {
+            Client player = new Client();
+            try {
+                HelloPacket hello = new HelloPacket("1", "Player", flags, 1, "12345678", DiscRegion.PAL, 8);
+                hello.writeString("none");
+                hello.writeInt(mask);
+                player.send(hello);
+                player.receive(Packets.HELLO);
+                if (voice) {
+                    InputBuffer state = player.receive(Packets.GAME_ADMIN);
+                    Assertions.assertEquals(11, state.readUnsignedByte());
+                    Assertions.assertEquals(0, state.readInt());
+                    Assertions.assertEquals(0, state.size());
+                }
+
+                InputBuffer udp = player.receive(Packets.UDP);
+                udp.readLong();
+                udp.readInt();
+                udp.readUnsignedByte();
+                udp.readLong();
+                Assertions.assertEquals(Status.settings().policy(), udp.readString());
+                Assertions.assertEquals(offer, udp.readUnsignedByte());
+                Assertions.assertEquals(0, udp.size());
+                player.assertSilent();
+            } finally {
+                player.channel.finishAndReleaseAll();
+            }
+        }
+
+        @ParameterizedTest
+        @CsvSource({
                 // flags, game extensions, policy, chat, authenticated datagram grant
                 "254, 1151, true, true,  7",
                 "254, 1087, true, true,  7",

@@ -197,6 +197,21 @@ public class PartyFlowTests {
         }
 
         @Test
+        @DisplayName("Leaving a party works however many requests came before it")
+        public void testLeaveOverRate() {
+            Client host = connect("Ratchet");
+            Client peer = connect("Clank");
+
+            peer.join(host.create(), 2);
+            host.receiveParty(Opcodes.Party.JOINED);
+
+            for (int n = 0; n <= Constants.PARTY_BURST; n++) peer.send(new PartyPacket(Opcodes.Party.LIST));
+            peer.send(new PartyPacket(Opcodes.Party.LEAVE));
+
+            Assertions.assertEquals(peer.id, host.receiveParty(Opcodes.Party.LEFT).readInt());
+        }
+
+        @Test
         @DisplayName("Joining an unknown, full or second party is refused")
         public void testJoinRefusals() {
             Client host = connect("Ratchet");
@@ -801,6 +816,23 @@ public class PartyFlowTests {
             for (int i = 0; i < Constants.MAX_CONNECTIONS_PER_ADDRESS; i++) Assertions.assertTrue(ConnectionLimit.open(address, Constants.MAX_CONNECTIONS_PER_ADDRESS));
 
             Assertions.assertFalse(ConnectionLimit.open(address, Constants.MAX_CONNECTIONS_PER_ADDRESS));
+
+            // A refused connection never owns a slot.
+            io.netty.channel.embedded.EmbeddedChannel refused = new io.netty.channel.embedded.EmbeddedChannel(new com.openrac.server.net.GamePacketHandler()) {
+                @Override
+                /** @return The counted address for this channel. */
+                protected java.net.SocketAddress remoteAddress0() {
+                    return new java.net.InetSocketAddress(address, 7770);
+                }
+            };
+            try {
+                OutgoingPacket response = refused.readOutbound();
+                Assertions.assertArrayEquals(new byte[]{4, 24}, response.toByteArray());
+                Assertions.assertFalse(refused.isActive());
+                Assertions.assertFalse(ConnectionLimit.open(address, Constants.MAX_CONNECTIONS_PER_ADDRESS));
+            } finally {
+                refused.finishAndReleaseAll();
+            }
 
             // Closing one frees a place for the next.
             ConnectionLimit.close(address);

@@ -24,6 +24,29 @@ The server is open source, and anyone can run any part of it. Every setting name
 
 A game reaches a hub through the launcher's server setting (`OPENRAC_SERVER`, host and port).
 
+## Upgrading a live hub
+
+1. Drain games and pause website writes. Stop the regions, API and hub.
+   Back up PostgreSQL, the service identities in `TLS_DIRECTORY`, the region
+   moderation directories and result files. Keep the matching keys with the
+   backup. In-memory accounts disappear when the hub stops.
+2. Stage matching hub, API and game server builds. Check the existing database
+   settings, [service pins and credentials](admin.md#separate-services),
+   [website origin and proxy](configuration.md#administration) and
+   [region name replicas](player-keys.md#replicas-and-archives). Official
+   regions require a valid pin and a readable, writable index. Check the
+   [game data requirement](configuration.md#hub-and-regions) before admitting clients.
+3. Start the primary hub alone. Verify [Flyway history](database.md#upgrading-from-either-v69)
+   and apply the [API grants](database.md#api-grants). Keep PostgreSQL running.
+4. Start one private API on the same database. Check `GET /v1/health` over
+   verified TLS. Restart the regions and check registration, name replication
+   and staff permissions. With `MODE=all`, a single restart runs the migration
+   and starts the local services. Check the grants before opening access.
+5. Use the [updated launcher](player-keys.md#website-sign-in) and a game build
+   with the [matching extension bits](protocol.md#rac3-packet-and-capability-table).
+   Check one-use approval and key binding, roster visibility, voice mute
+   updates, Quick Match and a signed result before reopening traffic.
+
 ## Certificates and identity
 
 Private hosts can start with no certificate settings. Back up the `data/tls` directory and

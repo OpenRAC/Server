@@ -124,7 +124,7 @@ class FairPlayTests {
     @DisplayName("Only an independent matching observation adds support")
     void testIndependentWitness() {
         start();
-        host.reports.movement(host.generation, new byte[]{1, 2}, System.currentTimeMillis());
+        host.reports.movement(host.generation, new byte[]{1, 2}, com.openrac.utils.Clock.now());
         party.observe(a, 5, claim(host.generation, host, 0, 3));
         party.observe(a, 5, claim(host.generation, host, 0, 3));
         party.observe(b, 5, claim(host.generation, host, 0, 1));

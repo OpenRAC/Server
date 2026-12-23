@@ -36,6 +36,13 @@ public final class ServerTls {
     private static final AttributeKey<ServerIdentity> signingKey = AttributeKey.valueOf(ServerTls.class, "identity");
     private static final Semaphore handshakes = new Semaphore(Environment.getInt("MAX_HANDSHAKES", 128));
 
+    /** Delay a framed refusal until the listener has selected plain traffic or completed TLS. */
+    public static void refuseWhenReady(Channel channel, Runnable reply) {
+        TlsDetector detector = channel.pipeline().get(TlsDetector.class);
+        if (detector == null) reply.run();
+        else detector.refusal = reply;
+    }
+
     private final ServerIdentity identity;
     private final SslContext context;
     private final X509Certificate certificate;

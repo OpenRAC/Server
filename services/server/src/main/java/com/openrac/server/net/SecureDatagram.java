@@ -12,6 +12,7 @@ import com.openrac.server.SessionRegistry;
 import com.openrac.server.net.packets.game.in.IncomingRelayPacket;
 import com.openrac.utils.logger.Log;
 
+import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.Channel;
 import io.netty.channel.socket.DatagramPacket;
@@ -47,6 +48,8 @@ public final class SecureDatagram {
     private long confirmed;
     private final SecretKeySpec incoming = key();
     private final SecretKeySpec outgoing = key();
+    private Cipher encrypt;
+    private final ByteBuffer nonce = ByteBuffer.allocate(12);
     private final long[] sent = new long[4];
     private final Window[] seen = {new Window(), new Window(), new Window(), new Window()};
     private final long[] arrivals = new long[30];
@@ -110,84 +113,77 @@ public final class SecureDatagram {
      */
 
     public static void receive(Channel udp, InetSocketAddress from, byte[] wire, long now) {
-        // Anything outside the framing limits is not ours.
-        if (wire.length < OVERHEAD || wire.length > NetworkConstants.MAX_DATAGRAM_LENGTH) return;
-        ByteBuffer header = ByteBuffer.wrap(wire);
-
-        // A wrong magic or version is a foreign packet.
-        if (header.getInt() != MAGIC || header.get() != VERSION) return;
-        Opcodes.Datagram kind = Opcodes.Datagram.get(header.get());
-        int id = header.getInt();
-        int generation = header.getInt();
-        long sequence = header.getLong();
-        Session sender = SessionRegistry.get(id);
-
-        // An unregistered session has no link.
-        SecureDatagram link = sender == null ? null : sender.datagrams();
-
-        // Unknown, away or stale-generation senders are ignored.
-        if (link == null || sender.isAway() || generation != link.generation || sequence <= 0) return;
-        // An unknown kind byte is malformed.
-        boolean valid = kind != null && switch (kind) {
-            // A bind carries one listen byte.
-            case BIND -> wire.length == OVERHEAD + 1;
-            // Voice needs the subscription and fits one small frame.
-            case VOICE -> link.voice && wire.length <= 400 - Integer.BYTES && wire.length > OVERHEAD + 8;
-            // State is either an 8 byte probe or a full envelope.
-            case STATE -> link.state && (wire.length == OVERHEAD + 8 || wire.length >= OVERHEAD + 16);
-            // Status and unknown kinds never come from clients.
-            default -> false;
-        };
-
-        // Malformed datagrams are dropped before any decryption.
-        if (!valid) {
-            drop(id, "format");
-            return;
-        }
-
-        byte[] body;
+        ByteBuf borrowed = Unpooled.wrappedBuffer(wire);
         try {
-            body = cipher(Cipher.DECRYPT_MODE, link.incoming, kind, sequence, wire).doFinal(wire, HEADER, wire.length - HEADER);
-        } catch (GeneralSecurityException invalid) {
-            drop(id, "authentication");
-            return;
+            receive(udp, from, borrowed, now);
+        } finally {
+            borrowed.release();
         }
-
-        Window window = link.seen[kind.ordinal()];
-
-        // Binds must be strictly newer than the last accepted.
-        if ((kind == Opcodes.Datagram.BIND && sequence <= window.high) || !window.accept(sequence)) {
-            drop(id, "replay");
-            return;
-        }
-
-        // The link may have been replaced while decrypting.
-        if (link != sender.datagrams()) return;
-
-        // Only a bind may move the endpoint.
-        if (kind == Opcodes.Datagram.BIND) link.bind(udp, from, sequence, body[0], now);
-
-        // Media must come from the bound endpoint while the bind is fresh.
-        else if (!from.equals(link.address) || now - link.bound >= 6_000_000_000L) drop(id, "binding");
-
-        // State carries either a probe echo or a relay envelope.
-        else if (kind == Opcodes.Datagram.STATE) relayState(udp, sender, body, now);
-
-        // Voice needs a listening subscriber within the rate limit.
-        else if (link.listening(now) && link.allow(now)) VoiceRouter.route(udp, sender, link, body, now);
-
-        // Everything else is refused.
-        else drop(id, "voice-or-rate");
     }
 
-    /**
-     * Tells whether a datagram carries this protocol's magic.
-     * @param wire The raw datagram bytes.
-     * @return True when the first four bytes are the magic.
-     */
+    /** Parse the common header before any registry lookup or cryptographic work. */
+    record Header(Opcodes.Datagram kind, int id, int generation, long sequence) {
+        static Header read(ByteBuf wire) {
+            int size = wire.readableBytes();
+            int at = wire.readerIndex();
+            if (size < OVERHEAD || size > NetworkConstants.MAX_DATAGRAM_LENGTH || wire.getInt(at) != MAGIC
+                    || wire.getByte(at + 4) != VERSION) return null;
+            Opcodes.Datagram kind = Opcodes.Datagram.get(wire.getUnsignedByte(at + 5));
+            long sequence = wire.getLong(at + 14);
+            if (sequence <= 0 || kind == null) return null;
+            boolean valid = switch (kind) {
+                case BIND -> size == OVERHEAD + 1;
+                case VOICE -> size <= 400 - Integer.BYTES && size > OVERHEAD + 8;
+                case STATE -> size == OVERHEAD + 8 || size >= OVERHEAD + 16;
+                default -> false;
+            };
+            return valid ? new Header(kind, wire.getInt(at + 6), wire.getInt(at + 10), sequence) : null;
+        }
+    }
 
-    static boolean matches(byte[] wire) {
-        return wire.length >= 4 && ByteBuffer.wrap(wire).getInt() == MAGIC;
+    static void receive(Channel udp, InetSocketAddress from, ByteBuf wire, long now) {
+        Header header = Header.read(wire);
+        if (header == null) return;
+        Opcodes.Datagram kind = header.kind;
+        Session sender = SessionRegistry.get(header.id);
+        SecureDatagram link = sender == null ? null : sender.datagrams();
+        if (link == null || sender.isAway() || header.generation != link.generation
+                || kind == Opcodes.Datagram.VOICE && !link.voice || kind == Opcodes.Datagram.STATE && !link.state) return;
+
+        int length = wire.readableBytes() - OVERHEAD;
+        int at = wire.readerIndex();
+        // Leave room for the authenticated sender ahead of the voice payload.
+        int offset = kind == Opcodes.Datagram.VOICE ? Integer.BYTES : 0;
+        ByteBuf body = udp.alloc().heapBuffer(length + offset, length + offset);
+        try {
+            Cipher decrypt = Cipher.getInstance("ChaCha20-Poly1305");
+            decrypt.init(Cipher.DECRYPT_MODE, link.incoming, new IvParameterSpec(
+                    ByteBuffer.allocate(12).putInt(kind.ordinal()).putLong(header.sequence).array()));
+            decrypt.updateAAD(wire.nioBuffer(at, HEADER));
+            int count = decrypt.doFinal(wire.nioBuffer(at + HEADER, wire.readableBytes() - HEADER), body.nioBuffer(offset, length));
+            if (count != length) return;
+            body.writerIndex(offset + length);
+            Window window = link.seen[kind.ordinal()];
+            if (kind == Opcodes.Datagram.BIND && header.sequence <= window.high || !window.accept(header.sequence)) return;
+            if (link != sender.datagrams()) return;
+            if (kind == Opcodes.Datagram.BIND) link.bind(udp, from, header.sequence, body.getByte(0), now);
+            else if (!from.equals(link.address) || now - link.bound >= 6_000_000_000L) drop(header.id, "binding");
+            else if (kind == Opcodes.Datagram.STATE) {
+                sender.touch();
+                byte[] state = new byte[length];
+                body.readBytes(state);
+                relayState(udp, sender, state, now);
+            } else if (link.listening(now) && link.allow(now)) {
+                sender.touch();
+                body.setInt(0, sender.getId());
+                VoiceRouter.route(udp, sender, link, body, now);
+            } else drop(header.id, "voice-or-rate");
+        } catch (GeneralSecurityException invalid) {
+            // Invalid tags cannot be attributed to the claimed sender.
+            drop(header.id, "authentication");
+        } finally {
+            body.release();
+        }
     }
 
     /**
@@ -212,19 +208,43 @@ public final class SecureDatagram {
      * @return True when the datagram was handed to the socket.
      */
 
-    synchronized boolean send(Channel udp, Opcodes.Datagram kind, byte[] body) {
-        // Never send without a bound address, spare nonce or socket room.
-        if (address == null || sent[kind.ordinal()] == Long.MAX_VALUE || !udp.isActive() || !udp.isWritable()
-                || body.length > NetworkConstants.MAX_DATAGRAM_LENGTH - OVERHEAD) return false;
-        long sequence = ++sent[kind.ordinal()];
-        byte[] wire = ByteBuffer.allocate(OVERHEAD + body.length).putInt(MAGIC).put((byte) VERSION).put((byte) kind.ordinal())
-                .putInt(session).putInt(generation).putLong(sequence).array();
+    private boolean send(Channel udp, Opcodes.Datagram kind, byte[] body) {
+        ByteBuf buffer = Unpooled.wrappedBuffer(body);
         try {
-            cipher(Cipher.ENCRYPT_MODE, outgoing, kind, sequence, wire).doFinal(body, 0, body.length, wire, HEADER);
-            return udp.writeAndFlush(new DatagramPacket(Unpooled.wrappedBuffer(wire), address)).cause() == null;
+            return send(udp, kind, buffer);
+        } finally {
+            buffer.release();
+        }
+    }
+
+    synchronized boolean send(Channel udp, Opcodes.Datagram kind, ByteBuf body) {
+        int size = body.readableBytes();
+        if (address == null || sent[kind.ordinal()] == Long.MAX_VALUE || !udp.isActive() || !udp.isWritable()
+                || size > NetworkConstants.MAX_DATAGRAM_LENGTH - OVERHEAD) return false;
+
+        long sequence = ++sent[kind.ordinal()];
+        ByteBuf wire = udp.alloc().ioBuffer(OVERHEAD + size, OVERHEAD + size);
+        boolean transferred = false;
+        try {
+            wire.writeInt(MAGIC).writeByte(VERSION).writeByte(kind.ordinal()).writeInt(session).writeInt(generation).writeLong(sequence);
+            // The send lock owns the cipher, nonce scratch and sequence counters.
+            if (encrypt == null) encrypt = Cipher.getInstance("ChaCha20-Poly1305");
+            nonce.clear().putInt(kind.ordinal()).putLong(sequence);
+            encrypt.init(Cipher.ENCRYPT_MODE, outgoing, new IvParameterSpec(nonce.array()));
+            encrypt.updateAAD(wire.nioBuffer(0, HEADER));
+            int count = encrypt.doFinal(body.nioBuffer(), wire.nioBuffer(HEADER, size + 16));
+            if (count != size + 16) return false;
+            wire.writerIndex(HEADER + count);
+            DatagramPacket packet = new DatagramPacket(wire, address);
+            io.netty.channel.ChannelFuture sentPacket = kind == Opcodes.Datagram.VOICE ? udp.write(packet) : udp.writeAndFlush(packet);
+            transferred = true;
+            return sentPacket.cause() == null;
         } catch (GeneralSecurityException failed) {
+            encrypt = null;
             drop(session, "encryption");
             return false;
+        } finally {
+            if (!transferred) wire.release();
         }
     }
 
@@ -253,25 +273,6 @@ public final class SecureDatagram {
         SecretKeySpec result = new SecretKeySpec(bytes, "ChaCha20");
         Arrays.fill(bytes, (byte) 0);
         return result;
-    }
-
-    /**
-     * Builds the AEAD cipher for one datagram, with the header as associated data.
-     * @param mode The cipher mode.
-     * @param key The key for this direction.
-     * @param kind The datagram kind.
-     * @param sequence The datagram sequence, used in the nonce.
-     * @param wire The datagram whose header is authenticated.
-     * @return The initialised cipher.
-     * @throws GeneralSecurityException When the cipher cannot be set up.
-     */
-
-    private static Cipher cipher(int mode, SecretKeySpec key, Opcodes.Datagram kind, long sequence, byte[] wire) throws GeneralSecurityException {
-        byte[] nonce = ByteBuffer.allocate(12).putInt(kind.ordinal()).putLong(sequence).array();
-        Cipher cipher = Cipher.getInstance("ChaCha20-Poly1305");
-        cipher.init(mode, key, new IvParameterSpec(nonce));
-        cipher.updateAAD(wire, 0, HEADER);
-        return cipher;
     }
 
     /**
@@ -371,7 +372,7 @@ public final class SecureDatagram {
     }
 
     /**
-     * Logs a dropped datagram.
+     * Count only authenticated drops.
      * @param id The session id the datagram claimed.
      * @param reason Why it was dropped.
      */
@@ -382,7 +383,6 @@ public final class SecureDatagram {
             Session sender = SessionRegistry.get(id);
             if (sender != null) sender.getStats().reject(sender, "UDP", reason);
         }
-        Log.debug("Secure UDP drop session=" + id + " reason=" + reason + ".");
     }
 
     /**

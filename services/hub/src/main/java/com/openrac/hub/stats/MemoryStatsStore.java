@@ -6,6 +6,8 @@ import com.openrac.net.packets.model.GameResult;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.List;
 import java.util.Map;
 
@@ -17,6 +19,13 @@ import java.util.Map;
 public class MemoryStatsStore implements StatsStore {
     private final List<Played> games = new ArrayList<>();
     private long gameId;
+    private final Set<Long> participants = new HashSet<>();
+
+    /** @param account Numeric identity. @return Whether any retained stats belong to it. */
+
+    public synchronized boolean hasResults(long account) {
+        return participants.contains(account);
+    }
     private final Map<Key, Totals> totals = new HashMap<>();
     private final Map<Key, Held> ladders = new HashMap<>();
     private final Map<Key, byte[]> careers = new HashMap<>();
@@ -64,6 +73,7 @@ public class MemoryStatsStore implements StatsStore {
             // A guest has no totals to add to.
             if (player.accountId() == 0) continue;
 
+            participants.add(player.accountId());
             Key key = new Key(player.accountId(), result.family(), 0);
             Totals old = totals.getOrDefault(key, new Totals(0, 0, 0, 0, 0));
 
@@ -94,6 +104,7 @@ public class MemoryStatsStore implements StatsStore {
 
     @Override
     public synchronized void writeLadder(Account account, String family, int type, int[] stats) {
+        participants.add(account.id());
         ladders.put(new Key(account.id(), family, type), new Held(account.name(), stats.clone()));
     }
 
@@ -160,6 +171,7 @@ public class MemoryStatsStore implements StatsStore {
 
     @Override
     public synchronized void writeCareer(Account account, String family, byte[] stats) {
+        participants.add(account.id());
         careers.put(new Key(account.id(), family, 0), stats.clone());
     }
 

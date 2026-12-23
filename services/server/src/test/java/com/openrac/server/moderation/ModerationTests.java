@@ -21,16 +21,33 @@ import java.util.List;
 @DisplayName("Moderation")
 class ModerationTests {
     @Test
+    @DisplayName("Moderator wire compatibility, rank and temporary limits")
+    void testModerator() {
+        Assertions.assertEquals(0, Roles.MODERATOR.wire(4095));
+        Assertions.assertEquals(5, Roles.MODERATOR.wire(8191));
+        Assertions.assertEquals(3, Roles.ADMIN.wire(8191));
+        Assertions.assertEquals(4, Roles.OWNER.wire(4095));
+        Assertions.assertEquals(Roles.MODERATOR, Roles.resolve(Roles.MODERATOR, true, true));
+        Assertions.assertEquals(Roles.ADMIN, Roles.MODERATOR.strongest(Roles.ADMIN));
+        for (int kind : List.of(ModerationStore.CHAT, ModerationStore.VOICE, ModerationStore.KEY, ModerationStore.DEVICE)) {
+            Assertions.assertTrue(GameAdmin.durationAllowed(Roles.MODERATOR, kind, 10080));
+            for (int minutes : List.of(-1, 0, 10081, 43200))
+                Assertions.assertFalse(GameAdmin.durationAllowed(Roles.MODERATOR, kind, minutes));
+            Assertions.assertTrue(GameAdmin.durationAllowed(Roles.ADMIN, kind, 0));
+        }
+    }
+
+    @Test
     @DisplayName("Election and delegation never elevate the target")
     void testElectionAndDelegationNeverElevateTheTarget() {
         for (Roles actor : Roles.values()) {
             for (Roles subject : Roles.values()) {
                 for (Admin.Operation action : Admin.Operation.values()) Assertions.assertFalse(actor.permits(action, subject, true));
                 Assertions.assertTrue(actor.permits(Admin.Operation.REPORT, subject, false));
-                Assertions.assertEquals(actor.compareTo(subject) > 0, actor.permits(Admin.Operation.KICK, subject, false));
-                Assertions.assertEquals(actor.compareTo(subject) > 0 && actor.compareTo(Roles.ADMIN) >= 0,
+                Assertions.assertEquals(actor.rank() > subject.rank(), actor.permits(Admin.Operation.KICK, subject, false));
+                Assertions.assertEquals(actor.rank() > subject.rank() && actor.rank() >= Roles.MODERATOR.rank(),
                         actor.permits(Admin.Operation.MUTE_CHAT, subject, false));
-                Assertions.assertEquals(actor == Roles.OWNER && subject.compareTo(Roles.ADMIN) < 0, actor.permits(Admin.Operation.GRANT, subject, false));
+                Assertions.assertEquals(actor == Roles.OWNER && subject.rank() < Roles.ADMIN.rank(), actor.permits(Admin.Operation.GRANT, subject, false));
                 Assertions.assertEquals(actor == Roles.OWNER && subject == Roles.ADMIN, actor.permits(Admin.Operation.REVOKE, subject, false));
                 Assertions.assertEquals(actor == Roles.OWNER && subject != Roles.OWNER, actor.permits(Admin.Operation.BAN_PREFIX, subject, false));
             }
@@ -84,9 +101,9 @@ class ModerationTests {
     void testEvidenceIsBoundToRecipientSenderCanonicalBytesAndTime() {
         Reports ledger = new Reports();
         Admin.Evidence line = Reports.record(new byte[]{42, 0, 127}, 50);
-        Admin.Evidence event = Reports.record(new byte[]{1, 2, 3}, 51);
-        ledger.add(7, true, line);
-        ledger.add(7, false, event);
+        Admin.Evidence event = Reports.record(new byte[]{1, 2, 3}, 1_900_000_000_000L);
+        ledger.add(7, true, line, 50);
+        ledger.add(7, false, event, 51);
         Assertions.assertNull(new Reports().match(7, reference(line), 60));
         Assertions.assertNull(ledger.match(6, reference(line), 60));
         Assertions.assertNull(ledger.match(7, reference(event), 60));

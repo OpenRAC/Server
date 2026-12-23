@@ -79,15 +79,14 @@ final class Clans {
             State other = tx.edit(peer);
             ProfileStore.require(!other.blocks.contains(c.root()), "owner");
             other.challenges.values().removeIf(item -> item.expires <= now);
-            ProfileStore.require(!own.challenges.containsKey(peer) && own.challenges.size() < 16 && other.challenges.size() < 16
-                    && (own.lastSent == 0 || now >= own.lastSent + 5), "quota");
+            ProfileStore.require(!own.challenges.containsKey(peer) && own.challenges.size() < 16 && other.challenges.size() < 16, "quota");
             int ticket = 1 + Integer.parseInt(PlayerKeys.hash(c.signed()).substring(0, 7), 16);
             ProfileStore.require(own.challenges.values().stream().noneMatch(m -> m.id == ticket)
                     && other.challenges.values().stream().noneMatch(m -> m.id == ticket), "linked");
             Challenge match = new Challenge(ticket, own.clan.id(), id, false, now + 7 * 86400);
             own.challenges.put(peer, match);
             other.challenges.put(c.root(), match);
-            own.lastSent = now;
+            tx.invite(own);
             return;
         }
 

@@ -15,6 +15,7 @@ import com.openrac.net.netty.PacketChannelInitializer;
 import com.openrac.net.packets.Opcodes;
 import com.openrac.net.packets.Packets;
 import com.openrac.net.packets.model.Admin;
+import com.openrac.net.packets.model.GameModeration;
 import com.openrac.net.packets.model.GameResult;
 import com.openrac.net.packets.model.InputBuffer;
 import com.openrac.net.packets.model.OutgoingPacket;
@@ -114,17 +115,30 @@ public class PacketCodecTests {
             int discovery = NetworkConstants.EXT_FILTERS | Opcodes.EXT_RESULTS;
             int movement = NetworkConstants.EXT_SECURE_UDP | NetworkConstants.EXT_RELAY_STATE;
             Assertions.assertEquals(48, discovery);
-            Assertions.assertEquals(1087, discovery | movement | NetworkConstants.EXT_VOICE | NetworkConstants.EXT_PING | NetworkConstants.EXT_FAIRPLAY);
+            int base = discovery | movement | NetworkConstants.EXT_VOICE | NetworkConstants.EXT_PING | NetworkConstants.EXT_FAIRPLAY;
+            Assertions.assertEquals(1087, base);
+            Assertions.assertEquals(8192, NetworkConstants.EXT_VOICE_MUTE);
+            Assertions.assertEquals(16384, NetworkConstants.EXT_QUICK_MATCH);
+            Assertions.assertEquals(32767, base | NetworkConstants.EXT_NOTICES | NetworkConstants.EXT_ROOMS | NetworkConstants.EXT_ADMIN
+                    | NetworkConstants.EXT_INVITES | NetworkConstants.EXT_SCORE_PING | NetworkConstants.EXT_MODERATOR
+                    | NetworkConstants.EXT_VOICE_MUTE | NetworkConstants.EXT_QUICK_MATCH);
+            Assertions.assertEquals(128, NetworkConstants.OFFER_QUICK_MATCH);
+            Assertions.assertEquals(32, NetworkConstants.LIST_SUITS);
         }
 
         @Test
         @DisplayName("Native PARTY, RESULTS, UI and moderation tables keep their wire order")
         public void testNativeTables() {
+            Assertions.assertEquals(8, Opcodes.Hub.NAME_SNAPSHOT.ordinal());
+            Assertions.assertEquals(11, GameModeration.Command.VOICE_MUTE.ordinal());
+            Assertions.assertEquals(14, Admin.Op.WEB.ordinal());
+            Assertions.assertEquals(15, Admin.Op.REMOVE_NAME.ordinal());
+            Assertions.assertEquals(24, Opcodes.Error.ADDRESS_LIMIT.ordinal());
             Assertions.assertEquals("[CREATE, JOIN, LEAVE, INFO, JOINED, LEFT, END, FIND, LIST, HOST_CHANGED, RESUME, KICK, KICKED, ADVERT, SLOTS, STATE, "
                     + "LOADING, CREATE2, JOIN2, LIST2, CHANNEL2, RESERVED, ACTION, RECEIPT, EVIDENCE, ROLES]", java.util.Arrays.toString(Opcodes.Party.values()));
             Assertions.assertEquals("[START, CHECKPOINT, FINAL, SIGNED_RESULT, ACK, INDEX]", java.util.Arrays.toString(Opcodes.Results.values()));
             Assertions.assertEquals("[GET, DESCRIPTION, ACTION, NOTICE]", java.util.Arrays.toString(Opcodes.Ui.values()));
-            Assertions.assertEquals("[KICK, MUTE_CHAT, MUTE_VOICE, BAN_KEY, BAN_DEVICE, BAN_PREFIX, REPORT, GRANT, REVOKE]",
+            Assertions.assertEquals("[KICK, MUTE_CHAT, MUTE_VOICE, BAN_KEY, BAN_DEVICE, BAN_PREFIX, REPORT, GRANT, REVOKE, LOCAL_AUDIT]",
                     java.util.Arrays.toString(Admin.Operation.values()));
         }
 

@@ -1,24 +1,31 @@
 #!/usr/bin/env python3
 """Plays a client's first steps against a running hub and game server, as docker compose starts them.
 
-It says HELLO to the hub, logs in (registering a fresh account), waits until REGIONS lists the game
-server, then says HELLO to that server and proves the login with ACCOUNT TOKEN. The wire format is
-docs/protocol.md's. Exits 0 when every step got the answer it should.
+With pinned TLS certificates it uses the public test player's key on a disposable local hub,
+waits until REGIONS lists the game server and signs a separate challenge there. Without certificates
+it exercises the original password and token path on a legacy deployment.
 
 Usage:
     scripts/smoke_test.py [--hub localhost:7177] [--server-host localhost] [--wait 90]
 """
 
 import argparse
+import hashlib
+import hmac
+from pathlib import Path
 import secrets
 import socket
+import ssl
 import struct
+import subprocess
+import tempfile
 import sys
 import time
 
 # Packet ids and opcodes: ordinals of Packets and Opcodes in :common.
 HELLO, ERROR, UDP, REGIONS, ACCOUNT = 0, 4, 6, 8, 13
 LOGIN, LOGGED_IN, TOKEN = 0, 1, 2
+BEGIN, CHALLENGE, PROOF, IDENTITY, REPLY = 4, 5, 6, 8, 9
 
 ERRORS = ["PARTY_NOT_FOUND", "PARTY_FULL", "ALREADY_IN_PARTY", "NOT_IN_PARTY", "NOT_HOST", "RESUME_REFUSED", "OTHER_GAME", "REGION_KEY",
           "HUB_FULL", "WRONG_PASSWORD", "INVALID_ACCOUNT", "SESSION_INVALID", "TRY_LATER", "NOT_LOGGED_IN"]
@@ -74,8 +81,13 @@ def string(value):
 class Connection:
     """One TCP connection that sends and reads framed packets."""
 
-    def __init__(self, host, port, timeout=10):
+    def __init__(self, host, port, certificate=None, timeout=10):
         self.socket = socket.create_connection((host, port), timeout=timeout)
+        self.key_login = certificate is not None
+        if self.key_login:
+            context = ssl.create_default_context(cafile=certificate)
+            context.minimum_version = ssl.TLSVersion.TLSv1_3
+            self.socket = context.wrap_socket(self.socket, server_hostname=host)
         self.where = f"{host}:{port}"
 
     def send(self, packet, *fields):
@@ -114,11 +126,14 @@ class Connection:
 
     def hello(self, name):
         """Says hello and reads the session id and the UDP offer."""
-        self.send(HELLO, string("smoke"), string(name), bytes([0]))
+        self.send(HELLO, string("smoke"), string(name), bytes([8 if self.key_login else 0]))
 
         session = self.receive(HELLO).int()
 
-        self.receive(UDP)
+        offer = self.receive(UDP)
+        if self.key_login:
+            offer.take(12)
+            if not offer.byte() & 128: raise RuntimeError("key login unavailable")
 
         return session
 
@@ -127,7 +142,7 @@ class Connection:
         self.socket.close()
 
 
-def connect(host, port, deadline):
+def connect(host, port, deadline, certificate=None):
     """Connects and says hello, retrying until the deadline while the service starts.
 
     Docker publishes a port before the service listens on it, so a connection can open and then be
@@ -137,7 +152,7 @@ def connect(host, port, deadline):
         connection = None
 
         try:
-            connection = Connection(host, port)
+            connection = Connection(host, port, certificate)
 
             return connection, connection.hello("Smoke")
         except OSError as error:
@@ -162,16 +177,101 @@ def regions(hub):
     return listed
 
 
+def signed_login(peer, role, start, install):
+    """Use the same published disposable fixture as WebTests. Never read a user's device file."""
+    peer.send(ACCOUNT, bytes([BEGIN]))
+    response = peer.receive(ACCOUNT)
+    if response.byte() != CHALLENGE: raise RuntimeError("missing service challenge")
+
+    challenge = response.string()
+    fields = challenge.split(":")
+    if len(fields) != 6 or fields[:2] != ["openrac-challenge-v1", role]: raise RuntimeError("wrong challenge type")
+
+    scoped = hmac.new(install, fields[2].encode(), hashlib.sha256).hexdigest()
+    record = start.split(":")
+    proof = f"{record[1]}:{record[5]}:{scoped}:0"
+    body = f"openrac-login-v1:{challenge}:{proof}:" + hashlib.sha256(start.encode()).hexdigest()
+    # Only the client fixture's well-known test seed is used.
+    fixture = bytes.fromhex("302e020100300506032b657004220420") + bytes([11]) * 32
+    with tempfile.TemporaryDirectory() as directory:
+        text = Path(directory) / "message"
+        text.write_bytes(body.encode())
+        signature = subprocess.run(["openssl", "pkeyutl", "-sign", "-rawin", "-keyform", "DER", "-inkey", "/dev/stdin",
+                                    "-in", str(text)], input=fixture, stdout=subprocess.PIPE, check=True).stdout.hex()
+    peer.send(ACCOUNT, bytes([PROOF]), string(f"{proof}:{signature}:{start}"))
+    reply = peer.receive(ACCOUNT)
+    if reply.byte() != LOGGED_IN: raise RuntimeError("key login refused")
+
+    player = reply.long(), reply.string()
+    if player[0] <= 0: raise RuntimeError("player missing from directory, check NAMES_HUB_KEY")
+    if reply.string() or reply.byte(): raise RuntimeError("unexpected signed session")
+
+    return player
+
+
+def key_smoke(args, host, port, deadline):
+    """Exercise real hub name registration, replication and both TLS identities."""
+    if {host, args.server_host} - {"localhost", "127.0.0.1", "::1"}:
+        raise RuntimeError("use disposable loopback services for the public fixture")
+
+    source = Path(__file__).resolve().parents[1] / "services/common/src/testFixtures/resources/public-records.txt"
+    start, claim = source.read_text().splitlines()[:2]
+    install = secrets.token_hex(16).encode()
+    def identity(request):
+        peer, _ = connect(host, port, deadline, args.hub_cert)
+        try:
+            peer.send(ACCOUNT, bytes([IDENTITY]), string(request), string(""))
+            reply = peer.receive(ACCOUNT)
+            if reply.byte() != REPLY: raise RuntimeError("expected identity reply")
+
+            return reply.string()
+        finally:
+            peer.close()
+
+    # A retry after a region restart may already have committed the test identity.
+    status = identity("status:" + start.split(":")[1])
+    if status == "missing": status = identity("apply:" + start)
+    if status.startswith("ok:1:"): status = identity("apply:" + claim)
+    if not status.startswith("ok:2:" + claim.split(":")[5] + ":"):
+        raise RuntimeError("use an empty disposable hub for the test player")
+
+    hub, _ = connect(host, port, deadline, args.hub_cert)
+    player = signed_login(hub, "HUB", start, install)
+    print("Hub accepted the test player's signed login.")
+    while not (listed := regions(hub)):
+        if time.monotonic() > deadline: raise RuntimeError("no game server registered")
+        time.sleep(1)
+    hub.close()
+    # Replication can finish one heartbeat after registration.
+    while True:
+        game, _ = connect(args.server_host, args.server_port or listed[0]["port"], deadline, args.server_cert)
+        try:
+            if signed_login(game, "GAME", start, install) != player: raise RuntimeError("player identity differs")
+            break
+        except RuntimeError:
+            if time.monotonic() >= deadline: raise
+            time.sleep(2)
+        finally:
+            game.close()
+    print("Game server verified the same account. Smoke test passed.")
+
+
 def main():
     """Runs the steps, printing each, and fails on the first that goes wrong."""
     parser = argparse.ArgumentParser(description="Smoke test for a running hub and game server.")
     parser.add_argument("--hub", default="localhost:7177", help="the hub's host:port")
     parser.add_argument("--server-host", default="localhost", help="where the game server's listed port is reached")
+    parser.add_argument("--hub-cert", help="public TLS certificate of an empty disposable hub")
+    parser.add_argument("--server-cert", help="public TLS certificate of its game server")
+    parser.add_argument("--server-port", type=int, help="override a mapped game port")
     parser.add_argument("--wait", type=int, default=90, help="seconds to wait for the services to come up")
     args = parser.parse_args()
 
     hub_host, hub_port = args.hub.rsplit(":", 1)
     deadline = time.monotonic() + args.wait
+    if bool(args.hub_cert) != bool(args.server_cert): parser.error("supply both public certificates")
+    if args.hub_cert: return key_smoke(args, hub_host, int(hub_port), deadline)
+
     name = "Smoke" + secrets.token_hex(4)
     password = secrets.token_hex(8)
 
@@ -201,7 +301,7 @@ def main():
     print(f"hub: REGIONS, {len(listed)} listed, first {server}")
     hub.close()
 
-    game, session = connect(args.server_host, server["port"], deadline)
+    game, session = connect(args.server_host, args.server_port or server["port"], deadline)
     print(f"server: HELLO, session {session}")
 
     game.send(ACCOUNT, bytes([TOKEN]), string(token))

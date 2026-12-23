@@ -94,6 +94,12 @@ public final class NameLog implements AutoCloseable {
         return json.fromJson(profiles.get(root), Profile.class);
     }
 
+    /** @param id Numeric identity. @return Whether any key has ever owned this account. */
+
+    public synchronized boolean bound(long id) {
+        return accounts.containsKey(id);
+    }
+
     /** Resolve only current claims. A retained name must never route an invite. */
     public synchronized Profile lookup(String query) {
         String root;
@@ -197,7 +203,7 @@ public final class NameLog implements AutoCloseable {
     private Profile preview(Change change, long id, long now) {
         Profile before = profile(change.root());
         // A root first appears through its recovery signature.
-        Profile after = before == null ? Profile.start(change) : before.next(change, now, id, admins, hub);
+        Profile after = before == null ? Profile.start(change, now) : before.next(change, now, id, admins, hub);
 
         // A new root has no previous account id.
         long previous = before == null ? 0 : before.id();
@@ -281,7 +287,11 @@ public final class NameLog implements AutoCloseable {
             for (String key : before.devices()) devices.remove(key);
 
             // Only a name that actually changed or went away is held.
-            if (!before.name().isEmpty() && !before.name().equals(after.name())) reserve(before, now + HOLD);
+            if (!before.name().isEmpty() && !before.name().equals(after.name())) {
+                if (change.action().equals("remove"))
+                    names.put(Names.skeleton(before.name()), json.toJson(new Hold(before.name(), ZERO, now + HOLD)));
+                else reserve(before, now + HOLD);
+            }
         }
 
         index(after);
@@ -410,6 +420,8 @@ public final class NameLog implements AutoCloseable {
                 if (row.startsWith("hold ")) {
                     Hold hold = json.fromJson(row.substring(5), Hold.class);
 
+                    Change.require(Names.allowed(hold.name) && PlayerKeys.valid(hold.root) && hold.until > Long.parseLong(manifest[3])
+                            && hold.until < Long.MAX_VALUE && !names.containsKey(Names.skeleton(hold.name)), "snapshot");
                     names.put(Names.skeleton(hold.name), json.toJson(hold));
                     continue;
                 }
@@ -419,6 +431,7 @@ public final class NameLog implements AutoCloseable {
                 Profile profile = saved.profile();
 
                 Change.require(PlayerKeys.valid(profile.root()) && !profiles.containsKey(profile.root()) && profile.version() > 0
+                        && profile.created() >= 0 && profile.created() <= Long.parseLong(manifest[3])
                         && profile.id() >= 0 && profile.id() <= Integer.MAX_VALUE && !accounts.containsKey(profile.id())
                         && profile.devices().size() <= 16 && profile.deleted() == profile.devices().isEmpty(), "snapshot");
                 for (String device : profile.devices()) Change.require(PlayerKeys.valid(device) && owner(device).isEmpty(), "snapshot");
@@ -439,7 +452,8 @@ public final class NameLog implements AutoCloseable {
 
             long number = Long.parseLong(manifest[1]);
 
-            Change.require(number >= profiles.size() && (number != 0 || rows.isEmpty() && manifest[2].equals(ZERO)), "snapshot");
+            Change.require(number >= profiles.size() && number < Long.MAX_VALUE && Long.parseLong(manifest[3]) >= 0
+                    && (number == 0 ? rows.isEmpty() && manifest[2].equals(ZERO) : !profiles.isEmpty() && !manifest[2].equals(ZERO)), "snapshot");
             checkpoint(number, manifest[2], Long.parseLong(manifest[3]));
         } catch (RuntimeException exception) {
             storage.rollback();

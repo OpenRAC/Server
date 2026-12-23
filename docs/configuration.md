@@ -25,7 +25,7 @@ a `.env` at `/app/.env`, or pass `-e KEY=value` or `--key value`.
 | `TLS_KEY` | empty | both | Unencrypted PKCS#8 PEM private key, readable only by the service account |
 | `TLS_DIRECTORY` | `data/tls` | both | Writable directory for service identities and generated certificates, with separate `server` and `hub` subdirectories |
 | `TLS_NAMES` | empty | both | Extra DNS names or numeric addresses for a newly generated self-signed certificate, comma separated. It always names `localhost`, `127.0.0.1` and `::1`, so a panel on the same host can verify the host name. An existing certificate is never rewritten: delete it to regenerate |
-| `HUB_TLS_CERT` | empty | game server | Exact hub leaf certificate in PEM for a private registration link. Otherwise the hub must pass public CA and hostname verification. In `MODE=all` the local certificate is pinned automatically |
+| `HUB_TLS_CERT` | empty | API, game server | Exact hub leaf certificate in PEM for a private registration link. Otherwise the hub must pass public CA and hostname verification. In `MODE=all` the local certificate is pinned automatically |
 | `ALLOW_PLAIN` | `true` | both | Admit legacy clients on the same TCP ports for this release. Set to `false` to require TLS |
 | `MAX_HANDSHAKES` | `128` | both | Pending connections per process, including clients that have sent nothing |
 
@@ -42,9 +42,10 @@ The hub and game server each log their certificate and Ed25519 public key finger
 | `SERVER_RECOMMENDS` | empty | game server | up to eight comma-separated host:port or [IPv6]:port recommendations. Private servers return none |
 | `SERVER_LOCKED` | false | game server | keep discovery open but close admission if no password is configured |
 | `SERVER_PASSWORD` | empty | game server | require CHANNEL2 over TLS. Use a deployment secret of up to 16 printable ASCII characters for the disc keyboard |
+| `REQUIRE_INTEGRITY` | true for regions with an official credential or an official combined hub, otherwise false | game server | Relay protocol 1 needs the game data check. Three consecutive missed votes with other traffic remove the member. Loading, silence and reconnects reset the count. |
 | `TRUSTED_MIN_SCORE` | `0` | official game server | Minimum score for trusted-only rooms, 1 through 100. Zero disables those rooms. Requires admin actions. |
 | `SERVER_ALLOW_KEYS` | empty | game server | comma-separated verified public player roots. A nonempty list excludes guests and legacy sessions without a root |
-| `HUB_ADDRESS` | `hub.openrac.dev:7177` | game server | The hub to register with |
+| `HUB_ADDRESS` | `hub.openrac.dev:7177` | API, game server | The hub to register with |
 | `REGION` | `LOCAL` | game server | The region's code, from the [list below](#region-codes). An unknown code stops the server with an error. Clients turn it into a name ("United States") |
 | `SERVER_DESCRIPTION` | empty | game server | Public description, up to 192 printable UTF-8 bytes |
 | `SERVER_MODES` | `7` | game server | Advertised modes, add Siege 1, CTF 2 and Deathmatch 4 |
@@ -89,11 +90,25 @@ packets. The game server and API use the same certificate verification rules for
 | `ADMIN_METRICS` | `false` | API | Expose aggregate Prometheus text at `/metrics` on the private API port |
 | `API_PORT` | `7180` | API | HTTPS port. Compose publishes this port on loopback and uses 7180 inside the network |
 | `API_BIND` | `127.0.0.1` | API | Listen address. Compose uses all interfaces inside the container |
+| `WEB_ORIGIN` | `http://localhost:3000` | API | Exact public website origin (scheme, host and non-default port, no path or trailing slash). Required on player writes, launcher polls and the panel's website login |
 | `API_TRUSTED_PROXIES` | empty | API | Comma-separated exact numeric peer addresses allowed to supply a single numeric `X-Forwarded-For`. Empty uses the socket peer |
 | `ADMIN_KEYS` | empty | hub | Comma-separated raw Ed25519 public keys in lower-case hex. Empty denies remote APIs. All mode also pins its own API |
 | `ADMIN_ACTIONS` | `false` | region | Opt in to hub commands and policy. All mode enables them. Compose opts its bundled region in by default |
+| `NAMES_HUB_KEY` | empty | region | Hub signing public key as 64 lowercase hex digits. Required together with a readable `NAMES_INDEX` for official registration. An empty replica fetches a signed checkpoint from the hub |
+| `NAMES_INDEX` | `names.mv` | region | Writable path to the verified name replica. Use `data/names.mv` inside the Compose container |
 | `OFFICIAL_SERVER_KEY` | empty | hub, region | Private credential up to 256 UTF-8 bytes for the official flag. Unset marks external registrations third-party. Independent of `REGION_KEY` and action consent |
 | `TELEMETRY_RETENTION_DAYS` | `90` | API | Days of aggregates, activity and events to keep, 1 through 3650 |
+
+Keep the API listener private to the site server and trusted operators. Set
+`WEB_ORIGIN` to the public HTTPS origin in production. The authenticated
+API receives a fresh network comparison key from the hub on its private
+TLS link. No separate network secret is configured. Upgrade both services
+before enabling the new launcher prompt. Configure the site server
+to verify the API certificate, validate the incoming browser origin, and replace
+any incoming forwarded address with the actual client IP. Trust only the site's
+socket peer in `API_TRUSTED_PROXIES`. A shared proxy address otherwise pools all
+registration and sign-in limits. Use one API per hub for challenges and counters.
+See [website accounts](accounts.md#website-sign-in) and [staff setup](admin.md#first-owner-and-roles).
 
 ## Accounts and stats
 
@@ -103,8 +118,8 @@ packets. The game server and API use the same certificate verification rules for
 | `DATABASE_USER` | `openrac` | hub, API | The database user |
 | `DATABASE_PASSWORD` | empty | hub, API | The database password |
 | `DATABASE_POOL_SIZE` | `8` | hub, API | Pooled database connections |
-| `MIN_PASSWORD_LENGTH` | `4` | hub | The shortest password a first login registers |
-| `PASSWORD_COST` | `10` | hub | bcrypt cost (rounds as a power of two) |
+| `MIN_PASSWORD_LENGTH` | `4` | hub | Minimum legacy game password length. Website passwords always need ten characters |
+| `PASSWORD_COST` | `10` | hub, API | bcrypt cost (rounds as a power of two) |
 | `SESSION_DAYS` | `30` | hub | How long a login's session token lasts |
 | `LOGIN_FAILURES` | `10` | hub | Wrong passwords one address may send per window before it is told `TRY_LATER` |
 | `LOGIN_WINDOW_SECONDS` | `600` | hub | The window for `LOGIN_FAILURES` |
@@ -173,7 +188,7 @@ What these limits do is in [limits.md](limits.md).
 | `UI_BURST`, `UI_PER_SECOND` | `5`, `1` | game server | `UI` per connection |
 | `STRIKE_BURST` | `20` | game server | Dropped packets a connection may run up before it is closed |
 | `STRIKES_FORGIVEN_PER_SECOND` | `1` | game server | Strikes forgiven per second |
-| `MAX_CONNECTIONS_PER_ADDRESS` | `16` | both | Open connections one address may hold |
+| `MAX_CONNECTIONS_PER_ADDRESS` | `8` hub, `16` game | both | Open connections per address, shared within one process. An explicit setting overrides both defaults |
 | `HELLO_TIMEOUT_SECONDS` | `10` | both | Seconds a connection has to say hello (or register) |
 | `UDP_TIMEOUT_SECONDS` | `15` | game server | Seconds without a valid datagram before a session's state goes back to TCP |
 | `RESUME_SECONDS` | `120` | game server | Seconds a dropped player's slot waits for it |
@@ -199,7 +214,9 @@ fingerprints. Back up the server keys before moving the service.
 
 For DNS, publish an SRV record such as `_openrac._tcp.example.org. 300 IN SRV 0 0 7770
 game.example.org.` or `_openrac.example.org. 300 IN TXT "openrac=game.example.org:7770"`.
-On a LAN, advertise the service with a DNS-SD responder, for example
-`dns-sd -R "My game" _openrac._tcp local 7770` on the game host. These records are hints.
+Set `LAN_ANNOUNCE=true` (default false) to advertise `_openrac._tcp.local`
+on the game's multicast IPv4 interfaces. Allow UDP 5353 and the game
+port through the LAN firewall. The server advertises the bound TCP port
+and answers the launcher's scan with the local IPv4 address. These records are hints.
 The launcher verifies the actual peer over TLS. A private server should share its address
 directly. Hiding it from discovery provides no access control.

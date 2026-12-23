@@ -6,17 +6,21 @@ import com.openrac.hub.Constants;
 import com.openrac.hub.accounts.Account;
 import com.openrac.hub.accounts.AccountController;
 import com.openrac.hub.accounts.AccountStore;
+import com.openrac.hub.accounts.MemoryAccountStore;
 import com.openrac.hub.admin.AdminController;
 import com.openrac.hub.home.ProfileStore;
 import com.openrac.hub.indexer.Ingest;
 import com.openrac.identity.PlayerKeys;
 import com.openrac.identity.ServerKey;
 import com.openrac.net.packets.model.Admin;
+import com.openrac.net.packets.model.Roles;
 import com.openrac.system.Environment;
 
 import java.io.IOException;
+import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.Map;
@@ -32,6 +36,8 @@ public final class Directory {
     private final ServerKey key;
     private final NameLog log;
     private final ProfileStore homes;
+    private final Website website;
+    private final String networkKey = AdminController.nonce();
     private final Map<String, Integer> legacy = new HashMap<>();
     private final Map<String, Invitation> invitations = new HashMap<>();
 
@@ -41,13 +47,19 @@ public final class Directory {
      */
 
     public Directory(AccountStore store, ServerKey key) {
+        this(store, key, com.openrac.utils.Clock::now);
+    }
+
+    /** Supplies a steady timer for social quotas on both home and web requests. */
+    public Directory(AccountStore store, ServerKey key, java.util.function.LongSupplier ticks) {
         this.store = store;
         this.key = key;
         this.log = new NameLog(key.publicKey(), admins(), null);
 
         for (String entry : store.history()) log.accept(entry);
         for (String name : store.legacyNames()) reserve(name);
-        homes = new ProfileStore(key, log, store.homes());
+        homes = new ProfileStore(key, log, store.homes(), ticks);
+        website = new Website(this, store, homes);
         homes.importLegacy(store.friendships(), java.time.Instant.now().getEpochSecond());
     }
 
@@ -100,18 +112,59 @@ public final class Directory {
         // Password accounts stay reserved until the one-time migration.
         if (legacy.containsKey(Names.skeleton(name))) return store.find(name) == null ? "close" : "taken";
 
-        return log.check(name, root, now);
+        String held = website.held(name, now);
+        return held.equals("free") ? log.check(name, root, now) : held;
+    }
+
+    /** @param now Hub time. Sweep one page under the same lock as migration. */
+
+    public synchronized void expireReservations(Instant now) {
+        for (String name : store.expireReservations(now, log::bound)) unreserve(name);
+    }
+
+    /** Release one legacy spelling without losing a separate confusable reservation. */
+
+    void unreserve(String display) {
+        legacy.computeIfPresent(Names.skeleton(display), (name, count) -> count == 1 ? null : count - 1);
+    }
+
+    /** @param request Authenticated website operation. @param now Hub second. @return Safe reply. */
+
+    public synchronized Admin.WebReply web(Admin.WebRequest request, long now) {
+        try {
+            return website.handle(request, now);
+        } catch (IllegalArgumentException refused) {
+            return new Admin.WebReply(refused.getMessage(), 0);
+        }
     }
 
     /**
      * Processes one bounded TLS launcher request.
      * @param request Operation and public argument.
-     * @param password Only supplied for an old account.
+     * @param password Supplied only for an unbound website or legacy account.
      * @param now Epoch second.
      * @return Public reply for the launcher.
      */
 
-    public synchronized String request(String request, String password, long now) {
+    public String request(String request, String password, long now) {
+        return request(request, password, now, null);
+    }
+
+    /** @return The ephemeral network key for an authenticated API only. */
+
+    public String networkKey() {
+        return networkKey;
+    }
+
+    /**
+     * @param request Launcher operation.
+     * @param password Migration password if supplied.
+     * @param now Hub second.
+     * @param address Actual launcher peer, never a client field.
+     * @return Public reply.
+     */
+
+    public synchronized String request(String request, String password, long now, InetAddress address) {
         if (request.startsWith("home:")) {
             Change.require(password.isEmpty(), "invalid");
             try {
@@ -126,7 +179,7 @@ public final class Directory {
                 throw e;
             }
         }
-        Change.require(request.length() <= 1100 && password.length() <= Constants.MAX_PASSWORD_LENGTH, "invalid");
+        Change.require(request.length() <= 1100 && password.getBytes(StandardCharsets.UTF_8).length <= 72, "invalid");
         String[] parts = request.split(":", 2);
 
         Change.require(parts.length == 2, "invalid");
@@ -141,6 +194,7 @@ public final class Directory {
                 // The device key is optional for a plain availability check.
                 yield check(new String(HexFormat.of().parseHex(fields[0]), StandardCharsets.US_ASCII), fields.length == 2 ? fields[1] : "", now);
             }
+            case "web" -> website.answer(value, now, address);
             case "status" -> status(log.profile(value));
             case "apply" -> {
                 Change change = Change.read(value);
@@ -172,6 +226,7 @@ public final class Directory {
         Change.require(invitations.size() < 4096, "busy");
         String code = PlayerKeys.hash(body).substring(0, 12);
 
+        homes.limits.write(fields[0], now);
         invitations.put(code, new Invitation(fields[0], now + 300));
 
         return code;
@@ -193,7 +248,7 @@ public final class Directory {
 
     /**
      * @param change Verified public instruction.
-     * @param password Old password or empty.
+     * @param password Migration password or empty.
      * @param now Epoch second.
      * @return The committed account state.
      */
@@ -244,7 +299,7 @@ public final class Directory {
 
     /**
      * @param change Verified public instruction.
-     * @param password Legacy migration credential.
+     * @param password Legacy or website migration credential.
      * @param now Authoritative epoch second.
      * @param method Verified method kept only in the sealed home.
      * @return Committed profile.
@@ -267,13 +322,29 @@ public final class Directory {
         // An approval must match a recent request from that exact device.
         if (action.equals("link")) Change.require(lookup(code, now).equals(change.value()), "expired");
 
+        // The memory API publishes active staff appointments to the primary.
+        if (action.equals("delete") && store instanceof MemoryAccountStore) {
+            Admin.Policy policy = AdminController.policy();
+            Change.require(policy.role(id) == Roles.PLAYER && policy.protection(id) == Roles.PLAYER, "owner");
+        }
+
+        String binding = null;
         // A password grants only the existing account with the same name.
         if (action.equals("migrate")) {
             Change.require(before != null && before.devices().contains(change.author()) && before.id() == 0, "owner");
+            website.attempt(change.text(), now);
             Account old = store.find(change.text());
 
-            Change.require(password.length() >= Constants.MIN_PASSWORD_LENGTH && old != null && old.passwordHash() != null && change.text().equals(old.name())
-                    && BCrypt.verifyer().verify(password.toCharArray(), old.passwordHash()).verified, "password");
+            // Website passwords can bind only a previously unbound account.
+            String hash = old == null ? null : old.passwordHash();
+            if (old != null && hash == null) {
+                binding = store.binding(old.id());
+                hash = binding;
+            }
+
+            // Website passwords have their own minimum independent of legacy settings.
+            Change.require((binding != null || password.length() >= Constants.MIN_PASSWORD_LENGTH) && hash != null
+                    && change.text().equals(old.name()) && BCrypt.verifyer().verify(password.toCharArray(), hash).verified, "password");
             id = old.id();
         }
 
@@ -290,14 +361,19 @@ public final class Directory {
 
         // A legacy login cannot issue another token during conversion.
         synchronized (store) {
-            after = log.append(change, id, now, key, (profile, entry) -> store.commit(profile, log.size() + 1, entry));
+            String verifier = binding;
+            after = log.append(change, id, now, key, (profile, entry) -> {
+                if (!change.author().equals(key.publicKey())) homes.limits.write(change.root(), now);
+                if (verifier == null) store.commit(profile, log.size() + 1, entry);
+                else store.bind(profile, log.size() + 1, entry, verifier);
+            });
             // Any previous stats grants were for an older revision.
             if (id != 0 && !action.equals("link") && !action.equals("claim")) AccountController.invalidate(id);
         }
 
         // Only committed changes consume the invitation or legacy reservation.
         if (action.equals("link")) invitations.remove(code);
-        if (action.equals("migrate")) legacy.computeIfPresent(Names.skeleton(change.text()), (name, count) -> count == 1 ? null : count - 1);
+        if (action.equals("migrate")) unreserve(change.text());
 
         // Never hold the name log's monitor while rebuilding the index.
         Ingest index = Ingest.current();
@@ -340,6 +416,21 @@ public final class Directory {
 
     public NameLog getLog() {
         return log;
+    }
+
+    /** Sign a public removal only if the reviewed name still belongs to this account. */
+    public synchronized String removeName(Admin.RemoveName request, long now) {
+        if (request.account() <= 0 || request.name() == null || request.reason() == null
+                || !request.reason().matches("[ -~]{1,128}") || request.reason().isBlank()) return "INVALID_INPUT";
+        try {
+            Profile current = log.lookup("#" + request.account());
+            if (current.name().isEmpty() || !current.name().equals(request.name())) return "STALE_REVISION";
+            String reason = HexFormat.of().formatHex(request.reason().getBytes(StandardCharsets.US_ASCII));
+            journal(current.root(), "remove", reason, "", now);
+            return "OK";
+        } catch (IllegalArgumentException invalid) {
+            return "missing".equals(invalid.getMessage()) ? "NOT_FOUND" : "INVALID_INPUT";
+        }
     }
 
     /** Retry signed mirror writes outside the directory lock. */

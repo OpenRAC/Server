@@ -23,12 +23,29 @@ admin traffic use real TLS connections over loopback. The local hub trusts this 
 API identity and verifies a process-local region credential. No public port is needed for
 operator access. Use `GET /v1/health` to check the API, DB and hub individually.
 
-Register an account with this hub. In another terminal at the repository root run
-`./scripts/admin.sh grant account-name owner` with that name. See [First owner and roles](#first-owner-and-roles)
-for password setup. Open **https://127.0.0.1:7771/admin/** on the server machine.
-Use the hub username and admin password. Enter the displayed setup key in an authenticator,
-enter its current six digits and save all ten recovery codes offline. The next sign-in takes
-a fresh authenticator code or a single recovery code.
+Register a [website account](accounts.md#website-sign-in) or use the launcher
+to sign in and set a password. In another terminal follow the [first owner
+instructions](#first-owner-and-roles). Open **https://127.0.0.1:7771/admin/**
+and enter your account name and website password. Enroll an authenticator
+and store all ten staff recovery codes offline. The site can also start
+enrollment from a signed-in player session.
+
+### Disposable demo
+
+Run `./gradlew --max-workers=2 :api:runWebDemo` in the repository root.
+Set `WEB_ORIGIN` to match your local site if it differs from
+`http://localhost:3000`. The task chooses free loopback ports and prints
+the hub, game, mod store, API and panel endpoints, the public certificate
+path and the path to a private temporary password file. Use that password
+locally and keep it out of logs. Point the site's server at the printed
+HTTPS API and trust the printed certificate. No site process is started here.
+
+Try Nick and Clank (bound), River (unbound), Cedar (owner), Maple (admin),
+Moss (moderator) and Fern (viewer). The demo includes matches, two clans
+and sanctions. Staff enroll on first login. Stop with Ctrl+C or create the
+printed stop file with `touch` from a second terminal. The worker also exits
+when its Gradle parent exits. The demo uses disposable memory stores and its
+own temporary keys. Never expose it publicly.
 
 Both listeners use the API certificate. For the generated certificate compare the SHA-256
 fingerprint in the browser with the output below on the server. Trust the verified public
@@ -66,7 +83,9 @@ required on the deployed server.
 - **Games** expands each roster for kicks. Closing ends the room. A broadcast reaches
   everyone on the named managed server. The panel hides commands on read-only regions.
 - **Players** lists ping, self-reported platform and controls, party and time online.
-  Private cards display Hidden. A web role grants panel access. A game role applies only to the selected registration.
+  Private cards display Hidden. Choose **Staff role** to set a panel role with
+  optional server selections and an end date. Leave all unchecked for every
+  official server. **Game role** applies only to the selected registration.
   Choose the mute channel, duration and reason, or ban an account. Guest kicks use
   the current session. The server rechecks authority before committing each change.
 - **Reports** shows pending submissions first. Expand a receipt to inspect the message
@@ -129,48 +148,52 @@ using the command below, add it to the hub's `ADMIN_KEYS` in the local settings,
 docker compose exec -T api tail -c 32 /app/data/tls/api/identity.pub | od -An -tx1 | tr -d ' \n'
 ```
 
-Run host management in the hub container with `docker compose exec hub scripts/admin.sh list`
-or `docker compose exec hub scripts/admin.sh grant account-name owner`. Use an interactive
-terminal for a key-only account. The bundled region opts in by default. Configure database
-and TLS permissions separately for production as described in [database.md](database.md).
+Use `docker compose exec hub scripts/admin.sh grant account-name owner`
+once for bootstrap. The bundled region opts into admin actions. Configure
+the official credential, database and TLS separately for deployment.
 
 ## First owner and roles
 
-First register an account in the game. From a terminal on the hub host using the same database
-settings, grant it a role. Supply an account name or decimal id. A matching name wins on the CLI.
+Create an account first. The host can list staff and create the first owner
+using an exact name or decimal id. A matching name wins. The command needs
+the hub's database settings. In memory mode run it on the API host as the
+same user, with the same `TLS_DIRECTORY` while the API is running.
 
 ```sh
 ./scripts/admin.sh grant account-name owner
 ./scripts/admin.sh list
-./scripts/admin.sh revoke account-name
 ```
 
-The last command works only when another owner remains. Only the host can bootstrap an owner.
-Legacy password accounts use the hub bcrypt hash. Current key-based accounts have no such
-hash. When granting one, the CLI prompts privately for a separate 12 to 32 character admin
-password. This hash lives in `admin_roles` and grants no legacy game login. The web API
-returns `HOST_PASSWORD_REQUIRED` when that step is needed. Role changes end existing sessions.
-Use account ids in web grants and revocations. The API refuses self-edits and removal of the
-last owner.
+No password prompt is involved. All later appointments are made on the
+website. Find the numeric id, choose the role, servers and optional end date,
+then save. `PUT /v1/admins` (also POST) replaces the appointment. Send
+`account`, `role`, `scopes` (up to 32 unique server scope digests, empty
+or omitted for every official server) and optionally `expiresAt` (an ISO
+instant in the future). Omit the end date to make it permanent.
+`DELETE /v1/admins` takes the account id. The history at
+`GET /v1/admins/{id}/history` includes the actor and each previous end date.
+Changing or revoking a role ends the target's panel sessions. Expiry
+invalidates the grant even when the region has lost its hub connection.
 
 | Role | Additional access |
 |---|---|
-| `viewer` | Read operational resources, settings and audit with masked addresses |
-| `moderator` | Live chat, kick, notice, chat or voice mute, player notes, bans and unbans up to seven days |
-| `admin` | Longer and permanent bans, close room, drain, report decisions, personal data, clan moderation and managing moderators and viewers |
+| `viewer` | Read operational resources, settings and masked audit. No gameplay rank |
+| `moderator` | Live chat, read reports, kick, notice, mute chat or voice, player notes, bans and unbans up to seven days |
+| `admin` | Longer and permanent bans, close room, drain, decide reports and appeals, personal data, clan moderation and managing moderators and viewers |
 | `owner` | Manage admins and other owners, reset another operator's factor, veto pending recoveries and edit settings |
 
-Player addresses are masked by default. A role with personal-data access receives them only when
-the request carries `reveal=true`, and each such response creates a `REVEAL` audit entry. A server
-registration's host is not player data and is never audited. The current account schema has no email field.
-Keep private information out of announcements, notes, free-text reasons and game names.
-Operators with read access can see these texts.
+Staff cannot edit their own role or remove the last permanent global owner.
+A regional appointment limits game commands, report access and sanctions
+to its scopes. It cannot grant staff roles or change global settings.
+General panel read access still follows the role. Existing panel operators
+retain their credentials and panel access. Reassign them explicitly to
+enable game authority. Existing per-server grants remain independent.
 
-Without PostgreSQL, run the CLI as the same service user on the **API** host while it is
-running, with the same `TLS_DIRECTORY`. A private Unix socket under `api/local` connects to
-the in-memory store. All mode shares the hub accounts. Separate memory processes receive
-only public directory information, so provision the admin password locally. Roles, sessions,
-audit and history in this mode are ephemeral. Use PostgreSQL on a live service.
+Player addresses stay masked unless authorized personal-data access and
+`reveal=true` are both present. Reveals are audited. Keep private information
+out of notices, notes, reasons and game names. PostgreSQL persists staff,
+audit and recovery state across restarts. The local API socket in memory
+mode reaches only the running store.
 
 ## Signed ban lists
 
@@ -181,9 +204,15 @@ without exceptions and a region policy receipt.
 
 ## Login and recovery
 
-Every mutation, including login, requires `X-OpenRAC-Admin: 1`. Send JSON using
-`Content-Type: application/json`. Native clients send the username and password to
-`POST /v1/auth/login` and use a bearer after the second factor. The browser uses the
+Every panel mutation, including login, requires `X-OpenRAC-Admin: 1`. Send
+JSON with `Content-Type: application/json`. For a signed-in website player,
+the site sends `POST /v1/auth/web` with an empty object, the player bearer
+and the validated `Origin`. Alternatively send the username and website
+password to `POST /v1/auth/login`. Existing admin credentials continue to
+work. Both paths require a second factor before any staff resource opens.
+Keep player and panel tokens in separate server-side sessions.
+
+The browser uses the
 same operations below `/admin/api/`. It first obtains a nonce cookie and a session-bound
 token from `GET /admin/csrf`. Every browser write also requires `X-CSRF-Token`. The token
 changes after login. The page keeps it in memory and never exposes the bearer to scripts.
@@ -202,7 +231,13 @@ The private port ignores browser cookies.
   lifetime is 12 hours and the idle deadline is 30 minutes. SSE heartbeats do not renew it.
 - Five failures for a name or thirty from a peer lock sign-in for the remainder of the
   ten-minute window. Challenge and password requests also share a cap of 40 per name and
-  100 per peer per window. Throttles and pending challenges are local to this process.
+  100 per peer per window. These limits group IPv6 by /64 and keep IPv4 addresses
+  separate. The audit log and second-factor check retain the full address. Throttles and pending challenges are local to this process.
+- The panel and website share a bcrypt limit of half the available processors
+  rounded down, with at least two slots. Four requests can wait. Further
+  requests get HTTP 429. Password checks run outside transactions. The API
+  rechecks the account and verifier under the operator lock before issuing
+  credentials. A pending launcher poll does not take that lock.
 
 ## Opening a port
 
@@ -277,6 +312,12 @@ See the [relay load test](relay-load.md) for measured wire costs including IPv4 
 
 ## Region authority and player reports
 
+On each separate region set `NAMES_HUB_KEY` to the verified raw 32-byte
+hub signing public key in lowercase hex. Set `NAMES_INDEX` to a writable
+path (`data/names.mv` in Compose). The [name replica](player-keys.md#replicas-and-archives)
+associates signed players with numeric ids. Without it a valid certificate
+can identify a key without resolving its staff account.
+
 Use the server's `scope` from `GET /v1/servers` for grants. It is the SHA-256
 hex digest of the UTF-8 string `region/name/port` from its registration. Keep
 that combination unique and stable. Changing it creates a new scope. Only a
@@ -285,16 +326,19 @@ admin actions receives scoped grants and can submit game decisions. The
 all-in-one process supplies its local credential. Treat every holder of this
 credential as a trusted operator. Keep it separate from public registration keys.
 
-A panel owner can call `POST /v1/server-roles` with `scope`, `account` and
-`role` or use the host command `server-role <account> <scope> <owner|admin|player>`.
-The player role clears a grant. This grants no panel login. The CLI and panel
-write the same role table. The API refreshes policies after changes and checks
-for host changes once a minute.
+Use the staff appointment above for normal grants. Owners can still use
+`POST /v1/server-roles` for independent game-only appointments by scope,
+account and role. The player role clears one. The strongest applicable rank
+wins. On commit the API sends a replacement policy through the authenticated
+hub link. Regions recompute the current roster and permission bits in place.
+Active members need no reconnect. Periodic synchronization covers restarts
+and host bootstrap.
 
 | Authority in the region | Actions |
 |---|---|
 | Owner | Delegate and revoke region admins, ban a network, and perform admin actions |
-| Delegated admin | Ban a public key or installation, mute text or voice independently and kick |
+| Admin | Also require a rename, move a team in staging, close games and decide reports |
+| Moderator | Kick, read reports, mute chat or voice, ban a key or installation for up to seven days |
 | Original game creator | Remove lower ranks and mute their chat or voice for the current game |
 | Current simulation host | Remove ordinary players and change sides during staging |
 | Player | Report another member of the same lobby or party |
@@ -305,18 +349,17 @@ host election and a verified resume. Creator mutes end with the game. A delegate
 admin can change a team in staging, require a rename, close games and review cases.
 An owner can also restrict an exact IPv4 address or a network.
 
-Panel roles and game grants are independent. A web owner is protected from
-in-game sanctions. Only a regional owner can sanction a web moderator or admin
-in game. A web kick checks the affected region. A hub-wide sanction checks all
-regions. Players can report any other rank. A report alone never applies a sanction.
+A sanction requires a lower-ranked subject. Any player may report another
+member regardless of rank. The server rechecks the target and the grant
+on each command. Legacy operators keep their existing rank protection.
 
-The [TLS game commands](protocol.md#game-administration) enforce the region's
-own policy and write its local audit. A verified `SERVER_OWNER_KEY` works even
-on a standalone installation. Local restrictions can be permanent or last
-10 minutes, one hour, one day, one week or 30 days. A managed restriction from
-the hub remains under hub control. The older PARTY ACTION protocol sends managed
-decisions to the API for a second rank check and a transactional audit. Its
-duration field is in seconds and caps restrictions at seven days.
+Managed menu kicks and restrictions on identified accounts pass through
+the hub for a second rank check and the shared API audit. Local menu actions
+also send audit entries to the managed service. The region keeps its own
+audit for standalone operation. The [game protocol](protocol.md#game-administration)
+uses minutes for menu restrictions and seconds for legacy PARTY ACTION.
+Moderators cannot issue permanent or 30-day restrictions. A verified
+`SERVER_OWNER_KEY` works on a standalone installation.
 
 An installation ban follows that installation id. Use a key ban for a signed
 player across devices. Network bans can affect unrelated households. The game
@@ -324,10 +367,11 @@ uses /24 for IPv4 and /64 for IPv6. The panel accepts numeric CIDR, normalizes
 host bits and requires owner access. It masks device and address values for
 viewers and moderators. An empty scope indicates a hub-wide decision.
 
-Staff with ban permission can transcribe an appeal using `POST /v1/appeals`
-with a ban id and message. An admin or owner decides it once with the appeal
-id, acceptance flag and reason. Accepting revokes the original ban and refreshes
-the policy. A banned player needs no account on the administration service.
+Players can see their own sanctions and submit one appeal per sanction
+through `POST /v1/web/me/appeals`. Staff with ban permission can transcribe
+a ban appeal using `POST /v1/appeals`. An admin or owner decides once with
+the appeal id, acceptance flag and reason. Acceptance lifts the ban or ends
+the mute and refreshes the policy.
 
 ### Report evidence and retention
 
@@ -344,12 +388,13 @@ A quick report cites up to twenty displayed messages from the target by id
 and digest. Recent membership events can fill remaining space for up to
 sixty seconds. Packet 31 returns the original displayed bytes with each id.
 The region verifies delivery before saving evidence. A game reviewer can see
-CHAT2 and validated movement observations. The panel can display submitted
-chat, private-message receipts and membership events. Live chat excludes
+CHAT2 and validated movement observations. Open **Chat and evidence** in Reports to see submitted
+chat, private-message receipts and membership events as plain text beside
+their timestamps and digests. An unreadable record keeps its digest. Live chat excludes
 whispers. Voice audio never enters the ledger. See [game evidence](game-moderation.md#review-evidence)
 for observation limits and explicit forwarding to a signed list issuer.
 
-`GET /v1/reports` requires personal-data access and records a reveal. The
+`GET /v1/reports` requires moderator or above and records a reveal. The
 recorded bytes use standard Base64 with SHA-256 over the encoded string.
 Ordinary telemetry and action audits exclude message bodies. Reports preserve
 both session ids to distinguish guests with account id zero. Submit a web

@@ -177,6 +177,55 @@ class SignedResultTests {
     }
 
     @Test
+    @DisplayName("Half wins accumulate until the third pairing and old results keep their weights")
+    void youngKeys() {
+        List<Match> games = java.util.stream.LongStream.range(0, 3)
+                .mapToObj(i -> result(UUID.randomUUID(), NOW + i, 8, 1).match()).toList();
+        Rankings legacy = Rankings.rebuild(games, ignored -> null);
+        Assertions.assertEquals(125, legacy.get(10).points());
+        Assertions.assertEquals(3, legacy.get(10).wins());
+        Profile fresh = new Profile(B, 1, 20, Set.of(), "Fresh", "", "", 0, 0, false, RecoveryWait.empty, NOW / 1000 - 604799);
+        int mask = Rankings.youngSlots(games.getFirst(), root -> root.equals(B) ? fresh : profile(root));
+        Assertions.assertEquals(1 << 23, mask);
+        Assertions.assertFalse(fresh.younger(NOW / 1000 + 1, 604800));
+        Rankings weighted = Rankings.rebuild(games, ignored -> mask);
+        Assertions.assertEquals(74, weighted.get(10).points());
+        Assertions.assertEquals(1, weighted.get(10).wins());
+        Assertions.assertEquals(0, Rankings.rebuild(games.subList(0, 1), ignored -> mask).get(10).wins());
+    }
+
+    @Test
+    @DisplayName("Mode changes keep the daily pairing count while legacy boards keep their totals")
+    void crossMode() {
+        Match a = result(UUID.randomUUID(), NOW, 8, 1).match();
+        Match b = result(UUID.randomUUID(), NOW + 1, 8, 1).match();
+        Match c = new Match(UUID.randomUUID(), b.issuer(), b.map(), 1, b.rules(), b.individual(), b.limit(),
+                b.start() + 1, b.end() + 1, b.hosts(), b.reason(), b.blue(), b.red(), b.winner(), b.roster());
+        List<Match> games = List.of(a, b, c);
+        Rankings.Rank rank = Rankings.rebuild(games, game -> game == c ? 0 : null, 1).get(10);
+        Assertions.assertEquals(1, rank.games());
+        Assertions.assertEquals(0, rank.wins());
+        Assertions.assertEquals(25, rank.points());
+        Assertions.assertEquals(100, Rankings.rebuild(games, game -> null, 1).get(10).points());
+        Match tomorrow = result(UUID.randomUUID(), NOW + 86_400_000, 8, 1).match();
+        Assertions.assertEquals(3, Rankings.rebuild(List.of(a, b, c, tomorrow)).get(10).wins());
+    }
+
+    @Test
+    @DisplayName("Persist the replica age mask even when the directory later changes")
+    void localWeights(@TempDir Path folder) {
+        Profile fresh = new Profile(B, 1, 20, Set.of(), "Fresh", "", "", 0, 0, false, RecoveryWait.empty, NOW / 1000 - 1);
+        Path file = folder.resolve("results.mv");
+        try (RankingStore store = new RankingStore(file, root -> root.equals(B) ? fresh : profile(root))) {
+            Assertions.assertTrue(store.save(result(UUID.randomUUID(), NOW, 8, 1)));
+        }
+        try (RankingStore store = new RankingStore(file, this::profile)) {
+            Assertions.assertEquals(50, store.rank(10).points());
+            Assertions.assertEquals(0, store.rank(10).wins());
+        }
+    }
+
+    @Test
     @DisplayName("Repeats late arrival rebuild and erasure")
     void testRepeatsLateArrivalRebuildAndErasure(@TempDir Path folder) {
         SignedResult last = result(UUID.randomUUID(), NOW, 8, 1);
@@ -184,7 +233,8 @@ class SignedResultTests {
         for (int offset = 1; offset <= 2; offset++)
             Assertions.assertEquals(Receipt.STORED, index.accept(result(UUID.randomUUID(), NOW - 60_000 * offset, 8, 1).bytes(), 0, NOW));
         Rankings.Rank rank = index.rank(10);
-        Assertions.assertEquals(125, rank.points());
+        Assertions.assertEquals(150, rank.points());
+        Assertions.assertEquals(2, rank.wins());
         index.rebuild();
         Assertions.assertEquals(rank, index.rank(10));
         index.delete(20);

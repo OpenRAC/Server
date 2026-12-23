@@ -4,7 +4,8 @@ Run from the repository root with the Java 25 build. The default scenario takes 
 clients through TLS login, card exchange, room creation, movement and authenticated UDP
 voice. The test starts its own standalone server on IPv4 loopback with temporary keys
 under `services/api/build`. It has no remote target and uses no production accounts.
-Use a checkout with the stock rate limits. Allow at least 512 open file descriptors.
+The fixture allows 104 connections and 13 rooms on its single loopback address.
+Other rate limits use stock settings. Allow at least 512 open file descriptors.
 
 ```sh
 ./gradlew --max-workers=4 :api:relayLoad
@@ -69,6 +70,27 @@ The two 100-client combined runs averaged 0.704 ms and 0.521 ms per proof. The t
 excludes proof creation, account lookup and network latency. Across the initial six runs the
 mean for a batch ranged from 0.393 to 1.521 ms. The two repeats averaged 1.904 and
 2.957 ms. The sub-millisecond target was inconsistent on this shared host.
+
+## Pooled voice buffers on the same Mac
+
+On 2026-12-22, Darwin 27.2.0 and JDK 25.0.2, the same 100-bot commands ran
+before and after pooling. Each time is the command start in CST. The load
+averages are the one, five and fifteen minute readings from `uptime` at start.
+There were 52 speakers in 13 rooms, two Netty workers and four visible processors.
+
+| Run | Start | Load averages | Movement | Voice | Out Mbit/s | Voice out/s | Server % core | Bot % core |
+|---|---|---|---:|---:|---:|---:|---:|---:|
+| Before, voice | 15:58:48 | 52.94 55.64 58.88 | off | 34,800/34,800 | 13.779 | 8,699.0 | 15.10 | 0.095 |
+| Before, combined | 15:59:02 | 59.19 56.83 59.24 | 10,000/10,000 | 34,800/34,800 | 13.780 | 8,699.3 | 19.40 | 0.119 |
+| After, voice | 15:59:29 | 58.92 56.97 59.22 | off | 34,800/34,800 | 13.761 | 8,687.4 | 14.84 | 0.083 |
+| After, combined | 15:59:43 | 58.67 56.99 59.19 | 10,000/10,000 | 34,800/34,800 | 13.780 | 8,699.4 | 19.89 | 0.125 |
+
+The router now borrows the input, decrypts into one pooled buffer with room for
+the sender id and hands Netty a pooled wire buffer per listener. Sends reuse the
+listener's cipher with a new nonce per datagram and flush once per audience.
+Voice-only CPU fell by 0.26 percentage points and combined CPU rose by 0.49.
+One pair of short samples under this load cannot establish a speedup. Voice
+remains above the 10% goal.
 
 ## Two-client movement comparison
 

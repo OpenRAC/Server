@@ -240,7 +240,8 @@ class VoiceRouterTests {
             Assertions.assertEquals(address, packet.recipient());
             byte[] wire = new byte[packet.content().readableBytes()];
             packet.content().readBytes(wire);
-            packet.release();
+            Assertions.assertTrue(packet.release());
+            Assertions.assertEquals(0, packet.refCnt());
             Assertions.assertEquals(kind, wire[5]);
             Assertions.assertEquals(id, ByteBuffer.wrap(wire).getInt(6));
             Cipher cipher = Cipher.getInstance("ChaCha20-Poly1305");

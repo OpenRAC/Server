@@ -17,6 +17,7 @@ import io.netty.util.AttributeKey;
 
 import com.openrac.net.packets.model.Admin;
 import com.openrac.net.packets.model.ServerDetails;
+import com.openrac.hub.accounts.identity.NameSnapshot;
 import com.openrac.server.discovery.Status;
 import com.openrac.net.packets.out.AdminPacket;
 import com.openrac.system.Environment;
@@ -302,6 +303,16 @@ public class HubController {
         return snapshot != null && snapshot.permits(account, Constants.TRUSTED_MIN_SCORE, System.currentTimeMillis());
     }
 
+    /** Unknown or stale remote scores leave matchmaking to local reviews. */
+    public static boolean lowTrust(long account) {
+        Channel link = getLink();
+        if (link == null || !accepts(link)) return false;
+        Admin.Scores snapshot = link.attr(scores).get();
+        long now = System.currentTimeMillis();
+        return snapshot != null && snapshot.expires() > now && snapshot.expires() <= now + Admin.SCORE_LIFETIME_MS
+                && snapshot.values().getOrDefault(account, 50) < 50;
+    }
+
     /** A managed server must still require an audit acknowledgement during a hub outage. */
     public static boolean requiresAudit() {
         return Constants.MODE == Mode.ALL || RegionAdmin.enabled() && !Environment.getString("OFFICIAL_SERVER_KEY", "").isEmpty();
@@ -400,11 +411,11 @@ public class HubController {
     public static OutgoingPacket getRegistration() {
         RegisterPacket registration = new RegisterPacket(Constants.REGION_KEY, Constants.REGION.name(), Constants.REGION_HOST, Constants.PORT,
                 SessionRegistry.getCount(), Constants.SERVER_NAME);
-        int bits = Admin.TELEMETRY_V1 | Admin.UI_DESCRIPTIONS | ServerDetails.CAPABILITY;
+        int bits = Admin.TELEMETRY_V1 | Admin.UI_DESCRIPTIONS | ServerDetails.CAPABILITY | NameSnapshot.CAPABILITY;
         // Only opted-in regions can receive the hub's private projections.
         if (RegionAdmin.enabled()) {
             bits |= Admin.ACTIONS | Admin.GAME_ACTIONS;
-            if (Constants.TRUSTED_MIN_SCORE > 0 && Constants.TRUSTED_MIN_SCORE <= 100) bits |= Admin.TRUST_SCORES;
+            bits |= Admin.TRUST_SCORES;
         }
         registration.writeInt(bits);
         registration.writeString(Constants.VERSION);

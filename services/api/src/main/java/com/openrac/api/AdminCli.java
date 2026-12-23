@@ -1,13 +1,9 @@
 package com.openrac.api;
 
-import at.favre.lib.crypto.bcrypt.BCrypt;
-
 import com.openrac.hub.Constants;
 import com.openrac.hub.database.Sql;
-import com.openrac.net.packets.model.Roles;
 import com.openrac.system.Environment;
 
-import java.io.Console;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
@@ -19,15 +15,12 @@ import java.nio.channels.SocketChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
-import java.util.Arrays;
-import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 
 /** Host-only role management. In memory mode a private local socket reaches the running store. */
 
 public final class AdminCli {
-    /** @param args grant account role, revoke account or list. */
+    /** @param args grant account owner or list. */
 
     public static void main(String[] args) {
         Environment.load(new String[0]);
@@ -40,27 +33,10 @@ public final class AdminCli {
                     answer = run(storage, fields);
                 }
             }
-            if (answer.equals("HOST_PASSWORD_REQUIRED")) {
-                Console console = System.console();
-                if (console == null) throw new IllegalArgumentException("Interactive terminal required.");
-
-                char[] password = console.readPassword("Set a separate admin password for this key-only account (12-32 characters) ");
-                if (password == null || password.length < 12 || password.length > 32) throw Problem.invalid();
-
-                try {
-                    fields[3] = BCrypt.withDefaults().hashToString(Constants.PASSWORD_COST, password);
-                } finally {
-                    Arrays.fill(password, (char) 0);
-                }
-                if (Constants.DATABASE_URL.isBlank()) answer = local(fields);
-                else try (Storage storage = new Storage()) {
-                    answer = run(storage, fields);
-                }
-            }
             System.out.println(answer);
             if (!answer.equals("OK") && !answer.startsWith("ACCOUNT ")) System.exit(1);
         } catch (Exception failure) {
-            System.err.println("Check hub storage, terminal access and usage: grant <account> <role>, revoke <account>, list, server-role <account> <scope> <owner|admin|player>.");
+            System.err.println("Check hub storage, terminal access and usage: grant <account> owner or list.");
             System.exit(1);
         }
     }
@@ -72,17 +48,14 @@ public final class AdminCli {
 
     private static String[] validate(String[] args) {
         if (args.length == 1 && args[0].equals("list")) return new String[]{"list", "", "", ""};
-        if (args.length == 2 && args[0].equals("revoke")) return new String[]{"revoke", args[1], "", ""};
-        if (args.length == 3 && args[0].equals("grant")) return new String[]{"grant", args[1], Role.parse(args[2]).wire(), ""};
+        if (args.length == 3 && args[0].equals("grant") && args[2].equals("owner")) return new String[]{"grant", args[1], "owner", ""};
 
-        if (args.length == 4 && args[0].equals("server-role") && Set.of("owner", "admin", "player").contains(args[3]))
-            return new String[]{"server-role", args[1], args[2], args[3]};
         throw Problem.invalid();
     }
 
     /**
      * @param storage Local or persistent role store.
-     * @param fields Validated command and optional bcrypt hash.
+     * @param fields Validated local command and operands.
      * @return An operator list or the audited outcome.
      */
 
@@ -96,19 +69,18 @@ public final class AdminCli {
                 lines.append(System.lineSeparator()).append(entry.get("account")).append(" ").append(entry.get("username")).append(" ").append(entry.get("role"));
             return lines.toString();
         }
-        String action = operation.equals("server-role") ? "SERVER_ROLE" : operation.equals("grant") ? "GRANT" : "REVOKE";
+        String action = "GRANT";
         try {
             sql.transaction(tx -> {
                 Operators.lock(tx);
+                // The socket follows the same bootstrap rule as the CLI.
+                if (!operation.equals("grant") || !fields[2].equals("owner") || !fields[3].isEmpty() ||
+                        tx.queryOne("SELECT account_id FROM admin_roles WHERE role_name = 'OWNER' LIMIT 1", row -> row.getLong(1)) != null)
+                    throw Problem.forbidden();
+
                 long account = Operators.resolve(tx, fields[1]);
-                if (operation.equals("server-role")) {
-                    Roles role = Roles.valueOf(fields[3].toUpperCase(Locale.ROOT));
-                    AdminService.assign(tx, fields[2], account, role);
-                    Operators.audit(tx, "HOST", "SERVER_ROLE", fields[2] + "/" + account, role.name(), "OK", "LOCAL");
-                    return;
-                }
-                Role role = operation.equals("grant") ? Role.parse(fields[2]) : null;
-                Operators.change(tx, null, account, role, fields[3].isEmpty() ? null : fields[3]);
+                Operators.change(tx, null, account, Role.OWNER, null, new Operators.Policy("", 0));
+                storage.retain(tx, account);
                 Operators.audit(tx, "HOST", action, Long.toString(account), fields[2], "OK", "LOCAL");
             });
             return "OK";

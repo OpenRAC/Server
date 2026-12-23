@@ -62,17 +62,34 @@ public final class IncomingAdminPacket extends IncomingPacket {
                 || !PlayerKeys.verify(key, Admin.DOMAIN + challenge, signature)) throw new BufferUnderflowException();
 
         connection.admin = true;
-        connection.getChannel().writeAndFlush(new AdminPacket(Admin.Op.READY));
+        AdminPacket ready = new AdminPacket(Admin.Op.READY, AccountController.directory().networkKey());
+        ready.writeUnsignedByte(Admin.READY_REMOVE_NAME | Admin.READY_SOCIAL_ADDRESS);
+        connection.getChannel().writeAndFlush(ready);
     }
 
     /** Only the API may request live details or initiate an action. */
 
     private void request(Connection connection, InputBuffer payload, Admin.Op op) {
         switch (op) {
+            case REMOVE_NAME -> {
+                Admin.RemoveName query = connection.adminReader.read(payload, Admin.RemoveName.class, 1024);
+                if (query != null) Background.run(connection.getChannel(), () -> {
+                    String status = AccountController.directory().removeName(query, System.currentTimeMillis() / 1000);
+                    AdminPacket.send(connection.getChannel(), Admin.Op.RESPONSE, new Admin.Reply(0, status));
+                });
+            }
             case MENUS -> {
                 Admin.MenuRequest query = connection.adminReader.read(payload, Admin.MenuRequest.class, 1024);
                 // A fragmented request must be complete before lookup.
                 if (query != null) AdminPacket.send(connection.getChannel(), Admin.Op.RESPONSE, AdminController.menus(query));
+            }
+            case WEB -> {
+                Admin.WebRequest query = connection.adminReader.read(payload, Admin.WebRequest.class, 2048);
+                // The directory serializes launcher approvals and website reservations.
+                if (query != null) Background.run(connection.getChannel(), () -> {
+                    Admin.WebReply result = AccountController.directory().web(query, System.currentTimeMillis() / 1000);
+                    AdminPacket.send(connection.getChannel(), Admin.Op.RESPONSE, result);
+                });
             }
             case SOCIAL -> {
                 Admin.SocialRequest query = connection.adminReader.read(payload, Admin.SocialRequest.class, 1024);

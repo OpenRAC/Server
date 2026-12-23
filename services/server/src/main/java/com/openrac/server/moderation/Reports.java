@@ -13,6 +13,7 @@ import com.openrac.net.packets.out.PartyPacket;
 import com.openrac.server.Session;
 import com.openrac.server.moderation.ModerationStore.Case;
 import com.openrac.server.party.Party;
+import com.openrac.utils.Clock;
 
 import java.nio.BufferUnderflowException;
 import java.nio.ByteBuffer;
@@ -41,18 +42,18 @@ public final class Reports {
 
     /** One retained recipient record and its memory charge. */
 
-    private record Entry(int sender, boolean chat, Admin.Evidence proof, int size) {}
+    private record Entry(int sender, boolean chat, Admin.Evidence proof, int size, long received) {}
 
     /**
      * Retires records past their evidence window.
-     * @param now Current UTC milliseconds.
+     * @param now Elapsed milliseconds from Clock.now().
      */
 
     public synchronized void expire(long now) {
         // The associated movement may precede its observation by two seconds.
         while (!seals.isEmpty() && now - seals.getFirst().time >= 118_000) seals.removeFirst();
         while (!traffic.isEmpty() && now - traffic.getFirst().time >= 120_000) traffic.removeFirst();
-        while (!ledger.isEmpty() && now - ledger.getFirst().proof.time() >= 120_000) bytes -= ledger.removeFirst().size;
+        while (!ledger.isEmpty() && now - ledger.getFirst().received >= 120_000) bytes -= ledger.removeFirst().size;
     }
 
     /** One id and digest for every recipient of the same CHAT2 frame. */
@@ -70,12 +71,17 @@ public final class Reports {
      */
 
     public synchronized void add(int sender, boolean chat, Admin.Evidence proof) {
-        expire(proof.time());
+        add(sender, chat, proof, Clock.now());
+    }
+
+    /** Keep the civil timestamp for the report and an independent receipt time for expiry. */
+    synchronized void add(int sender, boolean chat, Admin.Evidence proof, long received) {
+        expire(received);
         /* Base64 is ASCII. Account for the digest, id, timestamps and JSON framing as well. */
         int size = proof.record().isEmpty() ? 80 : proof.record().length() + 192;
         if (size > NetworkConstants.EVIDENCE_BYTES) return;
         while (bytes + size > NetworkConstants.EVIDENCE_BYTES) bytes -= ledger.removeFirst().size;
-        ledger.addLast(new Entry(sender, chat, proof, size));
+        ledger.addLast(new Entry(sender, chat, proof, size, received));
         bytes += size;
     }
 
@@ -123,7 +129,7 @@ public final class Reports {
      * Hashes the first admitted movement of each second.
      * @param generation Active match generation.
      * @param payload Accepted relay body.
-     * @param now Unix milliseconds.
+     * @param now Elapsed milliseconds from Clock.now().
      */
 
     public synchronized void movement(int generation, byte[] payload, long now) {
@@ -135,7 +141,7 @@ public final class Reports {
 
     /**
      * @param generation Active match generation.
-     * @param now Unix milliseconds.
+     * @param now Elapsed milliseconds from Clock.now().
      * @return Whether the server saw recent movement from this player.
      */
 
@@ -158,7 +164,7 @@ public final class Reports {
         Session subject = GameAdmin.target(reporter, sender);
         if (subject == null) return;
 
-        long now = System.currentTimeMillis();
+        long now = Clock.now();
         Traffic forwarded = subject.reports.recent(generation, now);
         // Pair the observation with the server's contemporaneous relay digest.
         if (forwarded == null) return;
@@ -232,7 +238,7 @@ public final class Reports {
         String note = GameAdmin.text(in, 256, true);
         Session player = GameAdmin.target(reporter, id);
         if (player == null || (GameAdmin.powers(reporter, player) & (1 << ModerationStore.REPORT)) == 0) return false;
-        long now = System.currentTimeMillis();
+        long now = Clock.now();
         List<Admin.Evidence> selected = lines(in, now);
         Party party = reporter.getParty();
         int generation = in.readInt(), slot = in.readUnsignedByte(), count = in.readUnsignedByte();
@@ -251,7 +257,7 @@ public final class Reports {
         // Only the times leave the two-minute traffic ledger.
         List<Integer> trace = stream.stream().map(t -> (int)Math.clamp(now - t.time, 0, 62000)).toList();
         ModerationStore.Source source = new ModerationStore.Source(reporter.getId(), id, states.isEmpty() ? 0 : generation, states.isEmpty() ? 255 : slot);
-        Case report = new Case(0, group, from, to, reporter.getName(), player.getName(), reason, note, now, selected, states, source, trace, share == 1);
+        Case report = new Case(0, group, from, to, reporter.getName(), player.getName(), reason, note, System.currentTimeMillis(), selected, states, source, trace, share == 1);
         if (!store.submit(report, reporter, player)) return false;
         if (report.share()) Subscriptions.forward(report, recipient);
         return true;
@@ -323,7 +329,7 @@ public final class Reports {
             selected.add(entry.proof);
         }
         for (Entry entry : ledger) {
-            if (!entry.chat && entry.sender == sender && now - entry.proof.time() <= 60_000 && selected.size() < NetworkConstants.MAX_EVIDENCE)
+            if (!entry.chat && entry.sender == sender && now - entry.received <= 60_000 && selected.size() < NetworkConstants.MAX_EVIDENCE)
                 selected.add(entry.proof);
         }
         selected.sort(java.util.Comparator.comparingLong(Admin.Evidence::id));

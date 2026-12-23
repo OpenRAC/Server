@@ -76,11 +76,52 @@ public final class ModerationStore {
                 String note, long time, List<Admin.Evidence> chat, String states, Source source, List<Integer> traffic, boolean share) {}
 
     /** Local match history and accepted or dismissed reports. */
-    record Record(int matches, int losses, int confirmed, int upheld, int dismissed) {
-        static final Record empty = new Record(0, 0, 0, 0, 0);
-        Trust trust() {
-            return new Trust(matches, losses, 0, confirmed, upheld, dismissed, 0);
+    record Record(int matches, int losses, int confirmed, int upheld, int dismissed, long registered, long ageDays, long flags) {
+        static final Record empty = new Record(0, 0, 0, 0, 0, 0, 0, 0);
+
+        static long age(long registered) {
+            return registered <= 0 ? 0 : Math.max(0, System.currentTimeMillis() / 1000 - registered) / 86400;
         }
+
+        Trust trust() {
+            return new Trust(matches, losses, flags, confirmed, upheld, dismissed, age(registered));
+        }
+
+        Record history(int matches, int losses, int confirmed, int upheld, int dismissed) {
+            return new Record(matches, losses, confirmed, upheld, dismissed, registered, age(registered), flags);
+        }
+    }
+
+    /** Queue observations so writing the policy never blocks the packet loop. */
+    private final Map<String, Long> observations = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** Keep the verified creation time or, for older certificates, first sight here. */
+    public void registered(String root, long created) {
+        String id = "k:" + root;
+        Record old = score(id);
+        long start = created > 0 ? created : old.registered > 0 ? old.registered : System.currentTimeMillis() / 1000;
+        if (old.registered == start && old.ageDays == Record.age(start)) return;
+        update(null, state -> {
+            Record value = score(id);
+            state.scores.put(id, new Record(value.matches, value.losses, value.confirmed, value.upheld, value.dismissed,
+                    start, Record.age(start), value.flags));
+        });
+    }
+
+    /** Persist only a count. Unreviewed observations never change a verdict. */
+    public void flag(String root) {
+        if (PlayerKeys.valid(root)) observations.merge("k:" + root, 1L, Long::sum);
+    }
+
+    /** Save a batch together and retain it for retry on disk errors. */
+    public synchronized void flushFlags() {
+        if (observations.isEmpty()) return;
+        Map<String, Long> batch = Map.copyOf(observations);
+        if (update(null, copy -> batch.forEach((id, count) -> {
+            Record value = score(id);
+            copy.scores.put(id, new Record(value.matches, value.losses, value.confirmed, value.upheld, value.dismissed,
+                    value.registered, Record.age(value.registered), value.flags + count));
+        }))) batch.forEach((id, count) -> observations.compute(id, (key, total) -> total.equals(count) ? null : total - count));
     }
 
     /** One operator decision for the local audit log. */
@@ -304,6 +345,15 @@ public final class ModerationStore {
         return !key.isEmpty() && !quickOnly(key) && score("k:" + key).trust().score() >= Math.max(50, com.openrac.server.Constants.TRUSTED_MIN_SCORE);
     }
 
+    /** Only Quick Match uses this preference. Guest accounts have no key age. */
+    public boolean prefersSimilar(Session player, long now) {
+        String key = player.getPlayerKey();
+        if (key.isEmpty()) return false;
+        Record history = score("k:" + key);
+        return history.registered > 0 && now - history.registered < 86400 || history.trust().score() < 50
+                || com.openrac.server.hub.HubController.lowTrust(player.getAccountId());
+    }
+
     /**
      * Credits one game per key regardless of split-screen seats.
      * @param players Verified players present from start to finish.
@@ -317,21 +367,43 @@ public final class ModerationStore {
             affected.addAll(losses);
             for (String key : affected) {
                 Record old = score(key);
-                s.scores.put(key, new Record(old.matches + (players.contains(key) && !losses.contains(key) ? 1 : 0), old.losses + (losses.contains(key) ? 1 : 0),
+                s.scores.put(key, old.history(old.matches + (players.contains(key) && !losses.contains(key) ? 1 : 0), old.losses + (losses.contains(key) ? 1 : 0),
                         old.confirmed, old.upheld, old.dismissed));
             }
         });
     }
 
     boolean submit(Case report, Session actor, Session player) {
+        return submit(report, actor.getAccountId(), player);
+    }
+
+    /** Queue an integrity outlier for review without changing access or trust. */
+    public void flagHost(Session host) {
+        if (host.getPlayerKey().isEmpty() || host.getParty() == null) return;
+        String target = identity(host);
+        String group = "integrity/" + host.getParty().reportGroup() + "/" + target;
+        String note = "The host's game data differed from the majority.";
+        Case flag = new Case(0, group, "server", target, "Server", host.getName(),
+                com.openrac.net.packets.model.GameModeration.Reason.CHEATING.ordinal(), note, System.currentTimeMillis(),
+                List.of(), "", new Source(0, host.getId(), 0, 255), List.of(), false);
+        try {
+            if (submit(flag, 0, host)) return;
+        } catch (RuntimeException error) {
+            Log.warning("Integrity review queue unavailable.");
+        }
+        // Keep the key in the local audit on overflow.
+        log(new Audit(flag.time, flag.from, flag.reporter, "INTEGRITY_REVIEW", target, 0, note));
+    }
+
+    private boolean submit(Case report, long reporter, Session player) {
         GameReports queue = shared;
         if (queue == null) return submit(report);
         GameReports.Detail detail = new GameReports.Detail(report.from, report.to, report.reporter, report.player,
                 report.reason, report.note, report.states, report.source.generation, report.source.slot, report.traffic, report.share);
-        String room = actor.getParty() == null ? "" : actor.getParty().getCode();
+        String room = player.getParty() == null ? "" : player.getParty().getCode();
         String reason = com.openrac.net.packets.model.GameModeration.Reason.values()[report.reason].name();
         if (!report.note.isBlank()) reason += " · " + report.note;
-        return queue.submit(report.group, actor.getAccountId(), player.getAccountId(), report.source.observer, report.source.subject,
+        return queue.submit(report.group, reporter, player.getAccountId(), report.source.observer, report.source.subject,
                 room, reason, report.time, report.chat, detail);
     }
 
@@ -359,11 +431,11 @@ public final class ModerationStore {
         return update(audit, s -> {
             s.pending.remove(report);
             Record reporter = score(report.from);
-            s.scores.put(report.from, new Record(reporter.matches, reporter.losses, reporter.confirmed,
+            s.scores.put(report.from, reporter.history(reporter.matches, reporter.losses, reporter.confirmed,
                     reporter.upheld + (accept ? 1 : 0), reporter.dismissed + (accept ? 0 : 1)));
             if (accept) {
                 Record target = score(report.to);
-                s.scores.put(report.to, new Record(target.matches, target.losses, target.confirmed + 1, target.upheld, target.dismissed));
+                s.scores.put(report.to, target.history(target.matches, target.losses, target.confirmed + 1, target.upheld, target.dismissed));
             }
         });
     }

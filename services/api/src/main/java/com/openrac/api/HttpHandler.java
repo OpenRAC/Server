@@ -60,6 +60,8 @@ final class HttpHandler extends SimpleChannelInboundHandler<FullHttpRequest> {
         String ip = address(Admin.address(context.channel().remoteAddress()), request.headers().getAll("X-Forwarded-For"));
         List<String> bearer = request.headers().getAll(HttpHeaderNames.AUTHORIZATION);
         String auth = bearer.size() == 1 ? bearer.getFirst() : "";
+        List<String> origins = request.headers().getAll(HttpHeaderNames.ORIGIN);
+        String origin = origins.size() == 1 ? origins.getFirst() : "";
         boolean header = request.headers().getAll("X-OpenRAC-Admin").equals(List.of("1"));
         String type = HttpUtil.getMimeType(request) == null ? "" : HttpUtil.getMimeType(request).toString();
         String body;
@@ -83,7 +85,7 @@ final class HttpHandler extends SimpleChannelInboundHandler<FullHttpRequest> {
                 if (web) browser(context, panel, method, uri, ip, header, content);
                 else if (method.equals("GET") && uri.equals("/metrics") && content.isEmpty() && router.live.pulse.enabled())
                     reply(context, 200, new Panel.Asset("text/plain; version=0.0.4; charset=utf-8", router.live.metrics().getBytes(StandardCharsets.UTF_8), null));
-                else api(context, null, method, uri, ip, auth, header, content);
+                else api(context, null, method, uri, ip, auth, header, content, origin);
             } finally {
                 capacity.release();
             }
@@ -104,7 +106,7 @@ final class HttpHandler extends SimpleChannelInboundHandler<FullHttpRequest> {
                 return;
             }
         }
-        if (!uri.startsWith(Panel.PREFIX)) {
+        if (!uri.startsWith(Panel.PREFIX) || uri.startsWith(Panel.PREFIX + "web/")) {
             reply(context, router.reject(method, ip, Problem.missing()));
             return;
         }
@@ -112,13 +114,14 @@ final class HttpHandler extends SimpleChannelInboundHandler<FullHttpRequest> {
             reply(context, router.reject(method, ip, new Problem(403, "CSRF", "Reload the page and try again.")));
             return;
         }
-        api(context, panel, method, "/v1/" + uri.substring(Panel.PREFIX.length()), ip, panel.bearer(), header, body);
+        api(context, panel, method, "/v1/" + uri.substring(Panel.PREFIX.length()), ip, panel.bearer(), header, body, "");
     }
 
     /** Both paths pass through the same input, role, audit and rate checks. */
 
-    private void api(ChannelHandlerContext context, Panel panel, String method, String uri, String ip, String auth, boolean header, String content) {
-        Router.Response response = router.handle(method, uri, ip, auth, header, content, panel == null || panel.interactive);
+    private void api(ChannelHandlerContext context, Panel panel, String method, String uri, String ip, String auth, boolean header, String content, String origin) {
+        Router.Response response = ScopedValue.where(AdminClient.source, ip)
+                .call(() -> router.handle(method, uri, ip, auth, header, content, panel == null || panel.interactive, origin));
         String path = uri.split("[?]", 2)[0];
         if (response.status() == 200 && path.equals("/v1/events/stream")) {
             boolean chat = Router.json.fromJson(response.body(), com.google.gson.JsonObject.class).get("chat").getAsBoolean();

@@ -11,6 +11,7 @@ import com.openrac.hub.Background;
 import com.openrac.hub.Constants;
 import com.openrac.hub.accounts.identity.Directory;
 import com.openrac.hub.accounts.identity.Profile;
+import com.openrac.hub.home.SocialLimits;
 import com.openrac.identity.Login;
 import com.openrac.identity.PlayerKeys;
 import com.openrac.identity.ServerKey;
@@ -101,7 +102,8 @@ public class AccountController {
                 if (address != null && !password.isEmpty() && failures.getOrDefault(address, 0) >= Constants.LOGIN_FAILURES)
                     throw new IllegalArgumentException("busy");
 
-                reply = directory.request(request, password, Instant.now().getEpochSecond());
+                reply = ScopedValue.where(SocialLimits.SOURCE, address == null ? "" : address.getHostAddress())
+                        .call(() -> directory.request(request, password, Instant.now().getEpochSecond(), address));
             } catch (IllegalArgumentException exception) {
                 String code = exception.getMessage();
 

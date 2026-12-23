@@ -269,7 +269,7 @@ class ChatFlowTests {
         OutgoingPacket references = new OutgoingPacket(1);
         references.writeBytes(receipt.readRemainingBytes());
         Assertions.assertEquals(1, SessionRegistry.get(second.id).reports.match(first.id,
-                new InputBuffer(references.toByteArray()), System.currentTimeMillis()).size());
+                new InputBuffer(references.toByteArray()), com.openrac.utils.Clock.now()).size());
         Assertions.assertArrayEquals(first.receive(Packets.WHISPER).readRemainingBytes(), second.receive(Packets.WHISPER).readRemainingBytes());
         OutgoingPacket block = new OutgoingPacket(26, 1);
         block.writeUnsignedByte(1);

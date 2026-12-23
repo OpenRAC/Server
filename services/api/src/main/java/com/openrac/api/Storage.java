@@ -58,13 +58,20 @@ final class Storage implements AutoCloseable {
             sql.update("CREATE TABLE identity_log(sequence_number BIGINT PRIMARY KEY, entry TEXT)");
             for (String name : java.util.List.of("V5__administration", "V7__telemetry_cursor", "V20__signed_results", "V30__server_moderation",
                     "V40__ban_list_subscriptions", "V50__fair_play", "V62__fair_play_result_reference", "V63__result_receipts",
-                    "V65__game_report_details")) {
+                    "V65__game_report_details", "V66__website_reservations", "V67__website_accounts", "V68__sanction_owners", "V70__result_weights")) {
                 try (InputStreamReader schema = new InputStreamReader(Storage.class.getResourceAsStream("/db/migration/" + name + ".sql"), StandardCharsets.UTF_8)) {
                     // PostgreSQL names the original inline CHECK. H2 assigns a random name.
                     if (name.startsWith("V30")) {
                         String check = sql.queryOne("SELECT constraint_name FROM information_schema.table_constraints WHERE table_name = 'bans' AND constraint_type = 'CHECK'",
                                 row -> row.getString(1));
                         sql.update("ALTER TABLE bans RENAME CONSTRAINT \"" + check + "\" TO bans_target_check");
+                    }
+                    // Match the PostgreSQL constraint names before extending the allowed ranks.
+                    if (name.startsWith("V66")) {
+                        sql.update("ALTER TABLE accounts ADD CONSTRAINT account_auth CHECK (password_hash IS NULL OR player_key IS NULL)");
+                        String check = sql.queryOne("SELECT constraint_name FROM information_schema.table_constraints WHERE table_name = 'server_roles' AND constraint_type = 'CHECK'",
+                                row -> row.getString(1));
+                        sql.update("ALTER TABLE server_roles RENAME CONSTRAINT \"" + check + "\" TO server_roles_role_name_check");
                     }
                     RunScript.execute(keeper, schema);
                 }
@@ -91,6 +98,27 @@ final class Storage implements AutoCloseable {
 
     void remote(AdminClient client) {
         remote = client;
+    }
+
+    /** Keep the memory hub from expiring a name between grant and policy delivery. */
+
+    void retain(Sql tx, long id) {
+        if (!memory() || tx.queryOne("""
+                SELECT a.id FROM accounts a JOIN web_credentials w ON a.id = w.account_id
+                WHERE a.id = ? AND a.player_key IS NULL AND a.password_hash IS NULL
+                """, row -> row.getLong(1), id) == null) return;
+
+        if (remote != null) {
+            Admin.WebReply reply = remote.web(new Admin.WebRequest(Admin.WebOp.RETAIN, id, 0, "", ""));
+            if (!reply.result().equals("ok")) throw Problem.unavailable();
+        } else if (AccountController.getStore() instanceof MemoryAccountStore accounts) accounts.retain(id);
+    }
+
+    /** Changes made through the writer must be visible immediately. */
+
+    synchronized void changed() {
+        refreshed = 0;
+        refresh();
     }
 
     /** Reflect local identity changes without ever transporting account credentials. */

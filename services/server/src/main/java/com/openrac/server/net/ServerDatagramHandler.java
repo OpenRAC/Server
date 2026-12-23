@@ -43,16 +43,14 @@ public class ServerDatagramHandler extends SimpleChannelInboundHandler<DatagramP
             return;
         }
 
-        byte[] bytes = new byte[content.readableBytes()];
-
-        content.readBytes(bytes);
-
-        // Secure datagrams carry their own framing, not a packet id.
-        if (SecureDatagram.matches(bytes)) {
-            SecureDatagram.receive(ctx.channel(), sender, bytes, System.nanoTime());
+        // Borrow the inbound buffer until routing returns.
+        if (content.readableBytes() >= 4 && content.getInt(content.readerIndex()) == SecureDatagram.MAGIC) {
+            SecureDatagram.receive(ctx.channel(), sender, content, System.nanoTime());
             return;
         }
 
+        byte[] bytes = new byte[content.readableBytes()];
+        content.readBytes(bytes);
         try {
             route(ctx, sender, new InputBuffer(bytes));
         } catch (BufferUnderflowException e) {

@@ -47,7 +47,7 @@ public class HubPacketHandler extends PacketHandler {
         if (ctx.channel().remoteAddress() instanceof InetSocketAddress remote) {
             // One machine cannot exhaust the hub with sockets.
             if (!ConnectionLimit.open(remote.getAddress(), Constants.MAX_CONNECTIONS_PER_ADDRESS)) {
-                reject(ctx, "has too many connections open");
+                addressLimit(ctx);
                 return;
             }
 

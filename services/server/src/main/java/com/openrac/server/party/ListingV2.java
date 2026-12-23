@@ -6,6 +6,7 @@ import com.openrac.net.packets.model.OutputBuffer;
 import com.openrac.net.packets.out.PartyPacket;
 import com.openrac.server.Constants;
 import com.openrac.server.Session;
+import com.openrac.server.moderation.ModerationStore;
 import com.openrac.utils.Clock;
 
 /** A full or running game stays visible. The opaque Medius advert never overrides server policy. */
@@ -14,6 +15,11 @@ public final class ListingV2 {
         Session host = party.getHost();
         int reserved = PartyController.reserved(party, viewer, now);
         int flags = party.policy.flags();
+        if (viewer.quickOffer() != 0) {
+            long seconds = System.currentTimeMillis() / 1000;
+            if (!ModerationStore.local.prefersSimilar(viewer, seconds) || ModerationStore.local.prefersSimilar(host, seconds))
+                flags |= NetworkConstants.LIST_SUITS;
+        }
         if (party.policy.password() != null) flags |= NetworkConstants.LIST_LOCKED;
         if (party.getPlayers() + reserved + players > party.admissionSize() || party.getFreeSlot() < 0) flags |= NetworkConstants.LIST_FULL;
         int local = viewer.latency.sample(now);

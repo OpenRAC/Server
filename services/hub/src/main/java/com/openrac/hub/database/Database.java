@@ -64,9 +64,38 @@ public class Database implements AutoCloseable {
         if ("false".equalsIgnoreCase(System.getenv("FLYWAY_POSTGRESQL_TRANSACTIONAL_LOCK")))
             migrations.getConfigurationExtension(PostgreSQLConfigurationExtension.class).setTransactionalLock(false);
 
-        int applied = migrations.load().migrate().migrationsExecuted;
+        try {
+            // Only a hub that installed weights first needs the intervening reservation migration.
+            if (weightsBeforeReservations(new Sql(pool))) migrations.outOfOrder(true);
+            int applied = migrations.load().migrate().migrationsExecuted;
+            Log.notice("Connected to PostgreSQL, " + applied + " migrations applied.");
+        } catch (RuntimeException failure) {
+            pool.close();
+            throw failure;
+        }
+    }
 
-        Log.notice("Connected to PostgreSQL, " + applied + " migrations applied.");
+    /**
+     * Two releases used V69. Preserve the original weights checksum, installation time and rank.
+     * Recognize the renumbered row too, in case startup stopped before Flyway could apply reservations.
+     */
+
+    private static boolean weightsBeforeReservations(Sql sql) {
+        // Fresh installations have no Flyway history.
+        if (!sql.queryOne("SELECT to_regclass('flyway_schema_history') IS NOT NULL", row -> row.getBoolean(1))) return false;
+
+        // Only the unmodified weights script can move. Flyway validates everything else.
+        sql.update("""
+                UPDATE flyway_schema_history SET version = '70', script = 'V70__result_weights.sql'
+                WHERE version = '69' AND script = 'V69__result_weights.sql' AND description = 'result weights'
+                  AND type = 'SQL' AND success AND checksum = 268451612
+                  AND NOT EXISTS (SELECT 1 FROM flyway_schema_history WHERE version = '70')
+                """);
+        return sql.queryOne("""
+                SELECT EXISTS (SELECT 1 FROM flyway_schema_history WHERE version = '70' AND success
+                    AND script = 'V70__result_weights.sql' AND checksum = 268451612)
+                  AND NOT EXISTS (SELECT 1 FROM flyway_schema_history WHERE version = '69')
+                """, row -> row.getBoolean(1));
     }
 
     /**

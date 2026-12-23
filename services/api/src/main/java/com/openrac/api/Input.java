@@ -1,11 +1,15 @@
 package com.openrac.api;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.Strictness;
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonToken;
 import io.netty.handler.codec.http.QueryStringDecoder;
+import io.netty.util.NetUtil;
+
+import com.openrac.net.packets.model.IpPrefix;
 
 import java.io.IOException;
 import java.io.StringReader;
@@ -26,18 +30,24 @@ final class Input {
     /** The reader asked for addresses with reveal=true. Without it they stay masked and nothing is audited. */
     final boolean addresses;
     final String ip;
+    final String peer;
     final String authorization;
     final boolean mutation;
     final boolean header;
+    String origin = "";
     String actor = "ANONYMOUS";
     String action;
     String target = "";
     String reason = "";
     boolean reveal;
+    long retained;
 
     Input(String method, String uri, String ip, String authorization, boolean header, String content) {
         this.method = method;
         this.ip = ip;
+        // Keep the original address for audit and the panel's second factor.
+        byte[] bytes = NetUtil.createByteArrayFromIpAddressString(ip);
+        peer = bytes == null ? ip : IpPrefix.network(bytes, bytes.length == 4 ? 32 : 64);
         this.authorization = authorization;
         this.header = header;
         mutation = !method.equals("GET");
@@ -45,9 +55,12 @@ final class Input {
         try {
             QueryStringDecoder request = new QueryStringDecoder(uri);
             path = request.rawPath();
-            if (!path.matches("/v1(/[A-Za-z0-9_-]{1,128}){1,7}") || uri.contains("#")) throw Problem.missing();
+            // Player names can contain spaces and escaped delimiters.
+            boolean named = path.matches("/v1/web/(names|players|clans)/[^/]{1,128}");
+            if (!named && !path.matches("/v1(/[A-Za-z0-9_-]{1,128}){1,7}") || uri.contains("#")) throw Problem.missing();
 
             parts = path.substring(4).split("/");
+            if (named) parts[2] = QueryStringDecoder.decodeComponent(parts[2].replace("+", "%2B"));
             Map<String, List<String>> parameters = new java.util.LinkedHashMap<>(request.parameters());
             List<String> asked = parameters.remove("reveal");
             if (asked != null && !asked.equals(List.of("true"))) throw Problem.invalid();
@@ -76,6 +89,24 @@ final class Input {
                 case STRING -> object.addProperty(name, in.nextString());
                 case BOOLEAN -> object.addProperty(name, in.nextBoolean());
                 case NUMBER -> object.addProperty(name, Long.parseLong(in.nextString()));
+                case BEGIN_ARRAY -> {
+                    // Only scoped staff grants accept a flat string list.
+                    if (!top || !name.equals("scopes") || !path.equals("/v1/admins")) throw Problem.invalid();
+
+                    JsonArray scopes = new JsonArray();
+                    in.beginArray();
+                    while (in.hasNext()) {
+                        // Limit both request work and future policy fanout.
+                        if (scopes.size() >= 32 || in.peek() != JsonToken.STRING) throw Problem.invalid();
+
+                        String scope = in.nextString();
+                        if (!com.openrac.identity.PlayerKeys.valid(scope) || scopes.contains(new com.google.gson.JsonPrimitive(scope))) throw Problem.invalid();
+
+                        scopes.add(scope);
+                    }
+                    in.endArray();
+                    object.add(name, scopes);
+                }
                 case BEGIN_OBJECT -> {
                     if (!top || !name.equals("limits")) throw Problem.invalid();
 

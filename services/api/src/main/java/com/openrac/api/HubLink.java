@@ -37,6 +37,18 @@ interface HubLink extends AutoCloseable {
         throw Problem.unavailable();
     }
 
+    /** @return The network comparison key from the authenticated hub. */
+
+    default String networkKey() {
+        throw Problem.unavailable();
+    }
+
+    /** @param request Authenticated player operation. @return Directory result. */
+
+    default Admin.WebReply web(Admin.WebRequest request) {
+        throw Problem.unavailable();
+    }
+
     /** Disconnect on API shutdown. */
 
     @Override

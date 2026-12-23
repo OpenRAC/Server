@@ -55,6 +55,7 @@ public final class PlayerLogin {
                 return;
             }
 
+            com.openrac.server.moderation.ModerationStore.local.registered(profile.root(), profile.created());
             Log.info("Login accepted session=" + session.getId() + " account=" + profile.id() + " method=proof");
             session.send(new AccountPacket(profile.id(), profile.display(), "", false));
             enableDatagrams(session);

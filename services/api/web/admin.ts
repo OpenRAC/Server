@@ -5,7 +5,7 @@ type Choice = [string, string]
 type Page<T> = { items: T[], nextCursor?: string }
 type AccountId = number | string
 type Principal = { account: { id: AccountId, username: string }, permissions: string[], role: string }
-type ServerInfo = { id: number, scope: string, name: string, region: string, adminActions: boolean, players: number, rooms: number, version: string }
+type ServerInfo = { id: number, official: boolean, capabilities: number, scope: string, name: string, region: string, adminActions: boolean, players: number, rooms: number, version: string }
 type Player = {
     account: AccountId, handle: string, name: string, serverName?: string, since: string, room?: string, adminActions?: boolean,
     scope?: string, rtt: number, platform?: string, input?: string, away: boolean
@@ -168,7 +168,7 @@ function login(message = '') {
         say()
         factor(data.challenge, data.provisioningUri)
     })
-    page.replaceChildren(block('login', el('h1', 'Admin sign in'), el('p', 'Use your hub username and admin password.'), body))
+    page.replaceChildren(block('login', el('h1', 'Admin sign in'), el('p', 'Use your account name and website password. Existing operator passwords still work.'), body))
     say(message, true)
     username.focus()
 }
@@ -250,7 +250,7 @@ async function openPanel() {
         account.replaceChildren(block('who', el('strong', me.account.username), el('small', title(me.role))), signOut)
         nav.hidden = false
         for (const name of Object.keys(icons) as View[]) {
-            if (name === 'Reports' && !can('PERSONAL_DATA') || name === 'Settings' && !can('SETTINGS') || name === 'Live chat' && !can('LIVE_CHAT')) continue
+            if (name === 'Reports' && !can('KICK') || name === 'Settings' && !can('SETTINGS') || name === 'Live chat' && !can('LIVE_CHAT')) continue
             const item = button(name, () => go(name))
             item.prepend(icon(name))
             nav.append(item)
@@ -459,16 +459,40 @@ function kick(player: Player) {
         button('Kick', () => confirmAction('Kick', player.name + ' · ' + player.room, 'rooms/' + player.room + '/members/' + player.handle + '/kick'))
 }
 
-function staff(player: Player) {
+async function staff(player: Player) {
     const roles: Choice[] = [['viewer', 'Viewer'], ['moderator', 'Moderator']]
     if (can('MANAGE_ADMINS')) roles.push(['admin', 'Admin'], ['owner', 'Owner'])
     const role = select(roles)
-    confirmAction('Set web role', player.name, 'admins', [label('Web access', role)],
-        () => ({ account: player.handle, role: role.value }), 'POST', false)
+    const end = input(32, 'datetime-local')
+    end.required = false
+    const fields: Child[] = [label('Staff role', role), label('Ends at local time (optional)', end)]
+    const picked = new Map<string, HTMLInputElement>()
+    try {
+        let cursor = ''
+        do {
+            const page: Page<ServerInfo> = await request('servers?limit=100' + (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''))
+            for (const server of page.items) {
+                if (!server.official || !(server.capabilities & 4) || picked.has(server.scope)) continue
+                const choice = toggle(false)
+                picked.set(server.scope, choice)
+                fields.push(label((server.name || 'Server #' + server.id) + ' · ' + server.region, choice))
+            }
+            cursor = page.nextCursor ?? ''
+        } while (cursor)
+    } catch (error) {
+        say(String(error))
+        return
+    }
+    fields.splice(2, 0, el('p', 'Leave all servers unchecked for every official server. Saving replaces any previous scope and end date.'))
+    confirmAction('Set staff role', player.name, 'admins', fields, () => ({
+        account: player.account, role: role.value,
+        scopes: Array.from(picked).filter(([, control]) => control.checked).map(([scope]) => scope),
+        expiresAt: end.value ? new Date(end.value).toISOString() : undefined
+    }), 'POST', false)
 }
 
 function gameRole(player: Player) {
-    const role = select([['player', 'Player'], ['admin', 'Admin'], ['owner', 'Owner']])
+    const role = select([['player', 'Player'], ['moderator', 'Moderator'], ['admin', 'Admin'], ['owner', 'Owner']])
     confirmAction('Set game role', player.name + ' · ' + player.serverName, 'server-roles', [label('Role on this server', role)],
         () => ({ account: player.handle, scope: player.scope, role: role.value }), 'POST', false)
 }
@@ -483,7 +507,7 @@ function actions(player: Player) {
     const registered = !!player.account
     return buttons(kick(player), registered && can('MUTE') && button('Mute', () => mute(player)),
         registered && can('BAN') && button('Ban', () => ban(player)),
-        registered && can('MANAGE_MODERATORS') && button('Web role', () => staff(player)),
+        registered && can('MANAGE_MODERATORS') && button('Staff role', () => staff(player)),
         registered && !!player.scope && !!player.adminActions && can('MANAGE_ADMINS') && button('Game role', () => gameRole(player)))
 }
 
@@ -498,10 +522,11 @@ async function players(target: HTMLElement) {
         return row
     }), 'No players online.')))
     if (can('MANAGE_MODERATORS')) {
-        const access = await request<Page<{username: string, account: AccountId, role: string}>>('admins' + query(pages.admins))
-        target.append(el('h2', 'Web access'), paged(access, table(['Operator', 'Role', 'Actions'], access.items.map(user => [
-            user.username, title(user.role), user.account !== me?.account.id && (can('MANAGE_ADMINS') || !['admin', 'owner'].includes(user.role)) &&
-            button('Revoke', () => confirmAction('Revoke web access', user.username, 'admins', [], () => ({account: user.account}), 'DELETE', false))
+        const access = await request<Page<{username: string, account: AccountId, role: string, scopes: string[], expiresAt?: string}>>('admins' + query(pages.admins))
+        target.append(el('h2', 'Staff access'), paged(access, table(['Operator', 'Role', 'Scope', 'Ends', 'Actions'], access.items.map(user => [
+            user.username, title(user.role), user.scopes.length ? user.scopes.map(s => s.slice(0, 8)).join(', ') : 'All',
+            user.expiresAt ? when(user.expiresAt) : 'Permanent', user.account !== me?.account.id && (can('MANAGE_ADMINS') || !['admin', 'owner'].includes(user.role)) &&
+            button('Revoke', () => confirmAction('Revoke staff access', user.username, 'admins', [], () => ({account: user.account}), 'DELETE', false))
         ]), 'No operators on this page.'), pages.admins))
     }
     if (can('MANAGE_ADMINS')) {
@@ -561,8 +586,12 @@ async function overview(target: HTMLElement) {
 async function reports(target: HTMLElement) {
     const data = await request<Page<ReportRow>>('reports' + query())
     target.append(paged(data, table(['Received', 'Report', 'Evidence', 'Decision'], data.items.map(row => {
-        const proofs = el('details', el('summary', row.evidence.length + ' records'))
-        for (const item of row.evidence) proofs.append(pair(item.description, when(item.time)), el('code', item.digest))
+        const proofs = el('details', el('summary', 'Chat and evidence (' + row.evidence.length + ')'))
+        for (const item of row.evidence) {
+            const line = el('bdi')
+            line.textContent = item.description
+            proofs.append(el('p', line, el('br'), el('small', when(item.time))), el('code', item.digest))
+        }
         const subject = row.subject ? '#' + row.subject : 'Guest ' + row.subjectSession
         const by = row.reporter ? '#' + row.reporter : 'Guest ' + row.reporterSession
         const decide = (action: string) => button(title(action), () => confirmAction(title(action) + ' report',
@@ -571,7 +600,7 @@ async function reports(target: HTMLElement) {
         const involved = row.subject === me?.account.id || row.reporter === me?.account.id
         return [pair(when(row.issuedAt), row.room || 'Lobby'), pair(subject + ' · ' + row.reason, 'From ' + by),
             row.evidence.length ? proofs : 'No evidence', row.status !== 'PENDING' ? (row.status === 'REPORT_ACCEPT' ? 'Accepted' : 'Dismissed') :
-                involved ? 'Needs another admin' : buttons(decide('accept'), decide('dismiss'))]
+                !can('PERSONAL_DATA') ? 'Pending' : involved ? 'Needs another admin' : buttons(decide('accept'), decide('dismiss'))]
     }), 'No reports in the last 90 days.')))
 }
 

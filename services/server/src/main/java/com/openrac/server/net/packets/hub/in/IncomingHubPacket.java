@@ -3,6 +3,7 @@ package com.openrac.server.net.packets.hub.in;
 import io.netty.channel.ChannelHandlerContext;
 
 import com.openrac.net.packets.Opcodes;
+import com.openrac.hub.accounts.identity.NameSnapshot;
 import com.openrac.net.packets.model.IncomingPacket;
 import com.openrac.net.packets.model.InputBuffer;
 import com.openrac.server.NameReplica;
@@ -38,13 +39,15 @@ public class IncomingHubPacket extends IncomingPacket<ChannelHandlerContext> {
             case REGISTERED -> {
                 handleRegistered(payload);
                 // An older hub returns only the registration id.
-                if (payload.size() >= Integer.BYTES) HubController.negotiate(connection.channel(), payload.readInt());
+                int bits = payload.size() >= Integer.BYTES ? payload.readInt() : 0;
+                HubController.negotiate(connection.channel(), bits);
                 ResultOutbox service = ResultOutbox.current();
                 if (payload.size() == 1 && payload.readUnsignedByte() == Opcodes.RESULT_SCHEMA && service != null)
                     service.connect(0, connection.channel());
-                NameReplica.subscribe(connection.channel());
+                NameReplica.subscribe(connection.channel(), (bits & NameSnapshot.CAPABILITY) != 0);
             }
             case VERIFIED -> handleVerified(payload);
+            case NAME_SNAPSHOT -> NameReplica.snapshot(connection.channel(), payload);
             case NAMES -> NameReplica.receive(connection.channel(), payload);
             case NAMES_CHANGED -> NameReplica.refresh(connection.channel());
             // An opcode the hub should never send means a broken link.

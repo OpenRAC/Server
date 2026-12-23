@@ -29,7 +29,7 @@ final class Relocation {
         return new Route(f[1], Long.parseLong(f[2]), f[3], f[4], f[5]);
     }
 
-    static String publish(String request, Map<String, String> mirrors, HomeStorage storage) {
+    static String publish(String request, Map<String, String> mirrors, HomeStorage storage, java.util.function.Consumer<String> admit) {
         int split = request.indexOf('~');
         ProfileStore.require(split > 0 && request.length() <= 2048, "invalid");
         Change start = Change.read(request.substring(0, split));
@@ -38,6 +38,7 @@ final class Relocation {
         // Require registration work before allocating a relay slot.
         ProfileStore.require(start.action().equals("start") && start.version() == 1 && start.root().equals(route.root)
                 && start.author().equals(route.root) && PlayerKeys.valid(start.value()), "owner");
+        admit.accept(route.root);
         String slot = "route/" + route.root;
         String old = mirrors.get(slot);
         if (!text.equals(old)) {
@@ -45,7 +46,7 @@ final class Relocation {
             storage.save(Map.of(slot, text));
             mirrors.put(slot, text);
         }
-        return "ok";
+        return route.root;
     }
 
     static String visit(ProfileStore.Command request, NameLog log, Map<String, ProfileStore.State> players,

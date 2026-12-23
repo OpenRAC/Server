@@ -8,7 +8,7 @@ public final class GameModeration {
     /** Requests and replies on GAME_ADMIN. */
 
     public enum Command {
-        PLAYER, REPORTS, GAMES, BANS, REVIEW, CLOSE, BROADCAST, EDIT, LIFT, TEAM, DETAIL
+        PLAYER, REPORTS, GAMES, BANS, REVIEW, CLOSE, BROADCAST, EDIT, LIFT, TEAM, DETAIL, VOICE_MUTE
     }
 
     /** Permission bit positions and SANCTION kinds. CLOSE is a notice only. */

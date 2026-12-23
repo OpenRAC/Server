@@ -101,6 +101,7 @@ public class Constants {
     public static final int STRIKE_BURST = Environment.getInt("STRIKE_BURST", 20);
     public static final int STRIKES_FORGIVEN_PER_SECOND = Environment.getInt("STRIKES_FORGIVEN_PER_SECOND", 1);
 
+    // Households and LAN parties reconnect while old connections still count per address.
     public static final int MAX_CONNECTIONS_PER_ADDRESS = Environment.getInt("MAX_CONNECTIONS_PER_ADDRESS", 16);
     public static final int UDP_TIMEOUT_SECONDS = Environment.getInt("UDP_TIMEOUT_SECONDS", 15); // Quiet UDP falls back to TCP.
     public static final int HELLO_TIMEOUT_SECONDS = Environment.getInt("HELLO_TIMEOUT_SECONDS", 10); // Hello within this, or closed.
@@ -114,6 +115,11 @@ public class Constants {
     public static final int LOAD_IDLE_SECONDS = Environment.getInt("LOAD_IDLE_SECONDS", 120); // The longest silence LOADING asks for.
 
     // HELLO's relay protocol below this is told to update.
+    public static final int CURRENT_PROTOCOL = 1;
+    public static final boolean OFFICIAL = MODE == Mode.REGION && !Environment.getString("OFFICIAL_SERVER_KEY", "").isBlank()
+            || MODE == Mode.ALL && Environment.getBoolean("OFFICIAL_HUB", false);
+    public static final boolean REQUIRE_INTEGRITY = Environment.getBoolean("REQUIRE_INTEGRITY", OFFICIAL);
+    public static final String CHECK_REQUIRED = "This server needs the game data check.";
     public static final int MIN_CLIENT_PROTOCOL = Math.clamp(Environment.getInt("MIN_CLIENT_PROTOCOL", 0), 0, 65535);
     public static final int MAX_CLIENT_PROTOCOL = Math.clamp(Environment.getInt("MAX_CLIENT_PROTOCOL", 65535), MIN_CLIENT_PROTOCOL, 65535);
     public static final int MAX_GAMES_PER_IP = Math.max(1, Environment.getInt("MAX_GAMES_PER_IP", 4));

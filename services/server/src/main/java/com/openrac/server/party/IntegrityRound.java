@@ -32,6 +32,20 @@ final class IntegrityRound {
     private final Set<Session> voters = new LinkedHashSet<>();
     private final Set<Session> loading = new HashSet<>();
     private final Map<Session, byte[]> answers = new HashMap<>();
+    private final boolean required;
+    /** Both counters belong to the moment this challenge was sent. */
+    private record Activity(long traffic, long loads) {}
+    private final Map<Session, Activity> activity = new HashMap<>();
+    private final Map<Session, Integer> misses = new HashMap<>();
+
+    IntegrityRound() {
+        this(Constants.REQUIRE_INTEGRITY);
+    }
+
+    IntegrityRound(boolean required) {
+        this.required = required;
+    }
+
     private int round;
     private int sample = random.nextInt(5);
     private long deadline;
@@ -54,6 +68,8 @@ final class IntegrityRound {
      */
 
     void left(Session member) {
+        activity.remove(member);
+        misses.remove(member);
         voters.remove(member);
         answers.remove(member);
         loading.remove(member);
@@ -81,6 +97,11 @@ final class IntegrityRound {
      */
 
     boolean answer(Session member, int match, int number, byte[] pair, long now) {
+        // A delayed reply breaks the streak without changing a closed vote.
+        if (match == generation && number == round && pair.length == 32 && voters.contains(member)) {
+            activity.remove(member);
+            misses.remove(member);
+        }
         // Only a live round's first well-formed reply from a voter counts.
         if (!active || match != generation || number != round || pair.length != 32 || !voters.contains(member)
                 || now >= deadline || answers.putIfAbsent(member, pair) != null) return false;
@@ -123,7 +144,13 @@ final class IntegrityRound {
             }
         }
 
+        Set<Session> skipped = new LinkedHashSet<>();
         for (Session voter : voters) {
+            Activity before = activity.get(voter);
+            if (!missing.contains(voter) || before == null || before.traffic == voter.activity() || before.loads != voter.loads()
+                    || voter.isAway() || voter.isLoading(now) || !voter.getChannel().isActive()) misses.remove(voter);
+            else if (misses.merge(voter, 1, Integer::sum) >= 3) skipped.add(voter);
+
             // Missing votes and split votes must remain distinguishable from mismatches.
             String outcome = missing.contains(voter) ? "MISSING" : bad.contains(voter) ? "MISMATCH" : tie ? "TIE" : "PASS";
             voter.metrics.integrity = outcome;
@@ -133,7 +160,7 @@ final class IntegrityRound {
                 + " missing=" + missing.size() + " mismatches=" + bad.size() + " tie=" + tie + ".");
         // A long first round must not eat into the period.
         if (initial) next = now + PERIOD;
-        return new Result(tie, bad, missing);
+        return new Result(tie, bad, missing, skipped);
     }
 
     /**
@@ -173,7 +200,13 @@ final class IntegrityRound {
         packet.writeInt(generation);
         packet.writeInt(round);
         packet.writeBytes(nonce);
-        for (Session member : voters) member.send(packet);
+        activity.clear();
+        misses.keySet().retainAll(voters);
+        for (Session member : voters) {
+            if (required && member.getProtocol() == Constants.CURRENT_PROTOCOL && !member.isLoading(now))
+                activity.put(member, new Activity(member.activity(), member.loads()));
+            member.send(packet);
+        }
         Log.info("Integrity challenge party=" + party.getCode() + " match=" + generation + " round=" + round + " sample=" + sample
                 + " voters=" + voters.size() + " legacyOrAway=" + (party.getMembers().size() - voters.size()) + ".");
     }
@@ -224,6 +257,6 @@ final class IntegrityRound {
      * A tie ends the match without accusing anyone.
      */
 
-    record Result(boolean tie, Set<Session> mismatched, Set<Session> missing) {
+    record Result(boolean tie, Set<Session> mismatched, Set<Session> missing, Set<Session> skipped) {
     }
 }

@@ -5,6 +5,7 @@ import io.netty.channel.Channel;
 import com.openrac.hub.accounts.AccountController;
 import com.openrac.hub.accounts.identity.Directory;
 import com.openrac.hub.accounts.identity.NameLog;
+import com.openrac.hub.accounts.identity.NameSnapshot;
 import com.openrac.identity.PlayerKeys;
 import com.openrac.net.packets.Opcodes;
 import com.openrac.net.packets.model.InputBuffer;
@@ -31,19 +32,55 @@ public final class NameReplica {
     private static volatile NameLog replica;
     private static Channel pending;
     private static long requested;
+    private static Channel source;
+    private static boolean bootstrap;
+    private static NameSnapshot download;
 
     /**
      * Starts polling the hub for name log pages when this server follows a directory.
      * @param channel Newly registered hub link.
      */
 
-    public static void subscribe(Channel channel) {
+    public static void subscribe(Channel channel, boolean snapshots) {
         // Private servers do not follow a directory without an explicit pin.
         if (AccountController.directory() != null || !PlayerKeys.valid(Environment.getString("NAMES_HUB_KEY", ""))) return;
 
+        worker.execute(() -> {
+            source = channel;
+            bootstrap = snapshots;
+            pending = null;
+            download = null;
+        });
         ScheduledFuture<?> poll = worker.scheduleWithFixedDelay(() -> request(channel), 0, 10, TimeUnit.MINUTES);
 
-        channel.closeFuture().addListener(ignored -> poll.cancel(false));
+        channel.closeFuture().addListener(ignored -> {
+            poll.cancel(false);
+            worker.execute(() -> {
+                if (source != channel) return;
+                source = null;
+                pending = null;
+                download = null;
+            });
+        });
+    }
+
+    /** Accept only the requested checkpoint from this registration. */
+    public static void snapshot(Channel channel, InputBuffer payload) {
+        worker.execute(() -> {
+            if (pending != channel || download == null || !channel.isActive()) return;
+            try {
+                requested = System.nanoTime();
+                if (!download.accept(payload, current())) return;
+                bootstrap = false;
+                download = null;
+                pending = null;
+                request(channel);
+            } catch (RuntimeException invalid) {
+                download = null;
+                pending = null;
+                Log.warning("Rejected the name snapshot. Check NAMES_HUB_KEY. Will retry.");
+            }
+        });
     }
 
     /**
@@ -64,7 +101,7 @@ public final class NameReplica {
     public static void receive(Channel channel, InputBuffer payload) {
         worker.execute(() -> {
             // Ignore unsolicited pages and replies from a replaced connection.
-            if (pending != channel) return;
+            if (pending != channel || download != null || !channel.isActive()) return;
 
             pending = null;
             try {
@@ -95,15 +132,48 @@ public final class NameReplica {
 
     private static void request(Channel channel) {
         // Combine notifications while a page is already on its way.
-        if (!channel.isActive() || AccountController.directory() != null || !PlayerKeys.valid(Environment.getString("NAMES_HUB_KEY", ""))
+        if (source != channel || !channel.isActive() || AccountController.directory() != null || !PlayerKeys.valid(Environment.getString("NAMES_HUB_KEY", ""))
                 || pending == channel && System.nanoTime() - requested < TimeUnit.SECONDS.toNanos(30)) return;
 
-        OutputBuffer payload = new OutputBuffer();
-
-        payload.writeLong(current().size());
         pending = channel;
         requested = System.nanoTime();
+        if (bootstrap && current().size() == 0) {
+            download = new NameSnapshot();
+            channel.writeAndFlush(new HubPacket(Opcodes.Hub.NAME_SNAPSHOT));
+            return;
+        }
+        OutputBuffer payload = new OutputBuffer();
+        payload.writeLong(current().size());
         channel.writeAndFlush(new HubPacket(Opcodes.Hub.NAMES, payload));
+    }
+
+    /** Stop before official registration if the local directory cannot be trusted. */
+    public static void requireOfficial() {
+        Directory local = AccountController.directory();
+        requireOfficial(Environment.getString("NAMES_HUB_KEY", ""), local == null ? null : local.getKey().publicKey(), NameReplica::current);
+    }
+
+    /** Check the combined hub's signing key before opening its listeners. */
+    static void requireOfficialKey(String hub) {
+        checkPin(Environment.getString("NAMES_HUB_KEY", ""), hub);
+    }
+
+    private static void checkPin(String pin, String hub) {
+        if (PlayerKeys.valid(pin) && (hub == null || pin.equals(hub))) return;
+        String reason = "Set NAMES_HUB_KEY to the hub public key and NAMES_INDEX to the local name replica.";
+        Log.error(reason);
+        throw new IllegalStateException(reason);
+    }
+
+    static void requireOfficial(String pin, String hub, java.util.function.Supplier<NameLog> open) {
+        checkPin(pin, hub);
+        try {
+            open.get().size();
+        } catch (RuntimeException failure) {
+            String reason = "Set NAMES_HUB_KEY to the hub public key and NAMES_INDEX to a readable, writable replica. Check NAMES_SNAPSHOT if set.";
+            Log.error(reason);
+            throw new IllegalStateException(reason, failure);
+        }
     }
 
     /**

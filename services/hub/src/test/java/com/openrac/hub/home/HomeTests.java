@@ -26,7 +26,7 @@ class HomeTests {
     private Directory directory;
     private ServerKey hub, device, peer, password, next;
     private String root, friend;
-    private long now = 100;
+    private long now = 100, ticks;
     private static final String PARAMS = ",argon2id,19,65536,3,4," + "ab".repeat(16) + "," + "cd".repeat(24) + "," + "ef".repeat(48);
 
     @BeforeEach
@@ -34,13 +34,86 @@ class HomeTests {
         hub = TestKeys.create();
         next = TestKeys.create();
         password = TestKeys.create();
-        directory = new Directory(store, hub);
+        directory = new Directory(store, hub, () -> ticks);
         List<String> records = new String(getClass().getResourceAsStream("/public-records.txt").readAllBytes(), StandardCharsets.UTF_8).lines().toList();
         for (int i : List.of(0, 1, 10, 11)) directory.request("apply:" + records.get(i), "", now);
         root = Change.read(records.getFirst()).root();
         friend = Change.read(records.get(10)).root();
         device = TestKeys.fixture(11, Change.read(records.getFirst()).value());
         peer = TestKeys.fixture(13, Change.read(records.get(10)).value());
+    }
+
+    @Test
+    @DisplayName("Social writes share a root across devices and a network across roots")
+    void socialLimits() {
+        SocialLimits limits = new SocialLimits();
+        for (String address : List.of("2001:db8:1:2::1", "192.0.2.1")) {
+            for (int i = 0; i < 4; i++) limits.take("write", address + i, address, now, 1);
+            String same = address.contains(":") ? "2001:db8:1:2::99" : address;
+            Assertions.assertThrows(IllegalArgumentException.class, () -> limits.take("write", "fresh", same, now, 1));
+            Assertions.assertThrows(IllegalArgumentException.class, () -> limits.take("write", address + 1, "192.0.2.3", now, 1));
+            limits.take("backup", address + 1, same, now, 1);
+            limits.take("write", address + 1, same, now + 60, 1);
+        }
+    }
+
+    @Test
+    @DisplayName("Signed and website invites share elapsed send time and a rolling write budget")
+    void sharedWrites() {
+        now += 60;
+        request(signed(device, "invite", 1, friend + "," + (now + 1)));
+        now += 2;
+        Admin.WebRequest invite = new Admin.WebRequest(Admin.WebOp.INVITE, directory.getLog().profile(root).id(),
+                directory.getLog().profile(friend).id(), "192.0.2.1", "");
+        ticks = 4999;
+        Assertions.assertEquals("quota", directory.web(invite, now).result());
+        ticks++;
+        Assertions.assertEquals("ok", directory.web(invite, now).result());
+
+        // All three verified attempts spent write credits, including the refused send.
+        for (int revision = 3; revision <= 29; revision++) request(signed(device, "visible", revision, "1"));
+        Assertions.assertEquals("quota", Assertions.assertThrows(IllegalArgumentException.class,
+                () -> request(signed(device, "visible", 30, "1"))).getMessage());
+        Assertions.assertEquals(29, view(device).revision());
+        now += 60;
+        request(signed(device, "visible", 30, "1"));
+    }
+
+    @Test
+    @DisplayName("Lookup aliases share the backup budget and ordinary reads stay open")
+    void backupLimits() {
+        request(signed(device, "backup", 1, password.publicKey() + PARAMS));
+        for (int i = 0; i < 5; i++) Assertions.assertTrue(request("lookup:" + root).contains(PARAMS));
+        Assertions.assertEquals("quota", Assertions.assertThrows(IllegalArgumentException.class, () -> request("lookup:Nick")).getMessage());
+        for (int i = 0; i < 35; i++) request("lookup:" + friend);
+        now += 60;
+        Assertions.assertTrue(request("lookup:Nick").contains(PARAMS));
+        for (int i = 2; i <= 31; i++) request(signed(device, "visible", i, "1"));
+        Assertions.assertThrows(IllegalArgumentException.class, () -> request(signed(device, "visible", 32, "1")));
+        Assertions.assertEquals(31, view(device).revision());
+        IllegalArgumentException receipt = Assertions.assertThrows(IllegalArgumentException.class,
+                () -> request(signed(device, "receipt", now, "00")));
+        Assertions.assertEquals("quota", receipt.getMessage());
+    }
+
+    @Test
+    @DisplayName("A full home rolls back both ends and still accepts existing players")
+    void homeQuota() {
+        ProfileStore homes = new ProfileStore(hub, directory.getLog(), store.homes(), "", Set.of(), Set.of(), 1, true, () -> ticks);
+        java.util.function.Consumer<String> send = text -> homes.request(text, now, (a, b) -> Assertions.fail());
+        Assertions.assertThrows(IllegalArgumentException.class, () -> send.accept(signed(device, "invite", 1, friend + ",500")));
+        send.accept(signed(device, "visible", 1, "1"));
+        Assertions.assertThrows(IllegalArgumentException.class, () -> send.accept(signed(peer, "visible", 1, "0")));
+        send.accept(signed(device, "profile", 2, "4e69636b;hub.test:7177"));
+        String blob = signed(device, "blob", 3, Base64.getEncoder().encodeToString(new byte[2700]));
+        Assertions.assertTrue(blob.length() < 4096);
+        Assertions.assertThrows(IllegalArgumentException.class, () -> send.accept(blob));
+        send.accept(signed(device, "blob", 3, Base64.getEncoder().encodeToString(new byte[120])));
+        HomeQuota quota = new HomeQuota(directory.getLog(), 2, true);
+        quota.foreign(root);
+        Assertions.assertThrows(IllegalArgumentException.class, () -> quota.foreign("12".repeat(32)));
+        HomeQuota.profile("a".repeat(4094), "b", "c");
+        Assertions.assertThrows(IllegalArgumentException.class, () -> HomeQuota.profile("a".repeat(4094), "bb", "c"));
     }
 
     private static String sign(ServerKey author, String text) {
@@ -72,12 +145,12 @@ class HomeTests {
         List<com.openrac.hub.accounts.AccountStore.Friendship> pairs = List.of(
                 new com.openrac.hub.accounts.AccountStore.Friendship(Math.min(first, second), Math.max(first, second)));
         homes.importLegacy(pairs, now);
-        directory = new Directory(store, hub);
+        directory = new Directory(store, hub, () -> ticks);
         Assertions.assertEquals(friend, view(device).friends().getFirst().root());
         Assertions.assertEquals(root, view(peer).friends().getFirst().root());
         request(signed(peer, "revoke", 2, root));
         new ProfileStore(hub, names, store.homes()).importLegacy(pairs, now);
-        directory = new Directory(store, hub);
+        directory = new Directory(store, hub, () -> ticks);
         Assertions.assertTrue(view(device).friends().isEmpty());
     }
 
@@ -98,7 +171,7 @@ class HomeTests {
         request(publish + route);
         String old = body.replace("|21|", "|20|");
         Assertions.assertThrows(IllegalArgumentException.class, () -> request(publish + old + "|" + sign(paper, old)));
-        directory = new Directory(store, hub);
+        directory = new Directory(store, hub, () -> ticks);
         Assertions.assertTrue(request(signed(peer, "visit", now, root)).contains(route));
         directory = new Directory(new MemoryAccountStore(), replacement);
         directory.request("apply:" + first, "", now);
@@ -206,7 +279,7 @@ class HomeTests {
         request(begin(2));
         Assertions.assertThrows(IllegalArgumentException.class, () -> request(begin(3)));
         Assertions.assertThrows(IllegalArgumentException.class, () -> view(next));
-        directory = new Directory(store, hub);
+        directory = new Directory(store, hub, () -> ticks);
         Assertions.assertEquals(now + 259200, directory.getLog().profile(root).waitState().ready());
         now -= 50;
         Assertions.assertThrows(IllegalArgumentException.class, () -> request(complete(3)));
@@ -242,7 +315,7 @@ class HomeTests {
         Admin.SocialRequest cancel = new Admin.SocialRequest(Admin.SocialOp.CANCEL_RECOVERY, id, wait.revision(), 0, 0, 1);
         Assertions.assertEquals("OK", directory.administer(cancel, now).result());
         Assertions.assertEquals("STALE_REVISION", directory.administer(cancel, now).result());
-        Directory restarted = new Directory(store, hub);
+        Directory restarted = new Directory(store, hub, () -> ticks);
         Assertions.assertEquals("VETOED", restarted.administer(query, now).recoveries().getFirst().state());
         now += 72 * 3600;
         Assertions.assertThrows(IllegalArgumentException.class, () -> request(complete(4)));
@@ -322,6 +395,7 @@ class HomeTests {
         view(device);
         request(signed(device, "visible", 4, "0"));
         Assertions.assertFalse(view(peer).friends().getFirst().online());
+        ticks += 5000;
         String location = "play.example.org:7770 ABC234";
         String wrongCode = HexFormat.of().formatHex("play.example.org:7770 ABC012".getBytes(StandardCharsets.US_ASCII));
         Assertions.assertThrows(IllegalArgumentException.class, () -> request(signed(device, "join", 5, friend + ",230," + wrongCode)));
@@ -357,7 +431,7 @@ class HomeTests {
         String blob = signed(other, "blob", 2, Base64.getEncoder().encodeToString(new byte[80]));
         request(blob);
         request(signed(device, "clear", 3, ""));
-        directory = new Directory(store, hub);
+        directory = new Directory(store, hub, () -> ticks);
         Assertions.assertThrows(IllegalArgumentException.class, () -> request(blob));
         Assertions.assertTrue(request(signed(other, "fetch", now, "01".repeat(16))).contains("|clear|3|"));
         Assertions.assertEquals(3, view(device).blob());
@@ -410,6 +484,7 @@ class HomeTests {
             String accept = "openrac-social-v1|" + trustee + "|" + voter.publicKey() + "|accept|2|" + PlayerKeys.hash(invite);
             request(accept + "|" + sign(voter, accept));
             now += 5;
+            ticks += 5000;
         }
         String trustees = String.join(",", voters.stream().map(v -> log.owner(v.publicKey())).toList());
         String trust = signed(device, "trust", 11, trustees);
@@ -444,7 +519,12 @@ class HomeTests {
         String stale = view(peer).inbox().getFirst().id();
         request(signed(device, "withdraw", 3, friend));
         Assertions.assertThrows(IllegalArgumentException.class, () -> request(signed(peer, "accept", 3, stale)));
-        now += 5;
+        now += 500;
+        ticks = 4999;
+        Assertions.assertEquals("quota", Assertions.assertThrows(IllegalArgumentException.class,
+                () -> request(signed(device, "clanInvite", 4, friend + ",700"))).getMessage());
+        now -= 500;
+        ticks++;
         request(signed(device, "clanInvite", 4, friend + ",700"));
         request(signed(peer, "accept", 4, view(peer).inbox().getFirst().id()));
         Assertions.assertTrue(view(device).clan().invited().isEmpty());
@@ -479,7 +559,7 @@ class HomeTests {
         Assertions.assertTrue(view(device).clan().matches().getFirst().request().accepted());
         request(signed(device, "cancelMatch", 4, ticket));
         Assertions.assertTrue(view(peer).clan().matches().isEmpty());
-        now += 5;
+        ticks += 5000;
         request(signed(device, "challenge", 5, opponent));
         request(signed(peer, "disband", 6, ""));
         Assertions.assertTrue(view(device).clan().matches().isEmpty());

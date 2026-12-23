@@ -105,6 +105,31 @@ class IdentityTests {
         }
 
         @Test
+        @DisplayName("A signed removal resets the rename timer and replicates without a staff secret")
+        void forcedName() {
+            submit(0, 1);
+            submit(1, 2);
+            submit(3, 3);
+            Profile before = log.profile(root);
+            Assertions.assertEquals(3, before.renamed());
+            com.openrac.net.packets.model.Admin.RemoveName removal =
+                    new com.openrac.net.packets.model.Admin.RemoveName(before.id(), before.name(), "Name rule");
+            Assertions.assertEquals("OK", directory.removeName(removal, 4));
+            Assertions.assertEquals("STALE_REVISION", directory.removeName(removal, 5));
+            Profile after = log.profile(root);
+            Assertions.assertEquals(0, after.renamed());
+            Assertions.assertTrue(after.name().isEmpty());
+            Assertions.assertEquals(before.id(), after.id());
+            Assertions.assertEquals("taken", log.check(before.name(), root, 5));
+            Assertions.assertEquals("free", log.check("Another", root, 5));
+            try (NameLog replica = new NameLog(hub.publicKey(), Set.of(), null)) {
+                for (int n = 1; n <= 4; n++) replica.accept(log.entry(n));
+                Assertions.assertEquals(after, replica.profile(root));
+                Assertions.assertEquals("taken", replica.check(before.name(), root, 5));
+            }
+        }
+
+        @Test
         @DisplayName("A signed deletion retains the name for thirty days")
         void testDeletion() {
             submit(0, 1);

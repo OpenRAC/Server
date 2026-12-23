@@ -169,6 +169,15 @@ Any packet counts as hearing from a client. One that cannot keep talking through
 `LOADING` with the seconds it may be silent (at most `LOAD_IDLE_SECONDS`, 120); until then neither
 silence rule applies to it, and `LOADING` 0 ends the window early.
 
+## Game data disagreement
+
+When a majority disagrees with the host, the server sends every member ERROR 18
+(GAME_DATA) with the same message before PARTY END. It creates a pending integrity
+review for the host's verified player key. The server is the author, with observer
+zero and no player evidence. A full or unavailable queue leaves an audit entry.
+A tie also stops the game but does not identify an outlier. A single non-host
+outlier still gets an individual message and leaves the match.
+
 ## Host handover
 
 The host sends `HOST_CHANGED` with the members that may follow it, the first choice first,

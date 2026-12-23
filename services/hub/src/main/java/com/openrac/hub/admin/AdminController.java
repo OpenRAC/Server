@@ -321,6 +321,9 @@ public final class AdminController {
     public static synchronized void install(Admin.Command update) {
         boolean unchanged = policy.equals(update.policy());
         policy = update.policy();
+        // The newly installed policy now guards these memory reservations.
+        if (policy.retained() != null && AccountController.getStore() instanceof MemoryAccountStore memory)
+            memory.published(policy.retained());
         eligibleUntil = Eligibility.until(update.message(), System.currentTimeMillis());
         AccountController.enforce();
         for (GameServer server : ServerController.registered()) synchronize(server, unchanged);
@@ -342,7 +345,7 @@ public final class AdminController {
         int request = Eligibility.required() ? ServerController.offerPolicy(server, requests.incrementAndGet(), eligibleUntil, unchanged) : 0;
         // Bind grants to the authenticated registration before broadcasting policy.
         String scope = (server.getCapabilities() & Admin.GAME_ACTIONS) == 0 ? "" : Admin.scope(server.snapshot());
-        AdminPacket.send(server.getChannel(), Admin.Op.APPLY, new Admin.Command(request, Admin.Action.POLICY, server.getId(), "", 0, "", policy.forScope(scope)));
+        AdminPacket.send(server.getChannel(), Admin.Op.APPLY, new Admin.Command(request, Admin.Action.POLICY, server.getId(), "", 0, "", policy.forScope(scope, server.snapshot().official())));
     }
 
     /**

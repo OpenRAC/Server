@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 
 /**
  * One MVStore commit publishes the signed bytes, changed rankings and all outstanding copies.
@@ -26,7 +27,9 @@ import java.util.UUID;
  */
 public final class RankingStore implements AutoCloseable, Rankings.Source {
     private static final Gson JSON = new Gson();
+    private final Function<String, Profile> profiles;
     private final MVStore db;
+    private final MVMap<String, Integer> masks;
     private final MVMap<String, byte[]> matches;
     private final MVMap<String, String> pending;
     private final MVMap<Long, String> ranks;
@@ -40,12 +43,18 @@ public final class RankingStore implements AutoCloseable, Rankings.Source {
      */
 
     public RankingStore(Path path) {
+        this(path, root -> NameReplica.current().profile(root));
+    }
+
+    RankingStore(Path path, Function<String, Profile> profiles) {
+        this.profiles = profiles;
         try {
             Files.createDirectories(path.toAbsolutePath().getParent());
         } catch (IOException failure) {
             throw new IllegalStateException("Cannot open rankings", failure);
         }
         db = new MVStore.Builder().fileName(path.toString()).autoCommitDisabled().open();
+        masks = db.openMap("youngSlots");
         matches = db.openMap("results");
         pending = db.openMap("outbox");
         ranks = db.openMap("rankings");
@@ -84,7 +93,7 @@ public final class RankingStore implements AutoCloseable, Rankings.Source {
 
     public synchronized LadderPage page(int index, boolean descending, int start, int count) {
         return projection.page(index, descending, start, count, root -> {
-            Profile profile = NameReplica.current().profile(root);
+            Profile profile = profiles.apply(root);
             return profile == null ? "Player" : profile.display();
         });
     }
@@ -112,7 +121,7 @@ public final class RankingStore implements AutoCloseable, Rankings.Source {
             if (!result.verified()) throw new IllegalStateException("Invalid stored result");
             history.add(result.match());
         }
-        projection = Rankings.rebuild(history);
+        projection = Rankings.rebuild(history, match -> masks.get(match.id().toString()));
         ranks.clear();
         projection.snapshot().forEach((account, rank) -> ranks.put(account, JSON.toJson(rank)));
     }
@@ -129,12 +138,14 @@ public final class RankingStore implements AutoCloseable, Rankings.Source {
                 || match.roster().stream().anyMatch(row -> deleted.containsKey(row.seat().account()))) return false;
         if (!result.verified() || !match.plausible(System.currentTimeMillis())) throw new IllegalArgumentException("invalid result");
         try {
+            int mask = Rankings.youngSlots(match, profiles);
+            masks.put(id, mask);
             matches.put(id, result.bytes());
             pending.put("0/" + result.signature(), id);
             for (SignedResult.Row row : match.roster())
                 if (row.seat().account() > 0) pending.put(row.seat().account() + "/" + result.signature(), id);
             if (projection.ordered(match)) {
-                Set<Long> changed = projection.append(match);
+                Set<Long> changed = projection.append(match, mask);
                 for (long account : changed) ranks.put(account, JSON.toJson(projection.get(account)));
             } else rebuild();
             commit();
@@ -176,6 +187,7 @@ public final class RankingStore implements AutoCloseable, Rankings.Source {
             if (match.roster().stream().noneMatch(row -> row.seat().account() == account)) continue;
             removed.put(id, true);
             matches.remove(id);
+            masks.remove(id);
         }
         for (String key : new ArrayList<>(pending.keySet()))
             if (removed.containsKey(pending.get(key))) pending.remove(key);
