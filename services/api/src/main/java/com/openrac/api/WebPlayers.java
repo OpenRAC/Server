@@ -141,7 +141,7 @@ final class WebPlayers {
         String role = row.getString("role_name");
         long expires = row.getLong("expires");
         // No profile row means the published initial settings.
-        Privacy privacy = row.getString("profile") == null ? new Privacy("public", "private", "private", true, "")
+        Privacy privacy = row.getString("profile") == null ? new Privacy("public", "public", "private", true, "")
                 : new Privacy(row.getString("profile"), row.getString("last_seen"), row.getString("matches"), row.getBoolean("leaderboards"), row.getString("bio"));
         Player player = new Player(row.getLong("id"), row.getString("name"), key == null ? "" : key, row.getObject("password_id") != null,
                 role == null || expires > 0 && expires <= System.currentTimeMillis() ? "player" : role.toLowerCase(Locale.ROOT),

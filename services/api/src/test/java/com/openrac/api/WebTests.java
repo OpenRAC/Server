@@ -657,7 +657,9 @@ class WebTests {
         void testRoster() throws Exception {
             register("Nick");
             WebDemo.clan(directory, fixtures, 0, 11, "Fireflies,FIREF", password, now);
-            request(200, "PATCH", "me", Map.of("lastSeen", "public"));
+            JsonObject initial = get("me").getAsJsonObject("privacy"); // Nick keeps the initial settings.
+            Assertions.assertEquals("public", initial.get("lastSeen").getAsString());
+            Assertions.assertEquals("private", initial.get("matches").getAsString());
             Operators.change(storage.sql, null, 1, Role.MODERATOR, null);
             String first = bearer;
             register("Clank");
@@ -702,7 +704,7 @@ class WebTests {
             List<Long> members = new ArrayList<>();
             for (int n = 49; n >= 10; n--) members.add(accounts.create("Player" + n, "unused").id());
             storage.changed();
-            storage.sql.update("INSERT INTO web_profiles SELECT id, 'public', 'public', 'private', true, '' FROM accounts WHERE name <> 'Player10'");
+            storage.sql.update("INSERT INTO web_profiles SELECT id, 'public', 'private', 'private', true, '' FROM accounts WHERE name = 'Player10'");
             servers = List.of(server(1, members));
             router.live.poll();
             JsonArray list = roster();

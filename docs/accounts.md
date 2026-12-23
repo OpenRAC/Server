@@ -65,7 +65,8 @@ Staff, clan members, players with results and accounts with a ban keep their nam
 
 ## Profile and history
 
-Profiles start public and listed. Match history and last seen start private.
+Profiles start public and listed, with last seen public too, so the server list can name
+its players. Match history starts private.
 Each visibility choice can be public, friends or private. A public match omits
 players whose profile or matches the viewer cannot see. A hidden match with no
 visible players returns 404. Only listed public players contribute to player

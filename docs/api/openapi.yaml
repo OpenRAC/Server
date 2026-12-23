@@ -2853,7 +2853,7 @@ paths:
       operationId: webPrivacy
       tags:
       - Website
-      summary: Change only specified fields. Default public profile and boards, private last seen and matches.
+      summary: Change only specified fields. Default public profile, last seen and boards, private matches.
       parameters:
       - name: Origin
         in: header
