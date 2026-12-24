@@ -224,7 +224,7 @@ replay. A local `NAMES_SNAPSHOT` can still seed the index offline.
 The hub exports UTC monthly files under `NAMES_EXPORT` hourly, with one
 signed checkpoint per month. Checkpoints include the latest owner claim,
 device approvals, live holds and revision floors for deleted accounts.
-To rebuild an empty hub, combine all monthly files from both repositories
+To rebuild an empty hub, combine all monthly files from both copies
 in a local directory, provision the original hub key and admin pins, and
 set `NAMES_IMPORT` to that directory for startup. The entire archive is
 verified before importing. Remove the setting after restoring. Password
@@ -238,8 +238,10 @@ Mount the export read-only as in [the workflow](../.crow/names.yaml).
 
 | Bot environment | Crow secret or source |
 | --- | --- |
-| `NAMES_GIT_TARGET` | `names_git_target`, the Forgejo OpenRAC/names URL with a bot credential scoped to that repository |
-| `NAMES_ARCHIVE_TARGET` | `names_archive_target`, optional separate URL and write credential for closed months |
+| `NAMES_GIT_TARGET` | `names_git_target`, the Forgejo OpenRAC/Server URL with the bot's write token |
+| `NAMES_GIT_BRANCH` | `player-directory` in the workflow; empty means the default branch |
+| `NAMES_ARCHIVE_TARGET` | `names_archive_target`, optional URL for closed months, often the same as above |
+| `NAMES_ARCHIVE_BRANCH` | `player-directory-archive` in the workflow |
 | `NAMES_HUB_KEY` | `names_hub_key`, pinned separately from the export |
 | `NAMES_ADMINS` | `names_admins`, historical moderator public keys |
 | `NAMES_EXPORT` | Read-only local export mount |
@@ -247,6 +249,7 @@ Mount the export read-only as in [the workflow](../.crow/names.yaml).
 The job verifies the staged records and checkpoints, checks previously
 published prefixes, publishes the archive first and skips empty commits.
 Without an archive target it keeps all months in the main repository.
+Protect the default branch so the bot can push only to its own branches.
 Configure the GitHub mirror in Forgejo. Keep credentials out of the hub,
 the export directory and tracked configuration.
 

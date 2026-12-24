@@ -42,11 +42,16 @@ publish_names() {
     fi
 }
 
-git clone --quiet --single-branch -- "$NAMES_GIT_TARGET" "$work/names"
+# Optional branches let both copies live in an existing repository.
+clone_branch() {
+    git clone --quiet --single-branch ${2:+--branch "$2"} -- "$1" "$3"
+}
+
+clone_branch "$NAMES_GIT_TARGET" "${NAMES_GIT_BRANCH:-}" "$work/names"
 check_history "$work/names"
 if [[ -n "${NAMES_ARCHIVE_TARGET:-}" ]]; then
-    [[ "$NAMES_ARCHIVE_TARGET" != "$NAMES_GIT_TARGET" ]] || exit 1
-    git clone --quiet --single-branch -- "$NAMES_ARCHIVE_TARGET" "$work/archive"
+    [[ "$NAMES_ARCHIVE_TARGET ${NAMES_ARCHIVE_BRANCH:-}" != "$NAMES_GIT_TARGET ${NAMES_GIT_BRANCH:-}" ]] || exit 1
+    clone_branch "$NAMES_ARCHIVE_TARGET" "${NAMES_ARCHIVE_BRANCH:-}" "$work/archive"
     check_history "$work/archive"
 fi
 for part in "$work/public"/*; do
