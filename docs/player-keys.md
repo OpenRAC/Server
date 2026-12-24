@@ -234,7 +234,11 @@ accounts and match history still require database backups.
 
 Publication is off by default. The hub holds no git credentials. Configure
 Crow's `names-hourly` cron on the protected default branch at `0 * * * *`.
-Mount the export read-only as in [the workflow](../.crow/names.yaml).
+Serve the export read-only over HTTPS at `NAMES_EXPORT_URL`, as in
+[the workflow](../.crow/names.yaml). Allow only GET, no folder listing, only
+`index.txt` and `YYYY-MM.log|snapshot`, and turn caching off
+(`Cache-Control: no-store`, plus a Cloudflare bypass rule for the path).
+The hub writes `index.txt` last: one `sha256 size name` line per file.
 
 | Bot environment | Crow secret or source |
 | --- | --- |
@@ -244,9 +248,11 @@ Mount the export read-only as in [the workflow](../.crow/names.yaml).
 | `NAMES_ARCHIVE_BRANCH` | `player-directory-archive` in the workflow |
 | `NAMES_HUB_KEY` | `names_hub_key`, pinned separately from the export |
 | `NAMES_ADMINS` | `names_admins`, historical moderator public keys |
-| `NAMES_EXPORT` | Read-only local export mount |
+| `NAMES_EXPORT_URL` | Public HTTPS address of the export |
+| `NAMES_EXPORT` | Local export folder, used only without `NAMES_EXPORT_URL` |
 
-The job verifies the staged records and checkpoints, checks previously
+The job downloads only files whose hash changed, retries a torn copy three
+times, verifies the staged records and checkpoints, checks previously
 published prefixes, publishes the archive first and skips empty commits.
 Without an archive target it keeps all months in the main repository.
 Protect the default branch so the bot can push only to its own branches.

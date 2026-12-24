@@ -1,5 +1,6 @@
 package com.openrac.hub.directory;
 
+import com.openrac.common.utils.HashUtils;
 import com.openrac.common.utils.auth.PlayerKeys;
 import com.openrac.common.utils.auth.ServerKey;
 import com.openrac.hub.model.Refusal;
@@ -25,6 +26,8 @@ import java.util.stream.Stream;
 public final class PublicArchive {
     private static final String LOG_SUFFIX = ".log";
     private static final String CHECKPOINT_SUFFIX = ".snapshot";
+    private static final String INDEX = "index.txt";
+    private static final String PART = "[0-9]{4}-[0-9]{2}\\.(log|snapshot)";
 
     private PublicArchive() {}
 
@@ -54,6 +57,32 @@ public final class PublicArchive {
 
         // The checkpoint is empty once this month already has one.
         if (!snapshot.isEmpty()) publish(checkpoint, snapshot);
+
+        // Written last, so a download never lists a file that is still changing.
+        writeIndex(folder);
+    }
+
+    /**
+     * Lists every monthly file with its SHA-256 digest and size, for copies over HTTPS.
+     * @param folder Export directory.
+     * @throws IOException If the export cannot be read or written.
+     */
+
+    private static void writeIndex(Path folder) throws IOException {
+        List<String> lines = new ArrayList<>();
+        List<Path> files;
+
+        try (Stream<Path> listing = Files.list(folder)) {
+            files = listing.filter(file -> file.getFileName().toString().matches(PART)).sorted().toList();
+        }
+
+        for (Path file : files) {
+            byte[] bytes = Files.readAllBytes(file);
+
+            lines.add(HashUtils.toHex(bytes) + " " + bytes.length + " " + file.getFileName());
+        }
+
+        publish(folder.resolve(INDEX), lines);
     }
 
     /**

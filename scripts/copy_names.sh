@@ -1,18 +1,64 @@
 #!/usr/bin/env bash
-# Crow runs this with repository-scoped deploy credentials. The hub has none.
+# Crow runs this with the bot's git credentials. The hub has none.
 set -euo pipefail
 [[ -n "${NAMES_GIT_TARGET:-}" ]] || exit 0
 : "${NAMES_HUB_KEY:?Set the pinned public key}"
-: "${NAMES_EXPORT:?Mount the hub export read-only}"
+[[ -n "${NAMES_EXPORT_URL:-}${NAMES_EXPORT:-}" ]] || { echo "Set NAMES_EXPORT_URL or NAMES_EXPORT" >&2; exit 1; }
 
 work="$(mktemp -d)"
 trap 'rm -rf -- "$work"' EXIT
 shopt -s nullglob
-mkdir "$work/public"
-for part in "$NAMES_EXPORT"/*.log "$NAMES_EXPORT"/*.snapshot; do
-    [[ -f "$part" && ! -L "$part" && "${part##*/}" =~ ^[0-9]{4}-[0-9]{2}\.(log|snapshot)$ ]] || exit 1
-    cp -- "$part" "$work/public/"
-done
+part_name='^[0-9]{4}-[0-9]{2}\.(log|snapshot)$'
+
+# Optional branches let both copies live in an existing repository.
+clone_branch() {
+    git clone --quiet --single-branch ${2:+--branch "$2"} -- "$1" "$3"
+}
+
+clone_branch "$NAMES_GIT_TARGET" "${NAMES_GIT_BRANCH:-}" "$work/names"
+if [[ -n "${NAMES_ARCHIVE_TARGET:-}" ]]; then
+    [[ "$NAMES_ARCHIVE_TARGET ${NAMES_ARCHIVE_BRANCH:-}" != "$NAMES_GIT_TARGET ${NAMES_GIT_BRANCH:-}" ]] || exit 1
+    clone_branch "$NAMES_ARCHIVE_TARGET" "${NAMES_ARCHIVE_BRANCH:-}" "$work/archive"
+fi
+
+# The download is not trusted: hashes catch a torn copy, signatures catch the rest.
+fetch() {
+    curl --fail --silent --show-error --proto =https --max-redirs 0 \
+        --connect-timeout 20 --max-time 600 --max-filesize "$2" \
+        --header "Cache-Control: no-cache" --output "$3" -- "${NAMES_EXPORT_URL%/}/$1"
+}
+
+download_export() {
+    local hash size file have attempt
+    for attempt in 1 2 3; do
+        (( attempt == 1 )) || sleep 30
+        rm -rf -- "$work/public" && mkdir "$work/public"
+        fetch index.txt 1048576 "$work/index.txt" || continue
+        while read -r hash size file; do
+            [[ "$hash" =~ ^[0-9a-f]{64}$ && "$size" =~ ^[0-9]{1,10}$ && "$file" =~ $part_name ]] || exit 1
+            # Unchanged months come from git, so only new data is downloaded.
+            for have in "$work/names/$file" "$work/archive/$file" ""; do
+                [[ -n "$have" && -f "$have" && ! -L "$have" ]] || continue
+                [[ "$(sha256sum < "$have")" == "$hash  -" ]] && cp -- "$have" "$work/public/$file" && break
+            done
+            [[ -f "$work/public/$file" ]] || fetch "$file" "$((size + 1))" "$work/public/$file" || continue 2
+            [[ "$(sha256sum < "$work/public/$file")" == "$hash  -" ]] || continue 2
+        done < "$work/index.txt"
+        return 0
+    done
+    echo "The export changed or failed during every download" >&2
+    exit 1
+}
+
+if [[ -n "${NAMES_EXPORT_URL:-}" ]]; then
+    download_export
+else
+    mkdir "$work/public"
+    for part in "$NAMES_EXPORT"/*.log "$NAMES_EXPORT"/*.snapshot; do
+        [[ -f "$part" && ! -L "$part" && "${part##*/}" =~ $part_name ]] || exit 1
+        cp -- "$part" "$work/public/"
+    done
+fi
 snapshots=("$work/public"/*.snapshot)
 (( ${#snapshots[@]} > 0 )) || exit 1
 latest="${snapshots[-1]##*/}"
@@ -42,18 +88,8 @@ publish_names() {
     fi
 }
 
-# Optional branches let both copies live in an existing repository.
-clone_branch() {
-    git clone --quiet --single-branch ${2:+--branch "$2"} -- "$1" "$3"
-}
-
-clone_branch "$NAMES_GIT_TARGET" "${NAMES_GIT_BRANCH:-}" "$work/names"
 check_history "$work/names"
-if [[ -n "${NAMES_ARCHIVE_TARGET:-}" ]]; then
-    [[ "$NAMES_ARCHIVE_TARGET ${NAMES_ARCHIVE_BRANCH:-}" != "$NAMES_GIT_TARGET ${NAMES_GIT_BRANCH:-}" ]] || exit 1
-    clone_branch "$NAMES_ARCHIVE_TARGET" "${NAMES_ARCHIVE_BRANCH:-}" "$work/archive"
-    check_history "$work/archive"
-fi
+[[ ! -d "$work/archive" ]] || check_history "$work/archive"
 for part in "$work/public"/*; do
     file="${part##*/}"
     dest="$work/names"
