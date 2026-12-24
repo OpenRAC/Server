@@ -11,9 +11,9 @@ import com.openrac.server.system.constants.MatchConstants;
 import java.util.List;
 
 /**
- * How a party's members behave in a match: what they report of each other, who stands still and
- * whether the host holds up. Observations, departures, host changes and seats all have to agree,
- * so every method holds the party's own lock.
+ * How a party's members behave in a match: what they report of each other and who stands still.
+ * Observations, departures, host changes and seats all have to agree, so every method holds the
+ * party's own lock.
  */
 
 public final class PartyConduct {
@@ -78,17 +78,6 @@ public final class PartyConduct {
 
     void reset(int generation, List<Session> members) {
         flags.reset(generation, members);
-    }
-
-    /**
-     * @param now The time in nanoseconds.
-     * @return Whether a running match should move to another host.
-     */
-
-    public boolean isHostUnstable(long now) {
-        synchronized (party) {
-            return party.getState() == MatchState.STARTED && flags.unstable(party.getHost(), now);
-        }
     }
 
     /**

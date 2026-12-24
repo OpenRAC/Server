@@ -1,7 +1,6 @@
 # OpenRAC Server
 
-[![CI](https://github.com/OpenRAC/Server/actions/workflows/ci.yml/badge.svg)](https://github.com/OpenRAC/Server/actions/workflows/ci.yml)
-[![Release](https://github.com/OpenRAC/Server/actions/workflows/release.yml/badge.svg)](https://github.com/OpenRAC/Server/actions/workflows/release.yml)
+[![CI](https://ci.openrac.dev/api/v1/badges/15/status.svg?branch=queue%2Fmaster)](https://ci.openrac.dev/repos/15)
 
 The hub (`hub.openrac.dev` on port 7177) keeps accounts, signed player profiles
 and match results. It lists game servers by region. A game server runs the public lobby, parties, voice and moderation. The game

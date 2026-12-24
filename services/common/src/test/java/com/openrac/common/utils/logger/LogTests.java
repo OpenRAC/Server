@@ -8,6 +8,10 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 
+/**
+ * Checks which kinds of line each log level shows.
+ */
+
 @DisplayName("Log")
 class LogTests {
     /**

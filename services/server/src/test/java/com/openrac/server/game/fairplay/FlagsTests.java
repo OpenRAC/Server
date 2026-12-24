@@ -135,18 +135,14 @@ class FlagsTests {
     }
 
     @Test
-    @DisplayName("Three gaps in one minute qualify the current host for migration")
+    @DisplayName("Repeated gaps of a connected host raise one flag and move no role")
     void testRepeatedGaps() {
         start();
         Flags flags = new Flags(false);
         flags.reset(42, party.getMembers());
-        for (int i = 0; i < 4; ++i) {
-            long now = i * 4_000_000_000L;
-            flags.movement(party, host, 41, 0, now);
-            Assertions.assertEquals(i == 3, flags.unstable(host, now));
-        }
-        flags.reset(43, party.getMembers());
-        Assertions.assertFalse(flags.unstable(host, 12_000_000_000L));
+        for (int i = 0; i < 4; i++) flags.movement(party, host, 41, 0, i * 4_000_000_000L);
+        Assertions.assertEquals(1, TelemetryController.createReport().flags().size());
+        Assertions.assertTrue(party.isHost(host));
     }
 
     @Test

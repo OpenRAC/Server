@@ -24,10 +24,6 @@ public final class FairPlayConstants {
     public static final long TRAFFIC_GAP = TimeUnit.SECONDS.toNanos(3);
     public static final long GAP_REPORT_INTERVAL = TimeUnit.SECONDS.toNanos(60);
 
-    // Three gaps in a minute make a host unstable for a while.
-    public static final long GAP_WINDOW = TimeUnit.SECONDS.toNanos(60);
-    public static final long UNSTABLE_TIME = TimeUnit.SECONDS.toNanos(10);
-
     // Activity summaries come every five seconds.
     public static final long SUMMARY_GAP = TimeUnit.SECONDS.toNanos(8);
     public static final long IDLE_TIME = TimeUnit.SECONDS.toNanos(120);

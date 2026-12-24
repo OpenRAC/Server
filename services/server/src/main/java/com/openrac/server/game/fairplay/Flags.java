@@ -261,16 +261,6 @@ public final class Flags {
     }
 
     /**
-     * @param host Current host.
-     * @param now Monotonic nanoseconds.
-     * @return Whether repeated gaps call for a new host.
-     */
-
-    public boolean unstable(Session host, long now) {
-        return traffic.unstable(host.getId(), now);
-    }
-
-    /**
      * @param member Console selected by the host.
      * @param seats Current validated roster.
      * @param now Monotonic observation time in nanoseconds.

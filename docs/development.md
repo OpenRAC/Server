@@ -92,15 +92,18 @@ from the registration.
 
 ## CI and releases
 
-GitHub Actions runs `.github/workflows/ci.yml` on every push and pull request:
+Crow ([ci.openrac.dev](https://ci.openrac.dev)) runs the workflows in `.crow/`. A pull request
+itself runs nothing. "Merge when checks succeed" on it puts it in the
+[merge queue](https://git.openrac.dev/OpenRAC/merge-queue), which tests it together with `master` on
+the branch `queue/master` and merges it when everything passes. A manual run tests any branch.
 
-| Job | What it does |
+| Workflow | What it does |
 |---|---|
-| Build and test | `./gradlew build` on JDK 25, against a `postgres:18` service so the PostgreSQL tests run. `check_tests_ran.py` fails the job if any test was skipped. The test reports are uploaded when it fails |
-| Coding conventions | `check_conventions.py` on the files and commit messages since the base, then on every file |
-| Docs links | `check_links.py` |
-| Docker image | builds the `Dockerfile` |
-| Compose smoke test | `docker compose up` (PostgreSQL, the hub, a game server), then `smoke_test.py`, printing the services' logs |
+| `build.yaml` | `./gradlew build` on JDK 25, against a `postgres:18` service so the PostgreSQL tests run. `check_tests_ran.py` fails it if any test was skipped. Then it starts the hub and a game server and runs `smoke_test.py` against them, printing their logs if it fails |
+| `checks.yaml` | `check_conventions.py` on the files and commit messages since `master`, then on every file, and `check_links.py` |
+| `image.yaml` | builds the `Dockerfile` |
+
+The jobs are functions of `.crow/scripts/ci.sh`. CI does not run `docker compose`.
 
 To run the PostgreSQL tests the way CI does:
 
@@ -111,10 +114,10 @@ TEST_DATABASE_URL=jdbc:postgresql://localhost:5432/openrac_test TEST_DATABASE_PA
 python3 scripts/check_tests_ran.py services/*/build/test-results/*/TEST-*.xml
 ```
 
-Pushing a version tag (`git tag v1.2.0 && git push origin v1.2.0`) runs
-`.github/workflows/release.yml`: it builds and tests, attaches `openrac-hub-1.2.0.jar`,
-`openrac-server-1.2.0.jar` and their `SHA256SUMS` to a GitHub release, and pushes the image to
-`ghcr.io/openrac/server` as `v1.2.0` and `latest`. Nothing is deployed: the servers are updated by
+Pushing a version tag (`git tag v1.2.0 && git push origin v1.2.0`) runs `release.yaml`: it builds
+and tests, and attaches `openrac-hub-1.2.0.jar`, `openrac-server-1.2.0.jar` and their `SHA256SUMS` to
+a release on git.openrac.dev. The image is a manual run on that tag with `IMAGE_TAG=v1.2.0`: it is
+pushed to `git.openrac.dev/openrac/server` as `v1.2.0` and `latest`. Nothing is deployed: the servers are updated by
 whoever runs them.
 
 ## Layout
@@ -123,7 +126,7 @@ whoever runs them.
 build-logic/         Gradle convention plugins: java-conventions for every module, service-conventions for the three that run
 gradle/              the wrapper and libs.versions.toml, the one list of dependency versions
 scripts/             the jars' start scripts, operator commands and the checks
-.github/workflows/   ci.yml (every push) and release.yml (version tags)
+.crow/               the CI and release workflows, and scripts/ci.sh, which holds their jobs
 .env.defaults        every setting and its default
 docs/                one topic per file, and api/openapi.yaml, the API's contract
 services/common/     :common, com.openrac.common

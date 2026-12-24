@@ -1,0 +1,44 @@
+# Merge queue batches and manual runs: the Gradle build with the PostgreSQL tests, then the smoke test.
+labels:
+  platform: linux/amd64
+
+when:
+  - event: push
+    branch: queue/master
+  - event: manual
+    evaluate: '(IMAGE_TAG ?? "") == ""'
+
+clone:
+  - name: clone
+    image: codefloe.com/crow-plugins/clone:1.3.1@sha256:caaaeba9760cbe90fea2205eb1ce529642bf1edc57af82ec4e91fc93f4954b69
+    settings:
+      depth: 0
+      partial: false
+      lfs: false
+
+services:
+  - name: postgres
+    image: postgres:18@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
+    environment:
+      POSTGRES_DB: openrac_test
+      POSTGRES_USER: openrac
+      POSTGRES_PASSWORD: openrac
+
+steps:
+  - name: build
+    image: eclipse-temurin:25-jdk@sha256:a3004be8af9de358fb952d3535a3c3475d16d32430b9dff29f91a6fb8f9c8677
+    environment:
+      TEST_DATABASE_URL: jdbc:postgresql://postgres:5432/openrac_test
+      TEST_DATABASE_USER: openrac
+      TEST_DATABASE_PASSWORD: openrac
+    commands:
+      - bash .crow/scripts/ci.sh build
+
+  - name: smoke
+    image: eclipse-temurin:25-jdk@sha256:a3004be8af9de358fb952d3535a3c3475d16d32430b9dff29f91a6fb8f9c8677
+    environment:
+      TEST_DATABASE_URL: jdbc:postgresql://postgres:5432/openrac_test
+      TEST_DATABASE_USER: openrac
+      TEST_DATABASE_PASSWORD: openrac
+    commands:
+      - bash .crow/scripts/ci.sh smoke

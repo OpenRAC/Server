@@ -180,6 +180,9 @@ outlier still gets an individual message and leaves the match.
 
 ## Host handover
 
+The host changes only when it leaves, stays away past the grace below or declines. A connected host
+keeps the role, however unsteady its movement is.
+
 The host sends `HOST_CHANGED` with the members that may follow it, the first choice first,
 replacing its last list (decline byte 0). A new host that cannot take over says so with decline
 byte 1, and the next one is asked.

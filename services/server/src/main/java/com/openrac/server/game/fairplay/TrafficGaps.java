@@ -32,7 +32,6 @@ final class TrafficGaps {
         if (elapsed < FairPlayConstants.TRAFFIC_GAP) return 0;
 
         seats.values().removeIf(idle -> idle.session == session);
-        stream.addGap(now);
 
         // One report a minute covers a bad connection.
         if (stream.reported != null && now - stream.reported < FairPlayConstants.GAP_REPORT_INTERVAL) return 0;
@@ -76,18 +75,6 @@ final class TrafficGaps {
     }
 
     /**
-     * @param session Sender id.
-     * @param now Monotonic nanoseconds.
-     * @return Whether the sender accumulated recent gaps.
-     */
-
-    boolean unstable(int session, long now) {
-        Stream stream = streams.get(session);
-
-        return stream != null && stream.repeatedUntil > now;
-    }
-
-    /**
      * @param session Target console.
      * @param slot One local seat.
      * @param now Monotonic observation time in nanoseconds.
@@ -101,14 +88,11 @@ final class TrafficGaps {
         return idle != null && idle.session == session && idle.reported && idle.isCurrent(now) && stream != null && stream.isLive(now);
     }
 
-    /** One connection's last admitted movement timestamp, and its last two gaps. */
+    /** One connection's last admitted movement timestamp. */
 
     private static final class Stream {
         private long last;
         private Long reported; // Null until a gap was reported.
-        private long latestGap;
-        private long priorGap;
-        private long repeatedUntil;
 
         /**
          * @param now Monotonic nanoseconds of the first movement.
@@ -116,19 +100,6 @@ final class TrafficGaps {
 
         Stream(long now) {
             last = now;
-        }
-
-        /**
-         * Notes a gap that just ended.
-         * @param now Monotonic nanoseconds.
-         */
-
-        void addGap(long now) {
-            // The gap before the last one is still recent.
-            if (priorGap != 0 && now - priorGap <= FairPlayConstants.GAP_WINDOW) repeatedUntil = now + FairPlayConstants.UNSTABLE_TIME;
-
-            priorGap = latestGap;
-            latestGap = now;
         }
 
         /**

@@ -63,9 +63,6 @@ public class SweepController {
 
         long tick = System.nanoTime();
 
-        // A host whose game stutters gives way, but only to somebody.
-        if (party.getConduct().isHostUnstable(tick) && party.getSuccession().getNext() != null) HostController.takeOver(party);
-
         for (Session member : party.getMembers()) removeIdle(party, member, tick);
 
         // The last player may have been removed.
