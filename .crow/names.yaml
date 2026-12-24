@@ -17,7 +17,7 @@ steps:
         from_secret: names_hub_key
       NAMES_ADMINS:
         from_secret: names_admins
-      NAMES_EXPORT_URL: https://openrac.dev/multiplayer/names/
+      NAMES_EXPORT_URL: https://openrac.dev/multiplayer/names
       GIT_AUTHOR_NAME: OpenRAC Names
       GIT_AUTHOR_EMAIL: names@openrac.dev
       GIT_COMMITTER_NAME: OpenRAC Names
