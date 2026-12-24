@@ -16,6 +16,7 @@ import com.openrac.server.system.constants.SessionConstants;
 import java.security.SecureRandom;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.HexFormat;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
@@ -165,10 +166,28 @@ public final class IntegrityRound {
         Log.info("Integrity result party=" + party.getCode() + " match=" + generation + " round=" + round + " replies=" + answers.size()
                 + " missing=" + missing.size() + " mismatches=" + vote.getMismatched().size() + " tie=" + vote.isTied() + ".");
 
+        // Operators need to see who disagreed, and on which digest.
+        if (vote.isTied() || !vote.getMismatched().isEmpty()) answers.forEach(this::logDigests);
+
         // A long first round must not eat into the period.
         if (initial) next = now + IntegrityConstants.PERIOD_MILLIS;
 
         return new Result(vote.isTied(), vote.getMismatched(), missing, skipped);
+    }
+
+    /**
+     * Logs the start of both digests of a voter. Equal data gives equal digests within a round.
+     * @param member The voter.
+     * @param digests The shared and the disc's own digest.
+     */
+
+    private void logDigests(Session member, byte[] digests) {
+        HexFormat hex = HexFormat.of();
+        int own = IntegrityConstants.DIGEST_BYTES;
+
+        Log.info("Integrity digests session=" + member.getId() + " disc=" + member.getClient().getRegion() + " match=" + generation
+                + " round=" + round + " sample=" + sample + " shared=" + hex.formatHex(digests, 0, 4)
+                + " own=" + hex.formatHex(digests, own, own + 4) + ".");
     }
 
     /**
@@ -301,5 +320,13 @@ public final class IntegrityRound {
      */
 
     public record Result(boolean tie, Set<Session> mismatched, Set<Session> missing, Set<Session> skipped) {
+
+        /**
+         * @return The same result with nobody outvoted and no tie. Skipped checks stay.
+         */
+
+        public Result withoutVerdict() {
+            return new Result(false, Set.of(), missing, skipped);
+        }
     }
 }

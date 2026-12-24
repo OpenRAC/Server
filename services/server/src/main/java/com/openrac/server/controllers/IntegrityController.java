@@ -86,6 +86,17 @@ public class IntegrityController {
      */
 
     static void check(Party party, long now) {
+        check(party, now, IntegrityConstants.ENFORCE_INTEGRITY);
+    }
+
+    /**
+     * Resolves a vote as above, or only reports it.
+     * @param party The party whose vote may be complete.
+     * @param now The time, as Clock.now().
+     * @param enforce Whether a mismatch or a tie removes anybody.
+     */
+
+    static void check(Party party, long now, boolean enforce) {
         synchronized (PartyController.class) {
             synchronized (party) {
                 IntegrityRound vote = party.getMatch().getIntegrity();
@@ -97,6 +108,9 @@ public class IntegrityController {
 
                 // The vote is still open.
                 if (result == null) return;
+
+                // The round has logged the digests already.
+                if (!enforce) result = result.withoutVerdict();
 
                 Session host = party.getHost();
 

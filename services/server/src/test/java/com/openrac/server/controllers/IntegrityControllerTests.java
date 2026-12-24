@@ -192,6 +192,34 @@ class IntegrityControllerTests {
         Assertions.assertEquals(0, peer.errors);
     }
 
+    @Test
+    @DisplayName("Without enforcement a mismatch and a tie remove nobody")
+    void testReportOnly() {
+        // The outlier hosts, which would otherwise end the match.
+        for (int[] shared : new int[][]{{6, 7, 7}, {6, 7, 8}}) {
+            Peer host = join(DiscRegion.PAL);
+            Peer second = join(DiscRegion.PAL);
+            Peer third = join(DiscRegion.PAL);
+            HostController.setState(host, MatchState.STARTED, false);
+            Party party = host.getParty();
+            IntegrityRound vote = party.getMatch().getIntegrity();
+            for (int i = 0; i < 3; i++) {
+                byte[] pair = new byte[32];
+                pair[0] = (byte) shared[i];
+                Peer peer = peers.get(i);
+                Assertions.assertTrue(vote.answer(peer, peer.generation, peer.number, pair, Clock.now()));
+            }
+            IntegrityController.check(party, Clock.now(), false);
+            for (Peer peer : List.of(host, second, third)) {
+                Assertions.assertSame(party, peer.getParty());
+                Assertions.assertEquals(0, peer.errors);
+                Assertions.assertEquals(1, peer.releases);
+            }
+            cleanup();
+            peers.clear();
+        }
+    }
+
     @Nested
     @DisplayName("Majority Tests")
     class MajorityTests {

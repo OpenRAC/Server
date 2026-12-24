@@ -43,6 +43,7 @@ The hub and game server each log their certificate and Ed25519 public key finger
 | `SERVER_LOCKED` | false | game server | keep discovery open but close admission if no password is configured |
 | `SERVER_PASSWORD` | empty | game server | require CHANNEL2 over TLS. Use a deployment secret of up to 16 printable ASCII characters for the disc keyboard |
 | `REQUIRE_INTEGRITY` | true for regions with an official credential or an official combined hub, otherwise false | game server | Relay protocol 1 needs the game data check. Three consecutive missed votes with other traffic remove the member. Loading, silence and reconnects reset the count. |
+| `ENFORCE_INTEGRITY` | true | game server | Whether a game data mismatch removes the member and a tie ends the match. When false both are only logged, with the start of each digest. Missed checks still follow `REQUIRE_INTEGRITY`. |
 | `TRUSTED_MIN_SCORE` | `0` | official game server | Minimum score for trusted-only rooms, 1 through 100. Zero disables those rooms. Requires admin actions. |
 | `SERVER_ALLOW_KEYS` | empty | game server | comma-separated verified public player roots. A nonempty list excludes guests and legacy sessions without a root |
 | `HUB_ADDRESS` | `hub.openrac.dev:7177` | API, game server | The hub to register with |

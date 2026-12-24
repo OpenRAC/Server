@@ -8,6 +8,7 @@ import com.openrac.common.system.Environment;
 
 public class IntegrityConstants {
     public static final boolean REQUIRE_INTEGRITY = Environment.getBoolean("REQUIRE_INTEGRITY", Constants.OFFICIAL);
+    public static final boolean ENFORCE_INTEGRITY = Environment.getBoolean("ENFORCE_INTEGRITY", true); // False: mismatches and ties are only logged.
     public static final String CHECK_REQUIRED = "This server needs the game data check.";
     public static final String OWN_MISMATCH = "Your game data does not match.";
     public static final String PARTY_MISMATCH = "Game data does not match.";
