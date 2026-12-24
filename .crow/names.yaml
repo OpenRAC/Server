@@ -9,15 +9,15 @@ steps:
     environment:
       NAMES_GIT_TARGET:
         from_secret: names_git_target
-      NAMES_GIT_BRANCH: player-directory
+      NAMES_GIT_BRANCH: registry
       NAMES_ARCHIVE_TARGET:
         from_secret: names_archive_target
-      NAMES_ARCHIVE_BRANCH: player-directory-archive
+      NAMES_ARCHIVE_BRANCH: registry-archive
       NAMES_HUB_KEY:
         from_secret: names_hub_key
       NAMES_ADMINS:
         from_secret: names_admins
-      NAMES_EXPORT_URL: https://openrac.dev/multiplayer/names
+      NAMES_EXPORT_URL: https://openrac.dev/multiplayer/registry
       GIT_AUTHOR_NAME: OpenRAC Names
       GIT_AUTHOR_EMAIL: names@openrac.dev
       GIT_COMMITTER_NAME: OpenRAC Names

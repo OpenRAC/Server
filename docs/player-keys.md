@@ -243,9 +243,9 @@ The hub writes `index.txt` last: one `sha256 size name` line per file.
 | Bot environment | Crow secret or source |
 | --- | --- |
 | `NAMES_GIT_TARGET` | `names_git_target`, the Forgejo OpenRAC/Server URL with the bot's write token |
-| `NAMES_GIT_BRANCH` | `player-directory` in the workflow; empty means the default branch |
+| `NAMES_GIT_BRANCH` | `registry` in the workflow; empty means the default branch |
 | `NAMES_ARCHIVE_TARGET` | `names_archive_target`, optional URL for closed months, often the same as above |
-| `NAMES_ARCHIVE_BRANCH` | `player-directory-archive` in the workflow |
+| `NAMES_ARCHIVE_BRANCH` | `registry-archive` in the workflow |
 | `NAMES_HUB_KEY` | `names_hub_key`, pinned separately from the export |
 | `NAMES_ADMINS` | `names_admins`, historical moderator public keys |
 | `NAMES_EXPORT_URL` | Public HTTPS address of the export |
