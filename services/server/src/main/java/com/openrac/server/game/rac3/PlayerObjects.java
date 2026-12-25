@@ -30,7 +30,7 @@ record PlayerObjects(SeatTable seats, GameSettings settings, RelayLog log) {
 
         int uid = message.getInt(Rac3Constants.PLAYER_UID_OFFSET);
 
-        // The object id and the player's UID both name the client, and the UID the player marker 0.
+        // Both ids name the client, and a player's UID has type 0.
         if (id >>> 16 != client || (uid >>> 24 & 15) != 0 || PlayerNumber.getCreator(uid, seats.getSize()) != client) return false;
         // A resend of the same player stays accepted.
         if (seats.getPlayer(slot) == id) return true;

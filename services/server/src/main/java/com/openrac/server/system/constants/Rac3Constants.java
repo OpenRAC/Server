@@ -28,7 +28,7 @@ public final class Rac3Constants {
     public static final int REVISION_SETTINGS_BYTES = 440;
     public static final int FULL_SETTINGS_BYTES = 444;
     public static final int WIDE_SETTINGS_BYTES = 740; // The half with the slots past eight, without a revision.
-    public static final int TALKING_BYTES = 8; // More in the same half of a room past sixteen: who is talking.
+    public static final int TALKING_BYTES = 8; // Added to that half past sixteen slots: who is talking.
     public static final int OBJECT_CLASS_OFFSET = 4;
     public static final int OBJECT_OWNER_OFFSET = 8;
     public static final int OBJECT_CREATOR_OFFSET = 12;

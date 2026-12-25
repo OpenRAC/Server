@@ -360,7 +360,7 @@ class Rac3RelayTests {
             Assertions.assertTrue(guard.accept(host, 0, settings));
             party.setState(MatchState.STARTED, false);
 
-            // The pair has slot 2, client 17 slot 18: neither fires as the other.
+            // Slot 2 is the pair's and slot 18 client 17's.
             Assertions.assertTrue(guard.accept(last, 0, shot(18)));
             Assertions.assertFalse(guard.accept(last, 0, shot(2)));
             Assertions.assertFalse(guard.accept(pair, 0, shot(18)));

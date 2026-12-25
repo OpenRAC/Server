@@ -31,7 +31,7 @@ public final class MessageLayout {
             case OBJECT -> ObjectLayout.isValid(message, width);
             // A release names one positive object id.
             case OBJECT_RELEASE -> size == Integer.BYTES && message.getNetworkInt(0) > 0;
-            // The second half of a wide settings object, with or without a revision.
+            // The settings' second half, with or without a revision.
             case OBJECT_WIDE -> (size == getWideSettingsBytes(width) || size == getWideSettingsBytes(width) + Integer.BYTES)
                     && message.getNetworkInt(0) > 0;
             case MATCH_END_WIDE -> isWideScores(message);
