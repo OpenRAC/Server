@@ -77,7 +77,7 @@ public class ChatController {
         }
 
         // One moderation decision covers legacy, quick and extended chat.
-        if (isMuted(sender, message.format())) {
+        if (isMuted(sender, message)) {
             sender.getRelay().getStats().reject(sender, "CHAT", "MUTED");
             refuse(sender, message);
             return;
@@ -214,7 +214,7 @@ public class ChatController {
         // Both have to be known by their cards.
         if (sender.isAway() || sender.getCard() == null || peer.getCard() == null) return false;
 
-        return !isMuted(sender, ChatFormat.TEXT) && !Social.isBlocked(sender, peer) && AdmissionRules.isAdmitted(sender) && AdmissionRules.isAdmitted(peer);
+        return !isMuted(sender, ChatFormat.TEXT, null) && !Social.isBlocked(sender, peer) && AdmissionRules.isAdmitted(sender) && AdmissionRules.isAdmitted(peer);
     }
 
     /**
@@ -230,12 +230,26 @@ public class ChatController {
 
     /**
      * @param sender A session.
-     * @param format How its line is written.
-     * @return Whether it may not say that: muted players say nothing, others only quick messages.
+     * @param message Its line.
+     * @return Whether it may not say that.
      */
 
-    private static boolean isMuted(Session sender, ChatFormat format) {
-        return sender.getAccess().isChatMuted() || format == ChatFormat.TEXT && ServerModeration.local.getTrust().isQuickOnly(sender.getPlayerKey());
+    private static boolean isMuted(Session sender, ChatMessage message) {
+        return isMuted(sender, message.format(), message.text());
+    }
+
+    /**
+     * @param sender A session.
+     * @param format How its line is written.
+     * @param text The typed text, or null.
+     * @return Whether it may not say that: muted players say nothing, new keys only quick messages.
+     */
+
+    private static boolean isMuted(Session sender, ChatFormat format, String text) {
+        if (sender.getAccess().isChatMuted()) return true;
+
+        // Presets the client sends as text count as quick messages.
+        return format == ChatFormat.TEXT && (text == null || !ChatConstants.QUICK_TEXTS.contains(text)) && ServerModeration.local.getTrust().isQuickOnly(sender.getPlayerKey());
     }
 
     /**

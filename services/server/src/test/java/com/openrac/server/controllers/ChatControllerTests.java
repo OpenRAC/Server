@@ -42,6 +42,9 @@ class ChatControllerTests extends ChatTestCase {
         Assertions.assertEquals(ChatRefusal.QUICK_ONLY.ordinal(), refusal.readUnsignedByte());
         refusal.readInt();
         Assertions.assertEquals(0, refusal.size());
+        sender.send(createChat(0, 0, "Nice shot!".getBytes(StandardCharsets.UTF_8)));
+        sender.receiveParty(Opcodes.Party.EVIDENCE);
+        Assertions.assertEquals(sender.id, sender.receive(Packets.CHAT2).readInt());
         sender.send(createChat(0, 1, new byte[]{1}));
         sender.receiveParty(Opcodes.Party.EVIDENCE);
         Assertions.assertEquals(sender.id, sender.receive(Packets.CHAT2).readInt());

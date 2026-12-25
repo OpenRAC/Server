@@ -2,6 +2,8 @@ package com.openrac.server.system.constants;
 
 import com.openrac.common.system.Environment;
 
+import java.util.Set;
+
 /**
  * Chat: the message size, the rates per connection and session, and the public rooms with what
  * they keep of the last lines.
@@ -17,6 +19,10 @@ public class ChatConstants {
     public static final int MAX_STACKED_MARKS = 4; // Accents on one letter; the game client keeps two.
     public static final int REFUSED_CHANNEL = 3; // Tells the sender why its line went nowhere.
     public static final int MAX_QUICK_MESSAGE = 7; // The last phrase every client has.
+
+    // The game client's newer presets, sent as text. A key limited to quick chat may send them.
+    public static final Set<String> QUICK_TEXTS = Set.of("Good luck, have fun", "Ready", "One more?", "I have the flag!",
+            "They have our flag!", "Take the nodes", "Nice shot!", "Get in!");
 
     // Code points that draw nothing or break a line.
     public static final int HANGUL_CHOSEONG_FILLER = 0x115F;

@@ -660,7 +660,10 @@ or individual teams get no team messages. There is no fallback to a wider audien
 
 Format 0 is 1 to 128 UTF-8 bytes, without a length prefix, control codes or line breaks. Format 1
 is one byte, localized by the recipient. IDs 0 to 7 mean Good game, Help, Attacking the base,
-Defend the base, Thanks, Sorry, Follow me and On my way. Message ids are nonzero and scoped
+Defend the base, Thanks, Sorry, Follow me and On my way. The game client sends its newer
+presets (Good luck, have fun; Ready; One more?; I have the flag!; They have our flag!; Take the
+nodes; Nice shot!; Get in!) as format 0 with exactly that text. A new key limited to quick
+messages may send those lines too. Message ids are nonzero and scoped
 to the sending session. Zero denotes a legacy CHAT translated to a party line. Party text
 alone also translates back to packet 2 for older recipients. Both encodings share a bucket
 of five sends and one refill per second. Lobby rooms keep at most twenty lines for two minutes in memory.
