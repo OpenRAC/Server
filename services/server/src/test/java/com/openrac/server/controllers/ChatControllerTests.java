@@ -30,12 +30,26 @@ class ChatControllerTests extends ChatTestCase {
         SessionController.get(sender.id).identify("Player", "e".repeat(64), "d".repeat(64), 12);
         sender.send(createWhisper(receiver.id));
         Assertions.assertEquals(0, sender.receive(Packets.WHISPER).readUnsignedByte());
+        Assertions.assertEquals(Opcodes.Ui.NOTICE.ordinal(), sender.receive(Packets.UI).readUnsignedByte());
         receiver.assertSilent();
         changeRoom(sender, 9);
         readRoster(receiver);
         sender.send(createChat(0, 1, new byte[]{1}));
         sender.receiveParty(Opcodes.Party.EVIDENCE);
         Assertions.assertEquals(sender.id, sender.receive(Packets.CHAT2).readInt());
+    }
+
+    @Test
+    @DisplayName("A new key hears once why its typed chat is refused")
+    void testChatHint() {
+        Client sender = enterRoom();
+        SessionController.get(sender.id).identify("Player", "e".repeat(64), "d".repeat(64), 12);
+        sender.send(createChat(0, 0, "Hello".getBytes(StandardCharsets.UTF_8)));
+        InputBuffer notice = sender.receive(Packets.UI);
+        Assertions.assertEquals(Opcodes.Ui.NOTICE.ordinal(), notice.readUnsignedByte());
+        Assertions.assertTrue(notice.readString().contains("0 of 3"));
+        sender.send(createChat(0, 0, "Hello".getBytes(StandardCharsets.UTF_8)));
+        sender.assertSilent();
     }
 
     @Test

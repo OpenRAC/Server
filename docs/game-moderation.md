@@ -24,7 +24,7 @@ refused attempts do not extend the lockout.
 
 The server checks the private allow and block sets before revealing admission details. It rechecks capacity, trust, device masks, password authorization and both fresh latency samples when the player takes a reserved seat. Highest ping is the sum of the two server-measured round trips. Missing or stale measurements prompt a retry. The region allows one open game per creator and `MAX_GAMES_PER_IP` per address (default four). All-away games expire at 120 seconds. A verified key shares a 750 ms interval across join paths.
 
-`MIN_CLIENT_PROTOCOL` and `MAX_CLIENT_PROTOCOL` bound the accepted relay version inclusively. The defaults 0 and 65535 retain legacy compatibility. Players in a game still need matching protocols. A new key is limited to quick chat until it completes `QUICK_CHAT_MATCHES` games here (default three). A qualifying game has at least two participants, a recognized map, at least 30 seconds of play and the player present at both ends.
+`MIN_CLIENT_PROTOCOL` and `MAX_CLIENT_PROTOCOL` bound the accepted relay version inclusively. The defaults 0 and 65535 retain legacy compatibility. Players in a game still need matching protocols. A new key is limited to quick chat until it completes `QUICK_CHAT_MATCHES` games here (default three). The first refused line of a session brings a notice with the games finished and needed. A qualifying game has at least two participants, a recognized map, at least 30 seconds of play and the player present at both ends.
 
 ## Voice restrictions
 

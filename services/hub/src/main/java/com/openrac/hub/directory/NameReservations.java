@@ -78,6 +78,9 @@ public final class NameReservations {
      */
 
     public NameStatus getStatus(String name, String root, long now) {
+        // Lists show these to tell accounts without a name apart.
+        if (Names.isUnnamedLabel(name)) return NameStatus.INVALID;
+
         // Password accounts stay reserved until the one-time migration.
         if (unbound.containsKey(Names.getSkeleton(name))) return accounts.find(name) == null ? NameStatus.CLOSE : NameStatus.TAKEN;
 

@@ -14,6 +14,7 @@ import com.openrac.hub.PlayerFixture;
 
 import java.security.GeneralSecurityException;
 import java.time.Instant;
+import java.util.Locale;
 import java.util.Set;
 
 /**
@@ -46,6 +47,19 @@ public class DirectoryTests extends PlayerFixture {
             submit(RENAME_NICK, 2592005);
 
             Assertions.assertEquals("Nick", log.getProfile(root).name());
+        }
+
+        @Test
+        @DisplayName("An account without a name shows as a player, and nobody may claim that label")
+        public void testUnnamed() {
+            submit(START, 1);
+
+            String label = log.getProfile(root).getDisplayName();
+
+            Assertions.assertEquals("Player #" + root.substring(0, 4).toUpperCase(Locale.ROOT), label);
+            Assertions.assertEquals("invalid", check(label, "", 2));
+            Assertions.assertEquals("invalid", check("P1ayer #1", "", 2));
+            Assertions.assertEquals("free", check("Player One", "", 2));
         }
 
         @Test
