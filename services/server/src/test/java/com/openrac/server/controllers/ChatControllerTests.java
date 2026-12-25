@@ -10,8 +10,10 @@ import com.openrac.common.net.packets.model.InputBuffer;
 import com.openrac.common.net.packets.model.OutgoingPacket;
 import com.openrac.common.net.packets.out.ChatPacket;
 import com.openrac.common.net.packets.out.PartyPacket;
+import com.openrac.common.net.packets.values.ChatRefusal;
 import com.openrac.common.utils.Clock;
 import com.openrac.server.Client;
+import com.openrac.server.system.constants.ChatConstants;
 
 import java.nio.charset.StandardCharsets;
 
@@ -33,6 +35,13 @@ class ChatControllerTests extends ChatTestCase {
         receiver.assertSilent();
         changeRoom(sender, 9);
         readRoster(receiver);
+        sender.send(createChat(0, 0, "hi".getBytes(StandardCharsets.UTF_8)));
+        InputBuffer refusal = sender.receive(Packets.CHAT2);
+        Assertions.assertEquals(sender.id, refusal.readInt());
+        Assertions.assertEquals(ChatConstants.REFUSED_CHANNEL, refusal.readUnsignedByte());
+        Assertions.assertEquals(ChatRefusal.QUICK_ONLY.ordinal(), refusal.readUnsignedByte());
+        refusal.readInt();
+        Assertions.assertEquals(0, refusal.size());
         sender.send(createChat(0, 1, new byte[]{1}));
         sender.receiveParty(Opcodes.Party.EVIDENCE);
         Assertions.assertEquals(sender.id, sender.receive(Packets.CHAT2).readInt());

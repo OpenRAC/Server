@@ -666,6 +666,14 @@ alone also translates back to packet 2 for older recipients. Both encodings shar
 of five sends and one refill per second. Lobby rooms keep at most twenty lines for two minutes in memory.
 Operational logs exclude message bodies.
 
+Format 0 also needs one drawn character and at most four accents in a row. Code points newer
+than the server's Java count as drawn. A line that breaks these rules closes the connection.
+
+A line the sender may not send goes nowhere. If it had a nonzero id and the sender has a card,
+the server answers with CHAT2 channel 3: the sender's own session, channel 3, reason u8 (0 muted,
+1 quick messages only until enough finished games), the line's id and no body. Clients that do
+not know channel 3 drop it.
+
 Card fields in order are platform u8 (Windows 0, Linux 1, macOS 2, Android 3, other 4),
 other-platform string (1 to 16 printable ASCII bytes for other, empty otherwise), input u8
 (Xbox 0, PlayStation 1, Switch 2, other pad 3, keyboard and mouse 4, touch 5), version

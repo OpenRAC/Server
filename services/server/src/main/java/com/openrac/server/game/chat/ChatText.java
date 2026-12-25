@@ -15,7 +15,36 @@ public final class ChatText {
      */
 
     public static boolean isDisplayable(String text) {
-        return text.codePoints().noneMatch(TextUtils::isControl) && text.codePoints().anyMatch(ChatText::isBase);
+        return text.codePoints().noneMatch(TextUtils::isControl) && text.codePoints().anyMatch(ChatText::isBase) && !isStacked(text);
+    }
+
+    /**
+     * @param text A chat line as it was decoded.
+     * @return Whether marks pile up on one letter, which only draws over the lines around it.
+     */
+
+    private static boolean isStacked(String text) {
+        int run = 0;
+
+        for (int codePoint : text.codePoints().toArray()) {
+            run = isMark(codePoint) ? run + 1 : 0;
+
+            if (run > ChatConstants.MAX_STACKED_MARKS) return true;
+        }
+
+        return false;
+    }
+
+    /**
+     * @param codePoint A code point.
+     * @return Whether it is drawn on the letter before it.
+     */
+
+    private static boolean isMark(int codePoint) {
+        return switch (Character.getType(codePoint)) {
+            case Character.NON_SPACING_MARK, Character.COMBINING_SPACING_MARK, Character.ENCLOSING_MARK -> true;
+            default -> false;
+        };
     }
 
     /**
@@ -33,8 +62,9 @@ public final class ChatText {
                  ChatConstants.HANGUL_FILLER, ChatConstants.HALFWIDTH_HANGUL_FILLER -> false;
 
             default -> switch (Character.getType(codePoint)) {
-                // Marks and unassigned code points draw nothing on their own.
-                case Character.NON_SPACING_MARK, Character.COMBINING_SPACING_MARK, Character.ENCLOSING_MARK, Character.UNASSIGNED -> false;
+                // Marks draw nothing on their own. Code points newer than this Java, such as the
+                // latest emoji, still draw a box or a question mark on the client.
+                case Character.NON_SPACING_MARK, Character.COMBINING_SPACING_MARK, Character.ENCLOSING_MARK -> false;
                 default -> true;
             };
         };

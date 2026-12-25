@@ -14,6 +14,8 @@ public class ChatConstants {
     public static final int CHAT_BURST = Environment.getInt("CHAT_BURST", 5);
     public static final int CHAT_PER_SECOND = Environment.getInt("CHAT_PER_SECOND", 1);
 
+    public static final int MAX_STACKED_MARKS = 4; // Accents on one letter; the game client keeps two.
+    public static final int REFUSED_CHANNEL = 3; // Tells the sender why its line went nowhere.
     public static final int MAX_QUICK_MESSAGE = 7; // The last phrase every client has.
 
     // Code points that draw nothing or break a line.

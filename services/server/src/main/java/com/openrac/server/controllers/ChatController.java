@@ -8,6 +8,7 @@ import com.openrac.common.net.packets.out.ChatPacket;
 import com.openrac.common.net.packets.out.ErrorPacket;
 import com.openrac.common.net.packets.values.ChatChannel;
 import com.openrac.common.net.packets.values.ChatFormat;
+import com.openrac.common.net.packets.values.ChatRefusal;
 import com.openrac.common.utils.logger.Log;
 import com.openrac.server.game.chat.ChatMessage;
 import com.openrac.server.game.chat.Social;
@@ -78,6 +79,7 @@ public class ChatController {
         // One moderation decision covers legacy, quick and extended chat.
         if (isMuted(sender, message.format())) {
             sender.getRelay().getStats().reject(sender, "CHAT", "MUTED");
+            refuse(sender, message);
             return;
         }
 
@@ -158,6 +160,34 @@ public class ChatController {
             peer.send(line);
             sender.send(line);
         }
+    }
+
+    /**
+     * Tells a client with a card why nobody saw its line, so it can say so. Older clients skip
+     * the unknown channel.
+     * @param sender The session that wrote the line.
+     * @param message The line.
+     */
+
+    private static void refuse(Session sender, ChatMessage message) {
+        if (message.id() == 0 || sender.getCard() == null) return;
+
+        OutgoingPacket refusal = new OutgoingPacket(Packets.CHAT2.ordinal());
+
+        refusal.writeInt(sender.getId());
+        refusal.writeUnsignedByte(ChatConstants.REFUSED_CHANNEL);
+        refusal.writeUnsignedByte(getRefusal(sender).ordinal());
+        refusal.writeInt(message.id());
+        sender.send(refusal);
+    }
+
+    /**
+     * @param sender A session whose line was refused.
+     * @return Why: a mute, or too few finished games for typed text.
+     */
+
+    private static ChatRefusal getRefusal(Session sender) {
+        return sender.getAccess().isChatMuted() ? ChatRefusal.MUTED : ChatRefusal.QUICK_ONLY;
     }
 
     /**

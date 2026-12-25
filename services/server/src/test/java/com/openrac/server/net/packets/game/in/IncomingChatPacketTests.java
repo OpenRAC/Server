@@ -77,6 +77,14 @@ class IncomingChatPacketTests extends ChatTestCase {
     }
 
     @Test
+    @DisplayName("Letters newer than this Java count as text, piled accents do not")
+    void testShapes() {
+        Assertions.assertNotNull(IncomingChatPacket.readText(new InputBuffer("\u0378".getBytes(StandardCharsets.UTF_8)), 1));
+        Assertions.assertNotNull(IncomingChatPacket.readText(new InputBuffer(("a" + "\u0301".repeat(4)).getBytes(StandardCharsets.UTF_8)), 1));
+        Assertions.assertNull(IncomingChatPacket.readText(new InputBuffer(("a" + "\u0301".repeat(5)).getBytes(StandardCharsets.UTF_8)), 1));
+    }
+
+    @Test
     @DisplayName("The size limit counts UTF-8 bytes")
     void testWireLimit() {
         Client client = joinLobby();
