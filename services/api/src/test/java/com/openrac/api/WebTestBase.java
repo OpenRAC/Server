@@ -28,6 +28,7 @@ import com.openrac.hub.database.HubStorage;
 import com.openrac.hub.database.MemoryHubStorage;
 import com.openrac.hub.directory.Directory;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.util.List;
 import java.util.Map;
@@ -161,8 +162,19 @@ public abstract class WebTestBase {
      */
 
     protected String createStaffSession(long account) {
+        return createStaffSession(account, false);
+    }
+
+    /**
+     * Opens a staff session without its sign-in.
+     * @param account An account with a role.
+     * @param launcher Whether the launcher's key signed for it.
+     * @return Its Authorization header.
+     */
+
+    protected String createStaffSession(long account, boolean launcher) {
         String token = Secrets.createToken();
-        new StaffSessionDao(storage.getSql()).insert(PlayerKeys.hash(token), account, System.currentTimeMillis());
+        new StaffSessionDao(storage.getSql()).insert(PlayerKeys.hash(token), account, launcher, System.currentTimeMillis());
         return "Bearer " + token;
     }
 
@@ -180,6 +192,21 @@ public abstract class WebTestBase {
 
     protected void bindClank() {
         TestIdentity.clank().bind(directory, password, now);
+    }
+
+    /**
+     * Signs this browser in with Nick's key.
+     */
+
+    protected void signInByLauncher() {
+        JsonObject start = post("login/launcher", Map.of());
+        TestIdentity identity = TestIdentity.nick();
+        String ask = "web:" + start.get("code").getAsString();
+        String fields = ":" + identity.getRoot() + ":" + identity.device().publicKey();
+        String signature = identity.device().sign((directory.request(ask, "", now) + fields).getBytes(StandardCharsets.UTF_8));
+        directory.request(ask + fields + ":" + signature, "", now);
+        bearer = "Bearer " + start.get("pollToken").getAsString();
+        bearer = "Bearer " + get("login/launcher/" + start.get("id").getAsString()).get("token").getAsString();
     }
 
     /**

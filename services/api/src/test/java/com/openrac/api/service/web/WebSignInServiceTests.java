@@ -44,10 +44,10 @@ class WebSignInServiceTests extends WebTestBase {
     }
 
     @Test
-    @DisplayName("A successful login renews an unbound name for 60 days and expiry leaves no hold")
+    @DisplayName("A successful login renews an unbound name for 30 days and expiry leaves no hold")
     void testIdleNames() {
         register("River");
-        Instant deadline = Instant.ofEpochSecond(now + 60L * 86400);
+        Instant deadline = Instant.ofEpochSecond(now + 30L * 86400);
         Assertions.assertEquals(deadline, Instant.parse(get("me").get("nameReservedUntil").getAsString()));
         now += 86400;
         post("login", Map.of("name", "River", "password", password));

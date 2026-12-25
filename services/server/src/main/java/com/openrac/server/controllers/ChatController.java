@@ -3,6 +3,8 @@ package com.openrac.server.controllers;
 import com.openrac.common.net.packets.Opcodes;
 import com.openrac.common.net.packets.Packets;
 import com.openrac.common.net.packets.model.OutgoingPacket;
+import com.openrac.common.net.packets.model.admin.NoticeKind;
+import com.openrac.common.net.packets.model.admin.ServerNotice;
 import com.openrac.common.net.packets.model.moderation.ReportEvidence;
 import com.openrac.common.net.packets.out.ChatPacket;
 import com.openrac.common.net.packets.out.ErrorPacket;
@@ -13,11 +15,13 @@ import com.openrac.common.utils.logger.Log;
 import com.openrac.server.game.chat.ChatMessage;
 import com.openrac.server.game.chat.Social;
 import com.openrac.server.game.moderation.ServerModeration;
+import com.openrac.server.game.moderation.SubjectKeys;
 import com.openrac.server.game.party.AdmissionRules;
 import com.openrac.server.game.party.Party;
 import com.openrac.server.game.session.Session;
 import com.openrac.server.game.session.SessionMetrics.Counter;
 import com.openrac.server.system.constants.ChatConstants;
+import com.openrac.server.system.constants.ModerationConstants;
 
 import java.util.List;
 
@@ -82,6 +86,8 @@ public class ChatController {
         if (refusal != null) {
             sender.getRelay().getStats().reject(sender, "CHAT", "MUTED");
             refuse(sender, message, refusal);
+            explain(sender);
+
             return;
         }
 
@@ -144,6 +150,7 @@ public class ChatController {
 
                 gone.writeInt(target);
                 sender.send(gone);
+                explain(sender);
 
                 return;
             }
@@ -183,6 +190,25 @@ public class ChatController {
         refusal.writeUnsignedByte(reason.ordinal());
         refusal.writeInt(message.id());
         sender.send(refusal);
+    }
+
+    /**
+     * Tells a new player, once a session, why typed chat did not go out.
+     * @param sender The session that wrote the line.
+     */
+
+    private static void explain(Session sender) {
+        // A sanction announced itself when it began.
+        if (sender.getAccess().isChatMuted() || !isQuickOnly(sender)) return;
+
+        // A box after every line would be worse than silence.
+        if (!sender.getSocial().takeChatHint()) return;
+
+        int matches = ServerModeration.local.getTrust().getRecord(SubjectKeys.ofKey(sender.getPlayerKey())).matches();
+        String progress = matches + " of " + ModerationConstants.QUICK_CHAT_MATCHES;
+
+        NoticeController.send(sender, new ServerNotice(NoticeKind.INFO,
+                "You cannot type in chat yet. Finished games on this server: " + progress + ". Quick messages work now.", ""));
     }
 
     /**
@@ -237,7 +263,16 @@ public class ChatController {
         // Presets the client sends as text count as quick messages.
         boolean typed = format == ChatFormat.TEXT && (text == null || !ChatConstants.QUICK_TEXTS.contains(text));
 
-        return typed && ServerModeration.local.getTrust().isQuickOnly(sender.getPlayerKey()) ? ChatRefusal.QUICK_ONLY : null;
+        return typed && isQuickOnly(sender) ? ChatRefusal.QUICK_ONLY : null;
+    }
+
+    /**
+     * @param sender A session.
+     * @return Whether it still has to finish games before it may type.
+     */
+
+    private static boolean isQuickOnly(Session sender) {
+        return ServerModeration.local.getTrust().isQuickOnly(sender.getPlayerKey());
     }
 
     /**

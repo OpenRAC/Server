@@ -43,7 +43,7 @@ to ISO-8601. The hub loads active policy before accepting connections.
 |---|---|
 | `admin_roles` | Account, role, grant time and optional legacy admin-only bcrypt hash |
 | `admin_totp`, `admin_recovery_codes` | AES-GCM sealed seed, last accepted step and one SHA-256 digest per high-entropy recovery code |
-| `admin_sessions` | Token digest, account, issue and last-use times. Revoking a role cascades to sessions |
+| `admin_sessions` | Token digest, account, issue and last-use times, and whether the launcher signed. Revoking a role cascades to sessions |
 | `admin_audit` | Permanent actor, action, target, reason, result, peer and timestamp. V6 rejects update, delete and truncate even for empty selections |
 | `bans`, `mutes`, `player_notes` | Subject, actor, issue, expiry or revocation, affected channels and operator text |
 | `admin_settings` | Single configuration row. Row locks serialize role and policy changes |
@@ -96,7 +96,7 @@ The signed name journal and retained match records have their own lifetime.
 
 V69 restores successful website sign-in times from the audit for unbound
 accounts and indexes reservations for a bounded scan. The hub checks at
-most 32 accounts per minute. The cutoff is 60 days after `last_login` or
+most 32 accounts per minute. The cutoff is 30 days after `last_login` or
 `created_at`. Only accounts with a website verifier and neither a legacy
 password nor a key qualify. Signed history protects all bindings and clan
 members. Staff assignments, results, bans and targeted sanctions also

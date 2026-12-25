@@ -116,7 +116,8 @@ Unmigrated names stay reserved. Existing legacy collisions need operator review.
 A linked device can `link` another device with a current code, `revoke` another
 device, `claim` a name, `delete` the account or `cancel` a pending recovery.
 The device limit is 16. The old name stays reserved for 30 days on a rename
-or deletion. The owner may undo a rename once during its 30-day interval.
+or deletion. `revoke`, `recover` and a finished delayed recovery end every website and
+staff session of the account. The owner may undo a rename once during its 30-day interval.
 An administrator in `NAMES_ADMINS` can sign `remove` with a public hex-encoded
 reason of 1 to 128 printable characters. This forces a rename and preserves
 the account. Reserve old moderator keys for historical verification.
@@ -220,6 +221,9 @@ the registered TLS connection, then follows the tail. The region checks the
 pinned signature, sequence, current claims and device approvals before commit.
 A lost transfer retries on reconnect or the next poll. Older hubs use full
 replay. A local `NAMES_SNAPSHOT` can still seed the index offline.
+
+A player can get a name, or change it, while connected. The region then renames
+the session and sends the lobby and party rosters again. No new login is needed.
 
 The hub exports UTC monthly files under `NAMES_EXPORT` hourly, with one
 signed checkpoint per month. Checkpoints include the latest owner claim,

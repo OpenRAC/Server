@@ -21,6 +21,16 @@ public final class ReplicaController {
     // Closed channels leave the group on their own.
     private static final ChannelGroup subscribers = new DefaultChannelGroup(GlobalEventExecutor.INSTANCE);
 
+    private static volatile Runnable listener = () -> {}; // A game server in this process, which shares the log.
+
+    /**
+     * @param listener Runs after each change of the log.
+     */
+
+    public static void setListener(Runnable listener) {
+        ReplicaController.listener = listener;
+    }
+
     /**
      * Sends the entries after a server's last one, and tells it about later ones.
      * @param channel Registered game server.
@@ -73,5 +83,6 @@ public final class ReplicaController {
 
     public static void announceChange() {
         subscribers.writeAndFlush(new HubPacket(Opcodes.Hub.NAMES_CHANGED));
+        listener.run();
     }
 }

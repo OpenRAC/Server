@@ -4,6 +4,8 @@ import com.openrac.common.net.tls.ServerTls;
 import com.openrac.common.system.constants.NetworkConstants;
 import com.openrac.common.utils.auth.ServerKeys;
 import com.openrac.hub.Engine;
+import com.openrac.hub.controllers.ReplicaController;
+import com.openrac.server.game.session.NameFeed;
 import com.openrac.server.game.session.NameReplica;
 import com.openrac.server.system.constants.Constants;
 
@@ -27,6 +29,7 @@ final class EmbeddedHub {
 
         engine = new Engine(authority);
         engine.trustLocal(ServerKeys.resolve(region.getIdentity()).publicKey());
+        ReplicaController.setListener(NameFeed::announce);
         engine.start(host, NetworkConstants.HUB_PORT);
     }
 

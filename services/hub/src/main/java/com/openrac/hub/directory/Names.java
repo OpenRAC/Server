@@ -40,6 +40,16 @@ public final class Names {
     }
 
     /**
+     * New claims alone check this, so a name taken earlier still loads.
+     * @param name A proposed public name.
+     * @return Whether it reads like the label of an account without a name.
+     */
+
+    static boolean isUnnamedLabel(String name) {
+        return getSkeleton(name).startsWith(getSkeleton("Player #"));
+    }
+
+    /**
      * @param name A proposed public name.
      * @return Whether it fits and cannot imitate a service.
      */

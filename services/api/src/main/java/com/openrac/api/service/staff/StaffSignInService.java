@@ -1,6 +1,7 @@
 package com.openrac.api.service.staff;
 
 import com.openrac.api.model.auth.SignInCaller;
+import com.openrac.api.model.auth.WebSession;
 import com.openrac.api.model.message.staff.ChallengeResponse;
 import com.openrac.api.model.message.staff.SessionTokenResponse;
 import com.openrac.api.model.request.SignInCodeRequest;
@@ -18,6 +19,7 @@ import com.openrac.common.database.players.PlayerRow;
 import com.openrac.common.database.staff.StaffCredentialRow;
 import com.openrac.common.database.staff.StaffDao;
 import com.openrac.common.database.staff.TwoFactorDao;
+import com.openrac.common.database.web.WebSessionDao;
 import com.openrac.common.utils.auth.PlayerKeys;
 import com.openrac.common.utils.auth.ServerKey;
 
@@ -29,7 +31,7 @@ import java.util.function.Function;
 
 /**
  * Signs operators in. A password, or a website session, only buys a challenge that an authenticator
- * has to answer from the same address.
+ * has to answer from the same address. Once a key holds the account, only a launcher sign-in does.
  */
 
 public final class StaffSignInService {
@@ -72,31 +74,35 @@ public final class StaffSignInService {
             limiter.fail(address, account);
             throw ApiException.unauthorized();
         }
+        requireLauncher(operator, false);
+
         return transaction -> {
             StaffCredentialRow current = findOperator(transaction, request.username());
             // The role or password may have changed while hashing.
             if (current == null || !getFingerprint(current).equals(getFingerprint(operator))) throw ApiException.unauthorized();
 
-            return issueChallenge(current, caller);
+            return issueChallenge(current, caller, null);
         };
     }
 
     /**
      * Takes a website session instead of the password.
      * @param sql The request's transaction.
-     * @param account The session's account.
+     * @param session The website session.
      * @param caller Who asks.
      * @return The challenge.
      */
 
-    public ChallengeResponse begin(Sql sql, long account, SignInCaller caller) {
+    public ChallengeResponse begin(Sql sql, WebSession session, SignInCaller caller) {
+        long account = session.account();
         limiter.countWebsite(account);
         PlayerRow player = new PlayerDao(sql).find(account);
         StaffCredentialRow operator = player == null ? null : findOperator(sql, player.name());
         // Most players hold no role.
         if (operator == null || operator.account() != account) throw ApiException.unauthorized();
 
-        return issueChallenge(operator, caller);
+        requireLauncher(operator, session.isLauncher());
+        return issueChallenge(operator, caller, session.isLauncher() ? session.tokenHash() : null);
     }
 
     /**
@@ -123,6 +129,8 @@ public final class StaffSignInService {
 
             // Changing a role or password ends every sign-in under way.
             if (operator == null || !Secrets.isEqual(challenge.fingerprint(), getFingerprint(operator))) throw ApiException.unauthorized();
+            // So does ending the website session it came from.
+            if (challenge.isLauncher() && new WebSessionDao(sql).find(challenge.website(), clock.millis()) == null) throw ApiException.unauthorized();
 
             SessionTokenResponse session = checkCode(sql, operator, challenge, request.code(), enrolling);
             limiter.forgive(account);
@@ -165,14 +173,25 @@ public final class StaffSignInService {
 
     /**
      * @param operator An operator who proved the first factor.
+     * @param launcher Whether the launcher's key signed for it.
+     */
+
+    private static void requireLauncher(StaffCredentialRow operator, boolean launcher) {
+        // A stolen password must not open a key's account.
+        if (operator.playerKey() != null && !launcher) throw new ApiException(409, "LAUNCHER_REQUIRED", "Sign in on the website with your launcher.");
+    }
+
+    /**
+     * @param operator An operator who proved the first factor.
      * @param caller Who asks.
+     * @param website The hashed token of the launcher's website session, or null after a password.
      * @return The challenge, with a new authenticator's seed when there is none yet.
      */
 
-    private ChallengeResponse issueChallenge(StaffCredentialRow operator, SignInCaller caller) {
+    private ChallengeResponse issueChallenge(StaffCredentialRow operator, SignInCaller caller, String website) {
         String token = Secrets.createToken();
         byte[] seed = operator.sealedSeed() == null ? Secrets.createBytes(AuthConstants.SEED_BYTES) : null;
-        challenges.put(PlayerKeys.hash(token), new Challenge(operator.name(), getFingerprint(operator), caller.ip(), seed), clock.millis());
+        challenges.put(PlayerKeys.hash(token), new Challenge(operator.name(), getFingerprint(operator), caller.ip(), website, seed), clock.millis());
         if (seed == null) return new ChallengeResponse("totp_required", token, null);
 
         return new ChallengeResponse("totp_setup_required", token, AuthenticatorCodes.createSetupUri(operator.name(), seed));
@@ -191,25 +210,26 @@ public final class StaffSignInService {
         boolean enrolled = operator.sealedSeed() != null;
         // Nobody can replace a working authenticator by enrolling again.
         if (enrolling == enrolled || enrolling == (challenge.seed() == null)) throw ApiException.unauthorized();
-        if (enrolling) return enroll(sql, operator, challenge.seed(), code);
+        if (enrolling) return enroll(sql, operator, challenge, code);
 
         if (code.matches(AuthConstants.RECOVERY_CODE_PATTERN)) spendRecoveryCode(sql, operator.account(), code);
         else {
             byte[] seed = seeds.open(operator.account(), operator.sealedSeed());
             new TwoFactorDao(sql).updateStep(operator.account(), findStep(seed, code, operator.lastStep()));
         }
-        return sessions.start(sql, operator.account(), List.of());
+        return sessions.start(sql, operator.account(), challenge.isLauncher(), List.of());
     }
 
     /**
      * @param sql The request's transaction.
      * @param operator An operator without an authenticator.
-     * @param seed The seed the challenge offered.
+     * @param challenge The challenge, which offered the seed.
      * @param code A code made from it.
      * @return The session, with the recovery codes that are shown only now.
      */
 
-    private SessionTokenResponse enroll(Sql sql, StaffCredentialRow operator, byte[] seed, String code) {
+    private SessionTokenResponse enroll(Sql sql, StaffCredentialRow operator, Challenge challenge, String code) {
+        byte[] seed = challenge.seed();
         TwoFactorDao factors = new TwoFactorDao(sql);
         factors.insert(operator.account(), seeds.seal(operator.account(), seed), findStep(seed, code, operator.lastStep()));
         List<String> recoveryCodes = new ArrayList<>();
@@ -218,7 +238,7 @@ public final class StaffSignInService {
             factors.insertRecoveryCode(operator.account(), PlayerKeys.hash(recoveryCode));
             recoveryCodes.add(recoveryCode);
         }
-        return sessions.start(sql, operator.account(), recoveryCodes);
+        return sessions.start(sql, operator.account(), challenge.isLauncher(), recoveryCodes);
     }
 
     /**
@@ -268,8 +288,17 @@ public final class StaffSignInService {
      * @param username The operator's name.
      * @param fingerprint Its credentials when the first factor passed.
      * @param ip Where the sign-in began.
+     * @param website The hashed token of the launcher's website session, or null after a password.
      * @param seed The new authenticator's seed, or null when one is enrolled.
      */
 
-    private record Challenge(String username, String fingerprint, String ip, byte[] seed) {}
+    private record Challenge(String username, String fingerprint, String ip, String website, byte[] seed) {
+        /**
+         * @return Whether the launcher's key signed for it.
+         */
+
+        boolean isLauncher() {
+            return website != null;
+        }
+    }
 }

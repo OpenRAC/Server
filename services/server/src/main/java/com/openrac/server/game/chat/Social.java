@@ -28,6 +28,7 @@ public final class Social {
     private int lastRoom;
     private long probeMark; // The clock sample on its way through the host, 0 for none.
     private int probeHost;
+    private boolean hinted; // It was told why its typed chat is refused.
 
     /**
      * @param session A player's session id.
@@ -88,6 +89,18 @@ public final class Social {
 
     public boolean takeProbe() {
         return probeLimit.take();
+    }
+
+    /**
+     * @return Whether the player has yet to hear why its typed chat is refused, true once.
+     */
+
+    public boolean takeChatHint() {
+        boolean first = !hinted;
+
+        hinted = true;
+
+        return first;
     }
 
     /**

@@ -71,7 +71,7 @@ public final class StaffSignInController implements Controller {
     private MessageResponse handleWebsiteLogin(ApiContext context) {
         context.getBody().requireOnly();
         String token = BearerTokens.read(context.getRequest().getAuthorization());
-        return signIns.begin(context.getSql(), players.resolve(context.getSql(), token).account(), getCaller(context));
+        return signIns.begin(context.getSql(), players.resolve(context.getSql(), token), getCaller(context));
     }
 
     /**

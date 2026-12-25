@@ -18,6 +18,7 @@ import com.openrac.api.net.http.ApiResponse;
 import com.openrac.api.utils.JsonUtils;
 import com.openrac.api.utils.auth.Secrets;
 import com.openrac.api.worker.BanListWorker;
+import com.openrac.common.database.staff.StaffSessionDao;
 import com.openrac.common.moderation.BanList;
 import com.openrac.common.moderation.BanListFetcher;
 import com.openrac.common.moderation.BanListSubscriptions;
@@ -57,7 +58,7 @@ class BanListControllerTests {
         storage = new Storage("", "", "");
         StaffGrants.grant(storage, 1, Role.OWNER);
         long now = System.currentTimeMillis();
-        storage.getSql().update("INSERT INTO admin_sessions VALUES (?, 1, ?, ?)", PlayerKeys.hash(token), now, now);
+        new StaffSessionDao(storage.getSql()).insert(PlayerKeys.hash(token), 1, false, now);
         api = new TestApi(storage, signer, hub, Clock.systemUTC());
         poller = new BanListWorker(storage, api.getServices().getNetworkServices().getPolicy());
     }

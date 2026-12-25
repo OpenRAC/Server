@@ -1,8 +1,8 @@
 package com.openrac.api.service.history;
 
 import com.openrac.api.model.message.players.IdentityEntryResponse;
-import com.openrac.api.system.constants.IdentityLogConstants;
 import com.openrac.api.utils.TimeUtils;
+import com.openrac.common.system.constants.IdentityLogConstants;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;

@@ -4,6 +4,7 @@ import com.openrac.api.net.hub.HubClient;
 import com.openrac.api.system.constants.HubConstants;
 import com.openrac.common.database.Sql;
 import com.openrac.common.database.accounts.StoredAccount;
+import com.openrac.common.database.identity.IdentitySessions;
 import com.openrac.common.database.memory.HubMemory;
 import com.openrac.common.database.players.PlayerRow;
 import com.openrac.common.net.packets.model.players.DirectoryPlayer;
@@ -21,6 +22,7 @@ import java.util.Set;
 
 final class AccountMirror {
     private final AccountMirrorDao accounts;
+    private final IdentitySessions sessions;
     private final HubMemory localHub; // Null when the hub runs elsewhere.
     private final Set<Long> mirrored = new HashSet<>();
     private HubClient remoteHub; // Null while the hub runs in this process.
@@ -35,6 +37,7 @@ final class AccountMirror {
 
     AccountMirror(Sql sql, HubMemory localHub) {
         accounts = new AccountMirrorDao(sql);
+        sessions = new IdentitySessions(sql);
         this.localHub = localHub;
     }
 
@@ -114,6 +117,7 @@ final class AccountMirror {
     private void append(List<String> log) {
         while (entries < log.size()) {
             accounts.insertEntry(entries + 1, log.get(entries));
+            sessions.follow(log.get(entries));
             entries++;
         }
     }

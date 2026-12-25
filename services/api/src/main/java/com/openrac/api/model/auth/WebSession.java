@@ -1,5 +1,7 @@
 package com.openrac.api.model.auth;
 
+import com.openrac.common.model.web.SignInMethod;
+
 /**
  * The player behind a website session.
  * @param account The account, zero for a visitor.
@@ -25,5 +27,13 @@ public record WebSession(long account, String tokenHash, String method, long iss
 
     public boolean isVisitor() {
         return account == 0;
+    }
+
+    /**
+     * @return Whether the launcher's key signed for it.
+     */
+
+    public boolean isLauncher() {
+        return method.equals(SignInMethod.LAUNCHER.getLabel());
     }
 }

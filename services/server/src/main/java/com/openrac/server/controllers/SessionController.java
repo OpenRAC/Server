@@ -2,13 +2,17 @@ package com.openrac.server.controllers;
 
 import com.openrac.common.net.packets.out.TimePacket;
 import com.openrac.common.utils.auth.LoginProof;
+import com.openrac.common.utils.logger.Log;
 import com.openrac.hub.directory.Profile;
+import com.openrac.server.game.party.Party;
 import com.openrac.server.game.party.ScorePings;
+import com.openrac.server.game.session.NameReplica;
 import com.openrac.server.game.session.Session;
 
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -63,7 +67,47 @@ public class SessionController {
             other.close();
         }
 
-        session.identify(getLabel(profile), profile.root(), proof.install(), profile.id());
+        // The directory may have named the account while the login was checked.
+        Profile latest = NameReplica.getLog().getProfile(profile.root());
+
+        session.identify(getLabel(latest == null ? profile : latest), profile.root(), proof.install(), profile.id());
+
+        return true;
+    }
+
+    /**
+     * Gives players the names the directory has for them now. An account can get its name after its
+     * player logged in, or this server can learn it late. The rosters then show it to everybody.
+     */
+
+    public static void refreshNames() {
+        List<Session> renamed = getSessions().stream().filter(SessionController::rename).toList();
+
+        // Most changes are about players who are not here.
+        if (renamed.isEmpty()) return;
+
+        synchronized (PartyController.class) {
+            renamed.stream().map(Session::getParty).filter(Objects::nonNull).distinct().forEach(Party::publishRoster);
+            renamed.stream().filter(session -> session.getParty() == null).map(LobbyController::getMembers).distinct()
+                    .forEach(members -> RosterController.publish(null, members));
+        }
+    }
+
+    /**
+     * Takes the class monitor, so a login cannot write an older name afterwards.
+     * @param session A session.
+     * @return Whether its account has another name than the session had.
+     */
+
+    private static synchronized boolean rename(Session session) {
+        // A guest has no account.
+        Profile profile = session.getPlayerKey().isEmpty() ? null : NameReplica.getLog().getProfile(session.getPlayerKey());
+
+        // Without an entry the key's tag is all there is.
+        if (profile == null || getLabel(profile).equals(session.getName())) return false;
+
+        session.identify(getLabel(profile), session.getPlayerKey(), session.getInstallId(), session.getAccountId());
+        Log.info("Session " + session.getId() + " is now called " + session.getName());
 
         return true;
     }

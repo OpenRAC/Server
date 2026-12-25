@@ -301,6 +301,59 @@ class LoginControllerTests {
         }
 
         @Test
+        @DisplayName("A name claimed after the login reaches the session and its roster")
+        void testLateName() throws Exception {
+            String records = new String(getClass().getResourceAsStream("/public-records.txt").readAllBytes(), StandardCharsets.UTF_8);
+            String tag = " #" + root.substring(0, 4).toUpperCase(Locale.ROOT);
+
+            // This directory knows the key, but no name yet.
+            AccountController.setStorage(new MemoryHubStorage());
+            DirectoryController.load(ServerKeys.current());
+            DirectoryController.getDirectory().request("apply:" + records.lines().findFirst().orElseThrow(), "", 100);
+
+            Client player = new Client();
+
+            try {
+                player.send(new HelloPacket("1", "Nick", CapabilityConstants.CLIENT_KEYS | CapabilityConstants.CLIENT_CHAT));
+                player.readGreeting();
+                player.send(new AccountPacket(Opcodes.Account.PROOF, TestKeys.answer(challenge(player), root, device, "", false)));
+                player.receive(Packets.ACCOUNT);
+                player.send(ChatTestCase.createCard("Linux", 1));
+
+                String before = readName(player);
+
+                Assertions.assertNotEquals("Nick" + tag, before);
+                Assertions.assertTrue(before.endsWith(tag));
+
+                // Nothing changed yet, so nobody is told.
+                SessionController.refreshNames();
+                player.assertSilent();
+
+                DirectoryController.getDirectory().request("apply:" + records.lines().skip(1).findFirst().orElseThrow(), "", 100);
+                SessionController.refreshNames();
+                Assertions.assertEquals("Nick" + tag, readName(player));
+                Assertions.assertEquals("Nick" + tag, SessionController.get(player.id).getName());
+            } finally {
+                player.channel.close();
+            }
+        }
+
+        /**
+         * @param player A player alone in the lobby.
+         * @return Its name in the next roster.
+         */
+
+        private String readName(Client player) {
+            InputBuffer roster = player.receive(Packets.ROSTER);
+
+            roster.readInt();
+            Assertions.assertEquals(1, roster.readUnsignedByte());
+            Assertions.assertEquals(player.id, roster.readInt());
+
+            return roster.readString();
+        }
+
+        @Test
         @DisplayName("Tampering consumes the challenge and cross-service replay fails")
         void testBadSignature() {
             String answer = TestKeys.answer(challenge(game), root, device, "", false);

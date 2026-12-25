@@ -22,7 +22,7 @@ public final class StaffSessionDao {
      * @param issuedAfter Older sessions have ended.
      * @param touchedAfter Sessions idle since then have ended.
      * @param now The time to check the appointment against.
-     * @return The operator, or null when the session or the role has ended.
+     * @return The operator, or null when the session or the role has ended, or a key took the account over since.
      */
 
     public StaffSessionRow find(String tokenHash, long issuedAfter, long touchedAfter, long now) {
@@ -32,6 +32,7 @@ public final class StaffSessionDao {
                 LEFT JOIN staff_policy p ON p.account_id = a.id
                 WHERE s.token_hash = ? AND s.issued > ? AND s.touched > ?
                 AND (p.expires IS NULL OR p.expires = 0 OR p.expires > ?)
+                AND (a.player_key IS NULL OR s.launcher)
                 """, row -> new StaffSessionRow(row.getLong(1), row.getString(2), row.getString(3), row.getString(4)),
                 tokenHash, issuedAfter, touchedAfter, now);
     }
@@ -39,11 +40,12 @@ public final class StaffSessionDao {
     /**
      * @param tokenHash The hash of the new session's token.
      * @param account The operator.
+     * @param launcher Whether the launcher's key signed for it.
      * @param now When it starts.
      */
 
-    public void insert(String tokenHash, long account, long now) {
-        sql.update("INSERT INTO admin_sessions VALUES (?, ?, ?, ?)", tokenHash, account, now, now);
+    public void insert(String tokenHash, long account, boolean launcher, long now) {
+        sql.update("INSERT INTO admin_sessions (token_hash, account_id, issued, touched, launcher) VALUES (?, ?, ?, ?, ?)", tokenHash, account, now, now, launcher);
     }
 
     /**

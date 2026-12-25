@@ -6,7 +6,6 @@ import com.openrac.api.system.constants.WebAuthConstants;
 import com.openrac.common.database.Sql;
 import com.openrac.common.database.staff.StaffDao;
 import com.openrac.common.database.web.WebCredentialDao;
-import com.openrac.common.model.web.SignInMethod;
 
 import java.time.Clock;
 import java.util.Objects;
@@ -91,6 +90,6 @@ public final class WebConfirmationService {
      */
 
     private boolean isFreshLauncher(WebSession session) {
-        return session.method().equals(SignInMethod.LAUNCHER.getLabel()) && clock.millis() - session.issued() < WebAuthConstants.CONFIRMATION_WINDOW;
+        return session.isLauncher() && clock.millis() - session.issued() < WebAuthConstants.CONFIRMATION_WINDOW;
     }
 }

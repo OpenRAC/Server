@@ -12,6 +12,7 @@ import com.openrac.api.model.auth.StaffAppointment;
 import com.openrac.api.model.auth.StaffPrincipal;
 import com.openrac.api.net.http.ApiException;
 import com.openrac.api.utils.auth.Secrets;
+import com.openrac.common.database.staff.StaffSessionDao;
 import com.openrac.common.utils.auth.PlayerKeys;
 
 import java.util.Map;
@@ -52,7 +53,7 @@ class StaffControllerTests extends StaffTestBase {
     @DisplayName("Losing a role ends every session")
     void testRevocation() {
         post("admins", APPOINTMENT);
-        sql.update("INSERT INTO admin_sessions VALUES (?, ?, ?, ?)", PlayerKeys.hash(Secrets.createToken()), PLAYER, clock.millis(), clock.millis());
+        new StaffSessionDao(sql).insert(PlayerKeys.hash(Secrets.createToken()), PLAYER, false, clock.millis());
         request(200, "DELETE", "admins", Map.of("account", 2));
         Assertions.assertEquals(0, count("SELECT count(*) FROM admin_sessions WHERE account_id = 2"));
     }

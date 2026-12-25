@@ -92,6 +92,6 @@ public record Profile(String root, long version, long id, Set<String> devices, S
 
     public String getDisplayName() {
         // Unnamed accounts stay distinct from every possible claimed name.
-        return name.isEmpty() ? "Key #" + getTag() : name;
+        return name.isEmpty() ? "Player #" + getTag() : name;
     }
 }

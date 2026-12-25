@@ -34,6 +34,7 @@ class ChatControllerTests extends ChatTestCase {
         SessionController.get(sender.id).identify("Player", "e".repeat(64), "d".repeat(64), 12);
         sender.send(createWhisper(receiver.id));
         Assertions.assertEquals(0, sender.receive(Packets.WHISPER).readUnsignedByte());
+        Assertions.assertEquals(Opcodes.Ui.NOTICE.ordinal(), sender.receive(Packets.UI).readUnsignedByte());
         receiver.assertSilent();
         changeRoom(sender, 9);
         readRoster(receiver);
@@ -55,6 +56,8 @@ class ChatControllerTests extends ChatTestCase {
         for (String line : List.of("nice shot!", "Nice shot! ", "Nice\u00a0shot!")) {
             sender.send(createChat(0, 0, line.getBytes(StandardCharsets.UTF_8)));
             assertRefused(sender, ChatRefusal.QUICK_ONLY);
+            // The first refusal of a session also brings the notice.
+            if (line.equals("nice shot!")) sender.receive(Packets.UI);
         }
     }
 
@@ -77,6 +80,21 @@ class ChatControllerTests extends ChatTestCase {
         host.send(new ChatPacket("hi"));
         host.assertSilent();
         legacy.assertSilent();
+    }
+
+    @Test
+    @DisplayName("A new key hears once why its typed chat is refused")
+    void testChatHint() {
+        Client sender = enterRoom();
+        SessionController.get(sender.id).identify("Player", "e".repeat(64), "d".repeat(64), 12);
+        sender.send(createChat(0, 0, "Hello".getBytes(StandardCharsets.UTF_8)));
+        assertRefused(sender, ChatRefusal.QUICK_ONLY);
+        InputBuffer notice = sender.receive(Packets.UI);
+        Assertions.assertEquals(Opcodes.Ui.NOTICE.ordinal(), notice.readUnsignedByte());
+        Assertions.assertTrue(notice.readString().contains("0 of 3"));
+        sender.send(createChat(0, 0, "Hello".getBytes(StandardCharsets.UTF_8)));
+        assertRefused(sender, ChatRefusal.QUICK_ONLY);
+        sender.assertSilent();
     }
 
     @Test
