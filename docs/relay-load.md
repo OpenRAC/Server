@@ -110,6 +110,8 @@ shuffle datagrams. The server runs in a process of its own, so its CPU and memor
 | `speakers` | 0 | players who talk, in each room |
 | `warmup`, `seconds` | 5, 20 | before the measuring, and how long it lasts |
 | `line`, `bad` | `0,0,0`, none | loss in percent, delay and jitter in ms, each way; `bad` is the second player's alone |
+| `hitch` | `0,0` | how many ms longer every line takes, and for how many ms, two seconds before the measuring |
+| `kilobits` | 0 | what each player's line carries a second each way, 0 for anything; more has to wait and is lost after half a second |
 | `movement` | made up | a recording of a real player to send instead: `<ms> <channel> <hex>` in each line |
 | `jar`, `processors` | this checkout, 4 | the server to start and the processors it may use |
 | `server`, `certificate` | none | a running server on this network instead |

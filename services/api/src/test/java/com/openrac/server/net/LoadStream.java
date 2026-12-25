@@ -26,6 +26,7 @@ import java.util.stream.Collectors;
 
 final class LoadStream {
     private static final long MILLI = 1_000_000L;
+    private static final int HITCH_BEFORE = 2; // Seconds from a hitch of the line to the measuring.
     private static final long SUBSCRIBE = 400 * MILLI;
     private static final long SPEAK = 40 * MILLI;
     private static final int MOVEMENT_FLAGS = 0x80; // What the game asks its network library for.
@@ -38,11 +39,12 @@ final class LoadStream {
     private final LoadLane lane;
     private final LoadReport report;
     private final LoadScript script;
-    private final LoadLine line;
+    private final LoadWire wire;
     private final Random random;
     private final int slot;
     private final int near; // How many others matter to it.
     private final boolean bad; // Whether its line is the bad one.
+    private final int warmup; // Seconds before the measuring.
     private final LoadHearing hearing;
     private final LoadUplink uplink;
     private Map<Integer, LoadStream> room; // Everybody in it, by session.
@@ -52,8 +54,6 @@ final class LoadStream {
     private final List<Long> eventTimes = new ArrayList<>();
     private long start; // When the script began for the first time.
     private int next; // The next step, counted over all rounds.
-    private long sentUntil; // When the last TCP frame reaches the other end.
-    private long heardUntil;
     private int generation;
     private long spoken; // Voice frames, for each listener.
     private volatile boolean closing;
@@ -75,7 +75,8 @@ final class LoadStream {
         this.script = script;
         this.slot = slot;
         this.random = random;
-        this.line = plan.getLine(slot);
+        this.wire = new LoadWire(plan, slot, random);
+        this.warmup = plan.warmup();
         this.bad = plan.bad() != null && slot == 1;
         this.hearing = new LoadHearing(this, report);
         this.uplink = new LoadUplink(plan.compact());
@@ -91,6 +92,7 @@ final class LoadStream {
     void play(Map<Integer, LoadStream> room, long start) {
         this.room = room;
         this.start = start;
+        wire.setHitchTime(start + (warmup - HITCH_BEFORE) * 1000L * MILLI);
         generation = bot.getGeneration();
         hearing.setRoom(room);
         uplink.open(generation, room.entrySet().stream().collect(Collectors.toMap(Map.Entry::getKey, entry -> entry.getValue().slot)), choose());
@@ -226,9 +228,10 @@ final class LoadStream {
         uplink.add(sample, now);
 
         byte[] bundle = uplink.pack(hearing.getAcks());
-        long time = line.travel(random);
+        int size = bundle.length + NetworkConstants.SECURE_DATAGRAM_OVERHEAD + 28;
+        long time = wire.pass(true, size);
 
-        report.count(true, true, bundle.length + NetworkConstants.SECURE_DATAGRAM_OVERHEAD + 28);
+        report.count(true, true, size);
         // A lost one costs the player all the same.
         if (time >= 0) deliver(time, () -> bot.datagram(Datagram.STATE, bundle));
 
@@ -259,11 +262,8 @@ final class LoadStream {
      */
 
     private void sendFrame(OutgoingPacket packet) throws Exception {
-        long now = System.nanoTime();
-
         report.count(true, false, packet.size() + Integer.BYTES);
-        sentUntil = Math.max(sentUntil, now + line.resend(random));
-        deliver(sentUntil - now, () -> bot.send(packet));
+        deliver(wire.passFrame(true, packet.size() + Integer.BYTES), () -> bot.send(packet));
     }
 
     /**
@@ -289,7 +289,7 @@ final class LoadStream {
     void receive(byte[] body, int size) throws Exception {
         report.count(false, true, size);
 
-        long time = line.travel(random);
+        long time = wire.pass(false, size);
 
         // A lost one costs the server all the same.
         if (time >= 0) deliver(time, () -> uplink.read(body, hearing));
@@ -303,11 +303,9 @@ final class LoadStream {
         try {
             while (true) {
                 InputBuffer frame = bot.next();
-                long now = System.nanoTime();
 
                 report.count(false, false, frame.size() + Integer.BYTES);
-                heardUntil = Math.max(heardUntil, now + line.resend(random));
-                lane.schedule(heardUntil, () -> handle(frame));
+                lane.schedule(System.nanoTime() + wire.passFrame(false, frame.size() + Integer.BYTES), () -> handle(frame));
             }
         } catch (IOException exception) {
             // The run closes them itself at its end.

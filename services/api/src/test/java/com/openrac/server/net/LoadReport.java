@@ -127,7 +127,7 @@ final class LoadReport {
         double players = plan.rooms() * plan.players() * seconds;
 
         return new Result(plan.rooms(), plan.players(), plan.width(), plan.speakers(), seconds, plan.compact(), plan.near(), String.valueOf(plan.line()), String.valueOf(plan.bad()),
-                plan.seed(), String.valueOf(plan.movement()), cpu < 0 ? cpu : 100 * cpu / seconds, memory, up.getRates(players), down.getRates(players),
+                String.valueOf(plan.hitch()), plan.kilobits(), plan.seed(), String.valueOf(plan.movement()), cpu < 0 ? cpu : 100 * cpu / seconds, memory, up.getRates(players), down.getRates(players),
                 ticks.getResult(), farTicks.getResult(), badTicks.getResult(), events.getResult(), repeats.get() / players, fallbacks.get() / players, voices,
                 disconnects.get(), lateness.getAge(0.99));
     }
@@ -200,7 +200,7 @@ final class LoadReport {
      * @param late The players' own lateness in milliseconds, for 99 of 100 tasks. Much of it spoils a run.
      */
 
-    record Result(int rooms, int players, int width, int speakers, double seconds, boolean compact, int near, String line, String bad, long seed, String movement, double cpu,
+    record Result(int rooms, int players, int width, int speakers, double seconds, boolean compact, int near, String line, String bad, String hitch, int kilobits, long seed, String movement, double cpu,
             long memory, Rates up, Rates down, LoadTally.Result ticks, LoadTally.Result farTicks, LoadTally.Result badTicks, LoadTally.Result events, double repeats,
             double fallbacks, long voices, long disconnects, double late) {
         /**
