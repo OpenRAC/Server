@@ -91,6 +91,9 @@ public final class Rac3Constants {
 
     // Where a message names a player.
     public static final int UID_FIFTH_BIT = 1 << 23; // The creator's, past sixteen players.
+    public static final int SHORT_PLAYER_MASK = 15; // The game's four bits.
+    public static final int LARGE_PLAYER_MASK = 31; // The same with the fifth.
+    public static final int SHOT_UNUSED_BITS = 48; // Always clear in the game's own shots.
     public static final int SHOT_PLAYER_OFFSET = 4;
     public static final int PUSH_PLAYER_OFFSET = 15;
     public static final int PUSH_SLOT_OFFSET = 17;

@@ -116,12 +116,13 @@ final class UnitLayout {
         if (members < 0 || members > Rac3Constants.MAX_UNIT_GROUP || size != Rac3Constants.UNIT_HEADER_BYTES + Integer.BYTES * members) return false;
 
         int group = message.getInt(Rac3Constants.UNIT_UID_OFFSET);
+        int creator = PlayerNumber.getCreator(group, width);
 
         for (int i = 0; i < members; i++) {
             int member = message.getInt(26 + Integer.BYTES * i);
 
             // Members share their group's creator and marker.
-            if (member >>> 24 != group >>> 24 || PlayerNumber.getCreator(member, width) != PlayerNumber.getCreator(group, width)) return false;
+            if (member >>> 24 != group >>> 24 || PlayerNumber.getCreator(member, width) != creator) return false;
         }
 
         return true;

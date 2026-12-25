@@ -51,6 +51,7 @@ public final class MessageLayout {
      */
 
     public static int getWideSettingsBytes(int width) {
+        // The first half's talking bits end at sixteen players.
         return Rac3Constants.WIDE_SETTINGS_BYTES + (width > Rac3Constants.SHORT_PLAYERS ? Rac3Constants.TALKING_BYTES : 0);
     }
 

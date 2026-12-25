@@ -30,6 +30,7 @@ public final class PlayerNumber {
     public static int getCreator(int uid, int width) {
         int creator = uid >>> 28;
 
+        // Smaller rooms never set the bit, so there it proves nothing.
         return isLarge(width) && (uid & Rac3Constants.UID_FIFTH_BIT) != 0 ? creator + Rac3Constants.SHORT_PLAYERS : creator;
     }
 
@@ -40,7 +41,8 @@ public final class PlayerNumber {
      */
 
     public static int getShooter(Rac3Message message, int width) {
-        return message.getByte(Rac3Constants.SHOT_PLAYER_OFFSET) & (isLarge(width) ? 31 : 15);
+        // Only large rooms put a player's fifth bit here.
+        return message.getByte(Rac3Constants.SHOT_PLAYER_OFFSET) & (isLarge(width) ? Rac3Constants.LARGE_PLAYER_MASK : Rac3Constants.SHORT_PLAYER_MASK);
     }
 
     /**
@@ -51,7 +53,8 @@ public final class PlayerNumber {
      */
 
     static boolean isShooter(Rac3Message message, int width) {
-        int unused = isLarge(width) ? 32 : 48;
+        // A large room uses one of the bits the game leaves clear.
+        int unused = isLarge(width) ? Rac3Constants.SHOT_UNUSED_BITS & ~Rac3Constants.LARGE_PLAYER_MASK : Rac3Constants.SHOT_UNUSED_BITS;
 
         return getShooter(message, width) < width && (message.getByte(Rac3Constants.SHOT_PLAYER_OFFSET) & unused) == 0;
     }
@@ -65,9 +68,10 @@ public final class PlayerNumber {
      */
 
     static boolean isPushed(Rac3Message message, int width) {
-        int low = message.getByte(Rac3Constants.PUSH_PLAYER_OFFSET) & 15;
+        int low = message.getByte(Rac3Constants.PUSH_PLAYER_OFFSET) & Rac3Constants.SHORT_PLAYER_MASK;
+        // Older clients leave the last byte unset.
         int slot = isLarge(width) ? message.getByte(Rac3Constants.PUSH_SLOT_OFFSET) : low;
 
-        return slot < width && (slot & 15) == low;
+        return slot < width && (slot & Rac3Constants.SHORT_PLAYER_MASK) == low;
     }
 }
