@@ -142,7 +142,7 @@ class ArenaResultTests {
             if (scores != null) broadcast(party, scores);
 
             broadcast(party, end.array());
-            accepted = party.getMatch().observe(party.getHost(), true, createReport(id, report), Clock.now() + 60_000);
+            accepted = party.getMatch().observe(party.getHost(), true, createReport(id, report), Clock.now() + 30_000);
             party.setState(MatchState.STAGING, false);
         }
 
