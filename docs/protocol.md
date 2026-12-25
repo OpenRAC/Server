@@ -586,7 +586,7 @@ before the map is set, and a send can name a member who has just left.
 | 9 | 32–59 | 24-byte header, eight input bytes, packed changes, optional 17-byte extension |
 | 11 | 8 | Moby link on levels 41, 42, 45, 51, 52 or 55, index below 256 |
 | 12 | 12 + encoded count | Six bits from word 0 at bit 4. Three sender bits from bit 10. Vehicle word, two-byte player events, script data or objective credits at eight slots or negotiated width |
-| 14, 15 | 36, 16 | Gadget index below 25 and sender owns low nibble of byte 2, impulse target low nibble at 13 |
+| 14, 15 | 36, 16 | Gadget index below 25 and sender owns the slot in byte 2, impulse target low nibble at 13. See the fifth bit below |
 | 16 | 88 | Local count 1 or 2 for one account, ratings, team and skin pairs, two 16-byte names, eight-byte clan |
 | 17 | 32 | Local ordinal 0 or 1. Edit 0 or 6, leave 1, host releases 2–4, loaded 8. Only edits carry identity |
 | 18, 19 | 4 | Host answer 0–5, talking flag 0 or 1 to host |
@@ -596,7 +596,7 @@ Channel 7 creates (op 0) have total lengths 52, 68, 32, 28, 40 and 28 for classe
 target in the header or a 4, 8, 12, 16 or 52 byte variant selected by the argument.
 Destroy (2) repeats the UID, group (3) appends up to ten unit IDs, request and handoff
 (4 and 5) add a word, claim (6) names the successor. Every op names the sender's own
-client in its header, and a create or group also in the UID's creator nibble. Groups are
+client in its header, and a create or group also as the UID's creator. Groups are
 for maps 41, 42, 44, 51, 52 and 54 only; class 0x109D spawns only there, and maps 46-49
 spawn only 0x109F. Ownership is not checked: any console destroys a unit it sees die, a
 Shock Droid's attack message hands it to its target's console without a handoff, and a
@@ -604,10 +604,20 @@ handoff or claim takes effect only when it falls due on each console. Channel 9 
 local ordinal. Its high nibble selects four changes of 5, 10, 15 or 19 bits each, packed
 MSB first and rounded up once. Bit 24 adds the extension.
 
+The game has four bits for a player's number in ids, shots and pushes. A room of more than 16 slots
+adds the fifth; smaller rooms are unchanged, whatever these bits hold:
+
+| Where | The creator or slot |
+|---|---|
+| An id (UID): player, unit, shot | Bits 28 to 31, and 16 more if bit 23 is set |
+| Channel 14, byte 2 | The low five bits instead of four; bit 5 is clear |
+| Channel 15 | Byte 13's low nibble as before, and the whole slot in byte 15. The two must agree |
+
 Kind 2 starts with four 32-bit words for id, type, owner and creator. Type 0 carries 144
 bytes of player data with slot at +84. Type 1 carries 420 bytes of host settings, optionally
 followed by revision and then clock epoch (four bytes each). Released settings have owner
-−1. Kind 3 destroys a known id. Kind 4 carries the id, 736 bytes of extra slots and optional
+−1. Kind 3 destroys a known id. Kind 4 carries the id, 736 bytes of extra slots (744
+in rooms over 16, the last eight holding the talking flags of clients 8 to 23) and optional
 revision. Both halves must match target, publisher, id and revision within a party generation.
 Kind 5 carries width then nine bytes per slot over eight, immediately before host scores.
 Host change cancels partial pairs and permits the new host to publish shared settings.

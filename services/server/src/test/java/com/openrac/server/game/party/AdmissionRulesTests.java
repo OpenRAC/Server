@@ -36,10 +36,10 @@ class AdmissionRulesTests extends ClientTestCase {
     void testWidth() {
         Client host = connectModern("Ratchet");
         String code = createRoom(host);
-        Client narrow = connectModern("Clank", CapabilityConstants.CLIENT_SLOTS, PROTOCOL, 4);
+        Client narrow = connectModern("Clank", CapabilityConstants.CLIENT_SLOTS, PROTOCOL, 16);
 
         narrow.send(PartyRequests.join(code, FAMILY));
-        Assertions.assertEquals("width 8", readError(narrow, Opcodes.Error.INCOMPATIBLE));
+        Assertions.assertEquals("width " + WIDTH, readError(narrow, Opcodes.Error.INCOMPATIBLE));
     }
 
     @Test

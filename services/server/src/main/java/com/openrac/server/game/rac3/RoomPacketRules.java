@@ -4,6 +4,7 @@ import com.openrac.common.net.packets.model.party.MatchState;
 import com.openrac.common.net.packets.model.rac3.UnitOperation;
 import com.openrac.common.net.packets.model.relay.RoomChannel;
 import com.openrac.server.game.party.Party;
+import com.openrac.server.game.rac3.layout.PlayerNumber;
 import com.openrac.server.game.session.Session;
 import com.openrac.server.net.datagrams.SecureLink;
 import com.openrac.server.system.constants.Rac3Constants;
@@ -66,8 +67,8 @@ final class RoomPacketRules {
             case OBJECT_LINK -> LINK_MAPS.contains(settings.getMap());
             // The sender's client index must match the bits in word 2.
             case DELAYED_DIRECTED_MESSAGE -> (message.getInt(2) >> 10 & 7) == (send.client() & 7);
-            // Only the owner of the client in byte 4's low nibble sends.
-            case WEAPON_FIRE -> isHolder(send, message.getByte(4) & 15);
+            // Only the shooter's own console sends.
+            case WEAPON_FIRE -> isHolder(send, PlayerNumber.getShooter(message, seats.getSize()));
             // The shooter's owner tells the target's, who knows claims.
             case HIT_CLAIM -> isHolder(send, message.getByte(Rac3Constants.HIT_CLAIM_SHOOTER_OFFSET))
                     && isForHolder(send, message.getByte(Rac3Constants.HIT_CLAIM_TARGET_OFFSET));

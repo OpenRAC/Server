@@ -61,7 +61,7 @@ public class PartyConstants {
 
     public static final int HOST_GRACE_SECONDS = Environment.getInt("HOST_GRACE_SECONDS", 15); // Then the next host takes over.
 
-    private static final String DEFAULT_FAMILY_SIZES = "rac3-60-1:8,rac3-pal-1:8,rac3-ntsc-1:8"; // Up Your Arsenal shows 8.
+    private static final String DEFAULT_FAMILY_SIZES = "rac3-60-1:24,rac3-pal-1:24,rac3-ntsc-1:24"; // What OpenRAC's Up Your Arsenal holds.
 
     private static final Map<String, Integer> familyPartySizes = parseSizes(Environment.getString("FAMILY_PARTY_SIZES", DEFAULT_FAMILY_SIZES));
 

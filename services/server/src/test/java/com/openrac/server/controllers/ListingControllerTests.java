@@ -177,7 +177,7 @@ class ListingControllerTests extends ClientTestCase {
             payload.readString();
             payload.readString();
             payload.readUnsignedByte();
-            Assertions.assertEquals(8, payload.readUnsignedByte());
+            Assertions.assertEquals(24, payload.readUnsignedByte());
         }
     }
 

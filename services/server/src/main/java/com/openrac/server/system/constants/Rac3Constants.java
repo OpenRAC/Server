@@ -7,6 +7,7 @@ package com.openrac.server.system.constants;
 
 public final class Rac3Constants {
     public static final int MAX_CLIENTS = 24; // The widest room the port links.
+    public static final int SHORT_PLAYERS = 16; // What the four bits the game has for a player tell apart.
     public static final int RETAIL_CLIENTS = 8; // Slots in the retail layouts. Wider rooms send a second half.
     public static final int FIRST_MAP = 40;
     public static final int LAST_MAP = 55;
@@ -27,7 +28,7 @@ public final class Rac3Constants {
     public static final int REVISION_SETTINGS_BYTES = 440;
     public static final int FULL_SETTINGS_BYTES = 444;
     public static final int WIDE_SETTINGS_BYTES = 740; // The half with the slots past eight, without a revision.
-    public static final int WIDE_REVISION_SETTINGS_BYTES = 744;
+    public static final int TALKING_BYTES = 8; // More in the same half of a room past sixteen: who is talking.
     public static final int OBJECT_CLASS_OFFSET = 4;
     public static final int OBJECT_OWNER_OFFSET = 8;
     public static final int OBJECT_CREATOR_OFFSET = 12;
@@ -87,6 +88,12 @@ public final class Rac3Constants {
     public static final int UNIT_CLASS_1A1B = 0x1A1B;
     public static final int UNIT_CLASS_19F6 = 0x19F6;
     public static final int UNIT_CLASS_1A91 = 0x1A91;
+
+    // Where a message names a player.
+    public static final int UID_FIFTH_BIT = 1 << 23; // The creator's, past sixteen players.
+    public static final int SHOT_PLAYER_OFFSET = 4;
+    public static final int PUSH_PLAYER_OFFSET = 15;
+    public static final int PUSH_SLOT_OFFSET = 17;
 
     // Slot states on the SLOT_UPDATE channel.
     public static final int SLOT_STATE_OFFSET = 8;

@@ -31,8 +31,9 @@ public final class MessageLayout {
             case OBJECT -> ObjectLayout.isValid(message, width);
             // A release names one positive object id.
             case OBJECT_RELEASE -> size == Integer.BYTES && message.getNetworkInt(0) > 0;
-            // The second half of a wide settings object has two sizes.
-            case OBJECT_WIDE -> (size == Rac3Constants.WIDE_SETTINGS_BYTES || size == Rac3Constants.WIDE_REVISION_SETTINGS_BYTES) && message.getNetworkInt(0) > 0;
+            // The second half of a wide settings object, with or without a revision.
+            case OBJECT_WIDE -> (size == getWideSettingsBytes(width) || size == getWideSettingsBytes(width) + Integer.BYTES)
+                    && message.getNetworkInt(0) > 0;
             case MATCH_END_WIDE -> isWideScores(message);
             case ROOM_STATE -> RosterLayout.isValid(message, width);
             case ROOM_REQUEST -> isStagingRequest(message);
@@ -42,6 +43,15 @@ public final class MessageLayout {
             case KINDS -> size == 0 || size == 1 && message.getByte(0) == 1;
             case null, default -> false;
         };
+    }
+
+    /**
+     * @param width The number of client slots in the party.
+     * @return The bytes of the settings' second half, without its revision.
+     */
+
+    public static int getWideSettingsBytes(int width) {
+        return Rac3Constants.WIDE_SETTINGS_BYTES + (width > Rac3Constants.SHORT_PLAYERS ? Rac3Constants.TALKING_BYTES : 0);
     }
 
     /**

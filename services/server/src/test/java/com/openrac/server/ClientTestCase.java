@@ -29,7 +29,7 @@ public abstract class ClientTestCase {
     protected static final String RAC1 = PartyConstants.DEFAULT_FAMILY;
     protected static final String RAC2 = "rac2-ntsc-1";
     protected static final int PROTOCOL = 2; // The relay protocol modern clients speak.
-    protected static final int WIDTH = 8; // The players they show.
+    protected static final int WIDTH = 24; // The players they show.
 
     protected final List<Client> clients = new ArrayList<>();
 

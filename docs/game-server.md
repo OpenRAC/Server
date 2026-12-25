@@ -18,8 +18,8 @@ Session ids start at 1. A player can then prove a hub login with `ACCOUNT TOKEN`
 ## Parties
 
 A session belongs to one party at a time. Parties hold `MAX_PARTY_SIZE` (4) players, the host
-included, or what `FAMILY_PARTY_SIZES` gives their family, up to 24 (Up Your Arsenal's: 8, what the
-unmodified game shows). A host may ask `CREATE` for fewer, never more, and never more than its own
+included, or what `FAMILY_PARTY_SIZES` gives their family, up to 24 (Up Your Arsenal's: 24, what
+OpenRAC's game holds; the disc's own limit was 8). A host may ask `CREATE` for fewer, never more, and never more than its own
 game's width. Players are game slots: a console with two local players says so in its `CREATE`,
 `JOIN` or `FIND` and fills two, so a full room is counted in players, not connections.
 
@@ -132,8 +132,8 @@ A client that ends `HELLO` with [its details](protocol.md#hello-client-details) 
 the host of the party it asks for: a different relay protocol, or a room with more slots than its
 game shows, is refused with `INCOMPATIBLE` and what differs. A client that says nothing is protocol
 0, so older clients keep playing with each other, and not with newer builds that relay differently.
-Up Your Arsenal's PAL and NTSC-U discs share one family; an NTSC-U game, which shows 8 players, says
-width 8 and is kept out of wider rooms. Each party's family, size and the protocol, disc and build
+Up Your Arsenal's PAL and NTSC-U discs share one family and both say width 24. An older build that
+says 8 or 16 makes rooms of that size and is kept out of wider ones. Each party's family, size and the protocol, disc and build
 of each member are logged at create and join.
 
 ## Statistics

@@ -138,7 +138,7 @@ Logging is coloured and levelled.
 | Setting | Default | Read by | Meaning |
 |---|---|---|---|
 | `MAX_PARTY_SIZE` | `4` | game server | Players per party, the host included |
-| `FAMILY_PARTY_SIZES` | `rac3-60-1:8,rac3-pal-1:8,rac3-ntsc-1:8` | game server | Families whose games hold another number of players: `family:size`, comma separated, up to 24. Up Your Arsenal's 8 is what the unmodified game shows; larger rooms need a game that lists more |
+| `FAMILY_PARTY_SIZES` | `rac3-60-1:24,rac3-pal-1:24,rac3-ntsc-1:24` | game server | Families whose games hold another number of players: `family:size`, comma separated, up to 24. Up Your Arsenal's 24 is what OpenRAC's game holds; an older build that holds fewer makes smaller rooms and is refused by larger ones |
 | `MAX_DESCRIPTION_LENGTH` | `48` | game server | Characters in a party description |
 | `MAX_LISTED_PARTIES` | `32` | game server | Parties one `LIST` or `LIST2` answer carries, capped at 32 |
 | `MAX_ADVERT_LENGTH` | `512` | game server | Bytes of the advert a host may list its party with |

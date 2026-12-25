@@ -3,6 +3,7 @@ package com.openrac.server.game.rac3;
 import com.openrac.common.net.packets.model.party.MatchState;
 import com.openrac.server.game.match.Observation;
 import com.openrac.server.game.party.Party;
+import com.openrac.server.game.rac3.layout.MessageLayout;
 import com.openrac.server.game.session.Session;
 import com.openrac.server.system.constants.Rac3Constants;
 
@@ -269,12 +270,12 @@ public final class Rac3Relay {
      * @return Whether both halves share the recipient, the id and the revision.
      */
 
-    private static boolean isOtherHalf(Rac3Message message, WideHalves waiting, int target) {
+    private boolean isOtherHalf(Rac3Message message, WideHalves waiting, int target) {
         Rac3Message other = waiting.settings();
 
         return other != null && target == waiting.settingsTarget() && other.getNetworkInt(0) == message.getNetworkInt(0)
                 && GameSettings.readRevision(message, Rac3Constants.SHORT_SETTINGS_BYTES)
-                == GameSettings.readRevision(other, Rac3Constants.WIDE_SETTINGS_BYTES);
+                == GameSettings.readRevision(other, MessageLayout.getWideSettingsBytes(seats.getSize()));
     }
 
     /**

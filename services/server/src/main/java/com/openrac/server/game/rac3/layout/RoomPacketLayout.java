@@ -47,10 +47,10 @@ final class RoomPacketLayout {
             case HIT_CLAIM -> size == Rac3Constants.HIT_CLAIM_BYTES && message.getByte(Rac3Constants.HIT_CLAIM_TARGET_OFFSET) < width
                     && message.getByte(Rac3Constants.HIT_CLAIM_SHOOTER_OFFSET) < width
                     && message.isFinite(Rac3Constants.HIT_CLAIM_FLOATS_OFFSET, Rac3Constants.HIT_CLAIM_FLOATS);
-            // The client sits in the low nibble of byte 4.
-            case WEAPON_FIRE -> size == 36 && message.getShort(2) < 25 && (message.getByte(4) & 15) < width && (message.getByte(4) & 48) == 0;
-            // The client sits in the low nibble of byte 15.
-            case KNOCKBACK -> size == 16 && (message.getByte(15) & 15) < width && message.isFinite(2, 3);
+            // A weapon's number and the player who fires it.
+            case WEAPON_FIRE -> size == 36 && message.getShort(2) < 25 && PlayerNumber.isShooter(message, width);
+            // The push and the player it moves.
+            case KNOCKBACK -> size == 16 && PlayerNumber.isPushed(message, width) && message.isFinite(2, 3);
             case ROOM_JOIN_REQUEST -> size == 88 && isJoin(message);
             case SLOT_UPDATE -> size == 32 && isSlotState(message);
             // One value from zero to five.

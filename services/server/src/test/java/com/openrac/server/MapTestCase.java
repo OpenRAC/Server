@@ -45,7 +45,7 @@ public abstract class MapTestCase extends ClientTestCase {
 
     protected Client connectExtended(String name, int extensions) {
         Client client = open();
-        HelloPacket hello = new HelloPacket("0.1.0", name, FEATURES, PROTOCOL, "test-build", DiscRegion.PAL, WIDTH);
+        HelloPacket hello = new HelloPacket("0.1.0", name, FEATURES, PROTOCOL, "test-build", DiscRegion.PAL, 8); // The settings these tests send have no second half.
 
         hello.writeString("none");
         hello.writeInt(extensions);

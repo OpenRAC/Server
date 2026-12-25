@@ -25,7 +25,7 @@ final class UnitLayout {
 
         int client = message.getInt(Rac3Constants.UNIT_CLIENT_OFFSET);
         int uid = message.getInt(Rac3Constants.UNIT_UID_OFFSET);
-        int creator = uid >>> 28;
+        int creator = PlayerNumber.getCreator(uid, width);
         int argument = message.getInt(Rac3Constants.UNIT_ARGUMENT_OFFSET);
 
         // The sender is a party client.
@@ -41,7 +41,7 @@ final class UnitLayout {
             // A destroy names its own UID as the argument.
             case DESTROY -> size == Rac3Constants.UNIT_HEADER_BYTES && argument == uid;
             // The sender created the group.
-            case GROUP -> creator == client && isGroup(message, size, argument);
+            case GROUP -> creator == client && isGroup(message, size, argument, width);
             // Both name a client, a request only its sender.
             case REQUEST -> size == 28 && argument >= 0 && argument < width && argument == client;
             case HANDOFF -> size == 28 && argument >= 0 && argument < width;
@@ -107,16 +107,22 @@ final class UnitLayout {
      * @param message The message.
      * @param size The body size after the channel byte.
      * @param members How many it lists.
-     * @return Whether every member repeats the group's header byte.
+     * @param width The number of client slots in the party.
+     * @return Whether every member is a unit of the group's creator.
      */
 
-    private static boolean isGroup(Rac3Message message, int size, int members) {
+    private static boolean isGroup(Rac3Message message, int size, int members, int width) {
         // The count decides the size.
         if (members < 0 || members > Rac3Constants.MAX_UNIT_GROUP || size != Rac3Constants.UNIT_HEADER_BYTES + Integer.BYTES * members) return false;
 
-        for (int i = 0; i < members; i++)
-            // Members share their group's creator byte.
-            if (message.getByte(29 + 4 * i) != message.getByte(17)) return false;
+        int group = message.getInt(Rac3Constants.UNIT_UID_OFFSET);
+
+        for (int i = 0; i < members; i++) {
+            int member = message.getInt(26 + Integer.BYTES * i);
+
+            // Members share their group's creator and marker.
+            if (member >>> 24 != group >>> 24 || PlayerNumber.getCreator(member, width) != PlayerNumber.getCreator(group, width)) return false;
+        }
 
         return true;
     }

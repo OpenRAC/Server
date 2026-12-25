@@ -1,5 +1,6 @@
 package com.openrac.server.game.rac3;
 
+import com.openrac.server.game.rac3.layout.PlayerNumber;
 import com.openrac.server.game.session.Session;
 import com.openrac.server.system.constants.Rac3Constants;
 
@@ -26,8 +27,11 @@ record PlayerObjects(SeatTable seats, GameSettings settings, RelayLog log) {
 
         // The sender must hold the slot.
         if (seats.getHolder(slot) != send.sender() || id == settings.getId()) return false;
-        // The object id and the player's UID both start with the client.
-        if (id >>> 16 != client || message.getInt(Rac3Constants.PLAYER_UID_OFFSET) >>> 24 != client << 4) return false;
+
+        int uid = message.getInt(Rac3Constants.PLAYER_UID_OFFSET);
+
+        // The object id and the player's UID both name the client, and the UID the player marker 0.
+        if (id >>> 16 != client || (uid >>> 24 & 15) != 0 || PlayerNumber.getCreator(uid, seats.getSize()) != client) return false;
         // A resend of the same player stays accepted.
         if (seats.getPlayer(slot) == id) return true;
         // One player per slot, and one slot per id.

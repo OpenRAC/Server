@@ -283,6 +283,121 @@ class Rac3RelayTests {
     }
 
     @Nested
+    @DisplayName("Large Room Tests")
+    class LargeRoomTests {
+
+        /**
+         * Builds a shot.
+         *
+         * @param slot The byte that names the player.
+         * @return The raw send.
+         */
+
+        private static byte[] shot(int slot) {
+            byte[] shot = new byte[39];
+            shot[0] = 1;
+            shot[1] = 2;
+            shot[2] = 14;
+            shot[5] = (byte) slot;
+            return shot;
+        }
+
+        /**
+         * Builds a push.
+         *
+         * @param low The four bits the game has for the target.
+         * @param slot The whole slot in the last byte.
+         * @return The raw send.
+         */
+
+        private static byte[] push(int low, int slot) {
+            byte[] push = new byte[19];
+            push[0] = 1;
+            push[1] = 2;
+            push[2] = 15;
+            push[16] = (byte) low;
+            push[18] = (byte) slot;
+            return push;
+        }
+
+        /**
+         * Builds the second half of the settings.
+         *
+         * @param length The size of the send.
+         * @return The raw send.
+         */
+
+        private static byte[] wide(int length) {
+            byte[] wide = new byte[length];
+            wide[0] = 4;
+            wide[4] = 1;
+            Arrays.fill(wide, 453, 485, (byte) -1);
+            return wide;
+        }
+
+        @Test
+        @DisplayName("Players past sixteen are told from those sixteen below them")
+        public void testFifthBit() {
+            Party party = room(24);
+            Rac3Relay guard = new Rac3Relay(party);
+            Session last = new Session(new EmbeddedChannel(), "last", false, true, true);
+
+            // The host is client 0 and the pair's console client 1.
+            for (int client = 2; client <= 17; client++) {
+                last = new Session(new EmbeddedChannel(), "p" + client, false, true, true);
+                last.getClient().setPlayers(1);
+                party.add(last);
+                party.admit(last);
+            }
+
+            Assertions.assertEquals(17, party.getSlot(last));
+
+            byte[] wide = wide(753);
+            ByteBuffer.wrap(wide).order(ByteOrder.LITTLE_ENDIAN).putShort(453 + 10 * 2, (short) 17);
+            Assertions.assertTrue(guard.accept(host, 0, wide));
+            byte[] settings = snapshot(0);
+            ByteBuffer.wrap(settings).order(ByteOrder.LITTLE_ENDIAN).putShort(397, (short) 40);
+            Assertions.assertTrue(guard.accept(host, 0, settings));
+            party.setState(MatchState.STARTED, false);
+
+            // The pair has slot 2, client 17 slot 18: neither fires as the other.
+            Assertions.assertTrue(guard.accept(last, 0, shot(18)));
+            Assertions.assertFalse(guard.accept(last, 0, shot(2)));
+            Assertions.assertFalse(guard.accept(pair, 0, shot(18)));
+            Assertions.assertTrue(guard.accept(pair, 0, shot(2)));
+            Assertions.assertFalse(guard.accept(last, 0, shot(18 | 32)));
+
+            // Its ids carry bit 23.
+            byte[] unit = unit(52, 17, 0, 0x12800001, 0x109A);
+            ByteBuffer.wrap(unit).order(ByteOrder.LITTLE_ENDIAN).putInt(51, -1);
+            Assertions.assertTrue(guard.accept(last, 0, unit));
+            ByteBuffer.wrap(unit).order(ByteOrder.LITTLE_ENDIAN).putInt(15, 0x12000001);
+            Assertions.assertFalse(guard.accept(last, 0, unit));
+
+            // A push names its target twice, and both must agree.
+            Assertions.assertTrue(guard.accept(pair, 0, push(2, 18)));
+            Assertions.assertFalse(guard.accept(pair, 0, push(3, 18)));
+            Assertions.assertFalse(guard.accept(pair, 0, push(8, 24)));
+        }
+
+        @Test
+        @DisplayName("Rooms of sixteen read the bytes as they always have")
+        public void testSixteen() {
+            Party party = room(16);
+            Rac3Relay guard = new Rac3Relay(party);
+
+            Assertions.assertFalse(guard.accept(host, 0, wide(753)));
+            Assertions.assertTrue(guard.accept(host, 0, wide(741)));
+            Assertions.assertTrue(guard.accept(host, 0, snapshot(0)));
+
+            // Whatever an older game leaves in a push's last byte says nothing.
+            Assertions.assertTrue(guard.accept(pair, 0, push(1, 0xcd)));
+            Assertions.assertFalse(guard.accept(pair, 0, shot(18)));
+            Assertions.assertTrue(guard.accept(pair, 0, shot(2)));
+        }
+    }
+
+    @Nested
     @DisplayName("Unit Tests")
     class UnitTests {
 

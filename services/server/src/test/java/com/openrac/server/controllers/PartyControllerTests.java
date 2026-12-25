@@ -205,7 +205,7 @@ class PartyControllerTests extends ClientTestCase {
     @DisplayName("Size Tests")
     class SizeTests {
         @Test
-        @DisplayName("A host asks for fewer slots than its family holds, never more")
+        @DisplayName("A host asks for fewer slots than its game shows, never more")
         void testSize() {
             Client host = connectModern("Ratchet");
             Client viewer = connectModern("Clank");
@@ -219,13 +219,13 @@ class PartyControllerTests extends ClientTestCase {
             listing.readString();
             listing.readString();
             Assertions.assertEquals(1, listing.readUnsignedByte());
-            Assertions.assertEquals(PartyConstants.getPartySize(FAMILY), listing.readUnsignedByte());
+            Assertions.assertEquals(WIDTH, listing.readUnsignedByte());
         }
 
         @Test
-        @DisplayName("Every Up Your Arsenal family holds eight players")
+        @DisplayName("Every Up Your Arsenal family holds twenty-four players")
         void testRatchet3Sizes() {
-            for (String family : List.of("rac3-60-1", "rac3-pal-1", "rac3-ntsc-1")) Assertions.assertEquals(8, PartyConstants.getPartySize(family));
+            for (String family : List.of("rac3-60-1", "rac3-pal-1", "rac3-ntsc-1")) Assertions.assertEquals(24, PartyConstants.getPartySize(family));
         }
     }
 
