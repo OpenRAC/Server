@@ -176,6 +176,7 @@ public class RelayController {
         RelayState state = new RelayState(link, payload.readInt(), payload.readInt(), now, connection == null);
 
         strike(connection, relaySample(session, payload, state, false));
+        flush(session, now);
     }
 
     /**
@@ -199,7 +200,7 @@ public class RelayController {
         Party party = session.getParty();
 
         // Outside a party no source has anything to confirm.
-        if (party != null) party.getRelay().confirm(session, bundle.acks(), now);
+        if (party != null) party.getRelay().getMovement().confirm(session, bundle.acks(), now);
 
         StateBundle.Sample newest = bundle.samples().getLast();
 
@@ -210,6 +211,21 @@ public class RelayController {
             // Only a lost datagram leaves an older sample to deliver.
             if (relaySample(session, payload, state, sample != newest) == null && sample != newest) session.getRelay().getStats().repaired();
         }
+
+        flush(session, now);
+    }
+
+    /**
+     * Sends on what a member's samples left for the others, now that no lock is held.
+     * @param session The sending session.
+     * @param now The receive time in nanoseconds.
+     */
+
+    private static void flush(Session session, long now) {
+        Party party = session.getParty();
+
+        // It may have left meanwhile.
+        if (party != null) party.getRelay().getMovement().flush(now);
     }
 
     /**
@@ -235,7 +251,7 @@ public class RelayController {
             if (!repeated) return relaySample(session, null, payload, state);
         } else synchronized (party) {
             // The same sample may have come before, on either way.
-            if (party.getRelay().claim(session, state, repeated)) return relaySample(session, party, payload, state);
+            if (party.getRelay().getMovement().claim(session, state, repeated)) return relaySample(session, party, payload, state);
         }
 
         session.getRelay().getStats().repeated();
@@ -261,7 +277,7 @@ public class RelayController {
         // The drop is counted and logged already.
         if (limit != null) return limit;
 
-        DropReason reason = party.getRelay().relayState(session, target, frame, data, state);
+        DropReason reason = party.getRelay().getMovement().pass(session, target, frame, data, state);
 
         // A null reason means the state was delivered.
         if (reason != null) session.getRelay().getStats().drop(reason, frame, null);

@@ -844,8 +844,8 @@ handles a sample even if its rules refuse it. A client names the source session.
 one ack with source 0, for the client's own movement, or none before the first.
 
 **Repeats.** Each datagram with a new sample also carries the ones that were not confirmed: up to 32
-in total, no older than 500 ms. The oldest go first when they do not fit. A downlink bundle has the
-movement of one source. A sample too big for a bundle goes alone, in the plain form.
+in total, no older than 500 ms. The oldest go first when they do not fit. A downlink bundle may
+have the movement of several sources. In parties of more than 8 the server waits up to 4 ms for more to join it. A sample too big for a bundle goes alone, in the plain form.
 Repeats cost no rate budget and count as no drop. On a long way most repeats are waste, so those
 older than 160 ms draw from a [budget](limits.md#relayed-frames) of the receiver. Past it the oldest stay out.
 

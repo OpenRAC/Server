@@ -46,6 +46,7 @@ public abstract class SecureTestCase {
     protected final EmbeddedChannel udp = new EmbeddedChannel();
     private final List<SecurePeer> peers = new ArrayList<>();
     protected long now = 1_000_000_000L;
+    protected long sealed; // The last secure sequence used, shared by every peer.
 
     /**
      * Installs the test server keys.
@@ -79,7 +80,9 @@ public abstract class SecureTestCase {
      */
 
     protected int start(SecurePeer host, SecurePeer... members) {
-        Party party = new Party("ABC", host.session, "", "rac3-60-1", 8);
+        // The game's own rooms end at eight.
+        boolean wide = members.length >= 8;
+        Party party = new Party("ABC", host.session, "", "rac3-60-1", wide ? 24 : 8);
         host.session.setParty(party);
         for (SecurePeer member : members) {
             member.session.setParty(party);
@@ -88,7 +91,12 @@ public abstract class SecureTestCase {
         }
 
         // Everybody has the seat of its own client number.
-        RoomSettings.send(party, host.session, RoomSettings.create(0, 41, 0, IntStream.rangeClosed(0, members.length).toArray()));
+        int[] clients = IntStream.rangeClosed(0, members.length).toArray();
+
+        // A larger room's settings come in two halves.
+        if (wide) RoomSettings.send(party, host.session, RoomSettings.createWide(0, clients));
+
+        RoomSettings.send(party, host.session, RoomSettings.create(0, 41, 0, clients));
 
         for (SecurePeer member : members) {
             // Only chat clients get the roster and voice packets.
@@ -97,6 +105,8 @@ public abstract class SecureTestCase {
                 member.packet(Packets.VOICE_ROSTER);
             }
             member.packet(Packets.RELAY);
+            // Each half is a packet of its own.
+            if (wide) member.packet(Packets.RELAY);
         }
         party.setState(MatchState.STARTED, false);
 
@@ -113,6 +123,22 @@ public abstract class SecureTestCase {
             else Assertions.assertEquals(generation, ByteBuffer.wrap(member.packet(Packets.STATE_GENERATION)).getInt());
         }
         return generation;
+    }
+
+    /**
+     * Proves a peer's downlink on the clock TCP arrivals use.
+     * @param peer The peer.
+     * @throws Exception When the exchange fails.
+     */
+
+    protected void openPath(SecurePeer peer) throws Exception {
+        now = System.nanoTime() - 1_000_000_000L;
+        peer.bind(1);
+
+        int echo = peer.probe((int) ++sealed, 0);
+
+        now += 900_000_000L;
+        peer.probe((int) ++sealed, echo);
     }
 
     /**

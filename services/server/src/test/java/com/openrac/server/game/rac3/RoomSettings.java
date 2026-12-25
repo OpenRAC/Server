@@ -21,6 +21,9 @@ public final class RoomSettings {
     private static final int LEVEL = 397;
     private static final int MODE = 401;
     private static final int REVISION = 437;
+    private static final int WIDE_CLIENTS = 453; // In the half with the slots past eight.
+    private static final int WIDE_REVISION = 749;
+    private static final int WIDE_SLOTS = 24;
 
     /**
      * @param revision The settings' number, one more for each change.
@@ -38,6 +41,21 @@ public final class RoomSettings {
         settings.order(ByteOrder.LITTLE_ENDIAN).putShort(LEVEL, (short) level).putInt(MODE, mode);
 
         for (int i = 0; i < SLOTS; i++) settings.putShort(CLIENTS + i * Short.BYTES, (short) (i < clients.length ? clients[i] : -1));
+
+        return settings.array();
+    }
+
+    /**
+     * @param revision The number of the settings it belongs to.
+     * @param clients The client in each seat of the room, the first eight included.
+     * @return The half of a room of 24 that goes ahead of its settings.
+     */
+
+    public static byte[] createWide(int revision, int... clients) {
+        ByteBuffer settings = ByteBuffer.allocate(WIDE_REVISION + Integer.BYTES).put((byte) 4).putInt(1).putInt(WIDE_REVISION, revision);
+
+        settings.order(ByteOrder.LITTLE_ENDIAN);
+        for (int i = SLOTS; i < WIDE_SLOTS; i++) settings.putShort(WIDE_CLIENTS + (i - SLOTS) * Short.BYTES, (short) (i < clients.length ? clients[i] : -1));
 
         return settings.array();
     }

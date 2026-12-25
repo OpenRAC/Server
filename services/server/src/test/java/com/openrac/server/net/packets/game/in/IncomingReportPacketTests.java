@@ -49,7 +49,7 @@ class IncomingReportPacketTests {
             byte[] data = settings.array();
             Assertions.assertTrue(room.getRelay().relay(host, 0, new RelayFrame(host, data), data));
             HostController.setState(host, MatchState.STARTED, false);
-            int gen = room.getRelay().getGeneration();
+            int gen = room.getRelay().getMovement().getGeneration();
             Assertions.assertNotEquals(0, gen);
             player.getEvidence().getMovement().add(gen, data, Clock.now());
 

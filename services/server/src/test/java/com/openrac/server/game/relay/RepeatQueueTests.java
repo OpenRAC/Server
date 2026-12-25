@@ -23,6 +23,7 @@ import java.util.stream.Stream;
 class RepeatQueueTests extends SessionTestCase {
     private static final long INTERVAL = 1_000_000_000L / 30; // Between two samples of a player.
     private static final int SOURCES = 23; // The others of a full room.
+    private static final int ROOM = 1162 - 5 - 12; // What the head of a bundle leaves of a datagram.
 
     @Test
     @DisplayName("The oldest samples go until the body fits, and a huge one goes alone")
@@ -32,14 +33,12 @@ class RepeatQueueTests extends SessionTestCase {
 
         for (int i = 1; i <= 4; i++) queue.add(createSample(source, i, 400, 0));
 
-        byte[] body = queue.serialize(new StateBundle.Ack(0, 1, 1));
-
-        Assertions.assertTrue(body.length <= 1162);
-        Assertions.assertEquals(List.of(3, 4), StateBundle.read(body).samples().stream().map(StateBundle.Sample::getSequence).toList());
+        Assertions.assertEquals(List.of(3, 4), getSequences(queue));
         Assertions.assertEquals(2, queue.getSize());
 
+        // The newest comes even when no bundle can hold it.
         queue.add(createSample(source, 5, 1150, 0));
-        Assertions.assertEquals(1, ByteBuffer.wrap(queue.serialize(null)).getInt());
+        Assertions.assertEquals(1150 + 12, queue.take(ROOM).getFirst().getBody().length);
     }
 
     @Test
@@ -70,7 +69,7 @@ class RepeatQueueTests extends SessionTestCase {
         queue.add(createSample(source, 4, 40, 0));
         queue.confirm(1, 2, 0);
         Assertions.assertEquals(1, queue.takeForTcp(false).size());
-        Assertions.assertEquals(List.of(3, 4), StateBundle.read(queue.serialize(null)).samples().stream().map(StateBundle.Sample::getSequence).toList());
+        Assertions.assertEquals(List.of(3, 4), getSequences(queue));
 
         queue.confirm(1, 4, 0);
         queue.add(createSample(source, 5, 40, 0));
@@ -253,7 +252,7 @@ class RepeatQueueTests extends SessionTestCase {
 
             queue.add(createSample(source, sequence, 48, now));
 
-            byte[] body = queue.serialize(new StateBundle.Ack(0, 1, 1));
+            byte[] body = StateBundle.serialize(new StateBundle.Ack(0, 1, 1), queue.take(ROOM).stream().map(RelayState.Delivery::getBody).toList());
 
             // The first three seconds spend the burst.
             if (step >= 90 * SOURCES) bytes += 28 + 38 + body.length;
@@ -268,7 +267,7 @@ class RepeatQueueTests extends SessionTestCase {
      */
 
     private static List<Integer> getSequences(RepeatQueue queue) {
-        return StateBundle.read(queue.serialize(null)).samples().stream().map(StateBundle.Sample::getSequence).toList();
+        return queue.take(ROOM).stream().map(sample -> ByteBuffer.wrap(sample.getBody()).getInt(4)).toList();
     }
 
     /**

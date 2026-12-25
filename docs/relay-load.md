@@ -92,6 +92,69 @@ Voice-only CPU fell by 0.26 percentage points and combined CPU rose by 0.49.
 One pair of short samples under this load cannot establish a speedup. Voice
 remains above the 10% goal.
 
+## Whole matches
+
+`movementLoad` plays matches the way the game does: every player sends movement and events to all
+others, with acks and repeats over UDP, reliable events over TCP and a line that can lose, delay and
+shuffle datagrams. The server runs in a process of its own, so its CPU and memory are its own.
+
+```sh
+./gradlew :api:movementLoad --args="players=24 line=2,45,15"
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `rooms`, `players`, `width` | 1, 24, 8 or 24 | rooms, players in each, slots of a room |
+| `speakers` | 0 | players who talk, in each room |
+| `warmup`, `seconds` | 5, 20 | before the measuring, and how long it lasts |
+| `line`, `bad` | `0,0,0`, none | loss in percent, delay and jitter in ms, each way; `bad` is the second player's alone |
+| `movement` | made up | a recording of a real player to send instead: `<ms> <channel> <hex>` in each line |
+| `jar`, `processors` | this checkout, 4 | the server to start and the processors it may use |
+| `server`, `certificate` | none | a running server on this network instead |
+| `first`, `seed`, `output` | 1, 1, none | the first bot's number, the random numbers and a JSON file for the results |
+
+A comparison plays both versions in turn, three times each by default, and prints the medians with
+the least and the most. It discards runs whose players were themselves more than 5 ms late, as they
+say more about the machine than about the server.
+
+```sh
+./gradlew :server:buildServerJar :api:loadFiles
+python3 scripts/compare_load.py --load services/api/build/load --before old/openrac-server.jar \
+    --after services/server/build/libs/openrac-server-1.0.0.jar \
+    players=2 and players=8 and players=24 and players=24 line=2,45,15
+```
+
+The tables below are from 2026-12-25, on one Linux machine (32 threads, JDK 25.0.2) that also ran
+other work, so a change of the CPU within a third is noise. "Bad" is `line=2,45,15`. Each cell is
+before → after, the median of three runs. Down is what one player receives.
+
+### Before any of it
+
+Left is the server before rooms of 24 were the default, right with them. Up to eight players nothing
+differs. In a room of 24 the left one lost a fifth of the events (78 % arrived), because it knew no
+players past the sixteenth.
+
+| Players | Line | Server CPU, % | Down, datagrams/s | Down, kbit/s | Movement p95, ms |
+|---|---|---:|---:|---:|---:|
+| 2 | bad | 11.3 → 11.6 | 61.4 → 61.4 | 118.5 → 118.6 | 118.4 → 118.2 |
+| 8 | bad | 15.2 → 18.7 | 432.4 → 432.8 | 836.8 → 837.4 | 117.6 → 117.6 |
+| 24 | good | 23.3 → 28.4 | 735.9 → 751.0 | 825.7 → 849.0 | 17.2 → 17.2 |
+| 24 | bad | 33.6 → 31.5 | 729.4 → 744.7 | 1,412.4 → 1,471.9 | 134.1 → 133.9 |
+| 4 rooms of 24 | good | 48.9 → 57.6 | 736.2 → 751.0 | 827.6 → 851.1 | 17.3 → 17.5 |
+
+### Movement of several players in one datagram
+
+In parties of more than eight, movement waits up to 4 ms for that of others to the same player.
+
+| Players | Line | Server CPU, % | Down, datagrams/s | Down, kbit/s | Movement p95, ms |
+|---|---|---:|---:|---:|---:|
+| 2 | good | 9.8 → 10.8 | 62.4 → 62.4 | 68.5 → 68.5 | 0.9 → 1.0 |
+| 8 | good | 21.2 → 22.1 | 438.5 → 438.5 | 485.3 → 485.9 | 1.0 → 1.2 |
+| 24 | good | 26.0 → 29.5 | 751.0 → 229.9 | 849.2 → 493.8 | 17.2 → 21.2 |
+| 2 | bad | 9.5 → 13.6 | 61.7 → 59.8 | 118.9 → 115.7 | 118.2 → 118.5 |
+| 8 | bad | 12.2 → 15.7 | 432.9 → 421.1 | 837.7 → 815.8 | 117.6 → 117.7 |
+| 24 | bad | 25.6 → 23.9 | 744.8 → 237.6 | 1,470.3 → 1,102.3 | 133.8 → 136.5 |
+
 ## Two-client movement comparison
 
 ```sh

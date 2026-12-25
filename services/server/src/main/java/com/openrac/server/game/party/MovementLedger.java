@@ -1,7 +1,6 @@
 package com.openrac.server.game.party;
 
-import com.openrac.common.net.limits.RateLimit;
-import com.openrac.server.game.relay.RepeatQueue;
+import com.openrac.server.game.relay.Downlink;
 import com.openrac.server.game.relay.StateBundle;
 import com.openrac.server.game.session.Session;
 import com.openrac.server.net.datagrams.SecureLink;
@@ -52,7 +51,7 @@ final class MovementLedger {
         since.remove(session);
         downlinks.remove(session);
 
-        for (Downlink downlink : downlinks.values()) downlink.queues().remove(session.getId());
+        for (Downlink downlink : downlinks.values()) downlink.remove(session.getId());
     }
 
     /**
@@ -104,14 +103,9 @@ final class MovementLedger {
         Downlink downlink = downlinks.get(recipient);
 
         // An ack of an older connection confirms nothing.
-        if (downlink == null || downlink.link() != recipient.getDatagrams().getSecure()) return;
+        if (downlink == null || downlink.getLink() != recipient.getDatagrams().getSecure()) return;
 
-        for (StateBundle.Ack ack : acks) {
-            RepeatQueue queue = downlink.queues().get(ack.source());
-
-            // The source may have left meanwhile.
-            if (queue != null) queue.confirm(ack.generation(), ack.sequence(), now);
-        }
+        downlink.confirm(acks, now);
     }
 
     /**
@@ -170,23 +164,36 @@ final class MovementLedger {
 
     /**
      * @param recipient A member whose link carries repeats.
-     * @param source The member whose movement goes to it.
-     * @return What the recipient has yet to confirm of that source.
+     * @return What it has yet to confirm.
      */
 
-    RepeatQueue getQueue(Session recipient, Session source) {
+    Downlink getDownlink(Session recipient) {
         SecureLink link = recipient.getDatagrams().getSecure();
         Downlink downlink = downlinks.get(recipient);
 
         // Acks never cross from one link to the next.
-        if (downlink == null || downlink.link() != link) {
-            downlink = new Downlink(link, new HashMap<>(), new RateLimit(RepeatConstants.LATE_REPEAT_BURST, RepeatConstants.LATE_REPEAT_PER_SECOND));
+        if (downlink == null || downlink.getLink() != link) {
+            downlink = new Downlink(recipient, link);
             downlinks.put(recipient, downlink);
         }
 
-        RateLimit late = downlink.late();
+        return downlink;
+    }
 
-        return downlink.queues().computeIfAbsent(source.getId(), key -> new RepeatQueue(late));
+    /**
+     * @return The recipients with something new.
+     */
+
+    List<Downlink> getDue() {
+        return downlinks.values().stream().filter(Downlink::isDue).toList();
+    }
+
+    /**
+     * @return Whether a datagram should wait for more, as only a larger party's have enough in common.
+     */
+
+    boolean isJoined() {
+        return since.size() > RepeatConstants.SPARE_MEMBERS;
     }
 
     /**
@@ -197,7 +204,7 @@ final class MovementLedger {
      */
 
     boolean hasRoom(Session recipient, Session source, long now) {
-        return since.size() <= RepeatConstants.SPARE_MEMBERS && !getQueue(recipient, source).isCrowded(now);
+        return since.size() <= RepeatConstants.SPARE_MEMBERS && !getDownlink(recipient).isCrowded(source.getId(), now);
     }
 
     /**
@@ -210,13 +217,4 @@ final class MovementLedger {
 
         return window == null ? null : window.getReceipt();
     }
-
-    /**
-     * What one recipient has yet to confirm over one link.
-     * @param link The secure link.
-     * @param queues The samples by the source's session id.
-     * @param late The bytes of late repeats it may still get, of all sources together.
-     */
-
-    private record Downlink(SecureLink link, Map<Integer, RepeatQueue> queues, RateLimit late) {}
 }

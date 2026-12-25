@@ -233,12 +233,7 @@ public final class SecureLink {
      */
 
     public synchronized boolean sendState(Supplier<byte[]> body, long now) {
-        boolean usable = isConfirmed(now) || hasRepeats() && path != null && now - confirmedAt < DatagramConstants.TRY_LIFETIME_NANOS;
-
-        // The path must be proven and freshly bound.
-        if (!usable || now - boundAt >= DatagramConstants.BIND_LIFETIME_NANOS) return false;
-
-        return send(path, Opcodes.Datagram.STATE, body.get());
+        return canSendState(now) && send(path, Opcodes.Datagram.STATE, body.get());
     }
 
     /**
@@ -334,6 +329,25 @@ public final class SecureLink {
 
     public synchronized boolean isConfirmed(long now) {
         return path != null && now - confirmedAt < DatagramConstants.PATH_LIFETIME_NANOS;
+    }
+
+    /**
+     * @param now The current time in nanoseconds.
+     * @return Whether relay state can go over UDP: the path is proven and the bind is fresh.
+     */
+
+    public synchronized boolean canSendState(long now) {
+        boolean usable = isConfirmed(now) || hasRepeats() && path != null && now - confirmedAt < DatagramConstants.TRY_LIFETIME_NANOS;
+
+        return usable && now - boundAt < DatagramConstants.BIND_LIFETIME_NANOS;
+    }
+
+    /**
+     * @return The socket its datagrams leave by, or null before the path was proven.
+     */
+
+    public synchronized Channel getPath() {
+        return path;
     }
 
     /**

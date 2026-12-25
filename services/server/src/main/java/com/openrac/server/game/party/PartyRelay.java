@@ -1,18 +1,10 @@
 package com.openrac.server.game.party;
 
-import com.openrac.common.net.packets.Packets;
-import com.openrac.common.net.packets.model.OutgoingPacket;
 import com.openrac.common.net.packets.model.party.MatchState;
 import com.openrac.common.net.packets.model.relay.RelayKind;
-import com.openrac.common.net.packets.model.relay.RoomChannel;
 import com.openrac.common.system.constants.NetworkConstants;
-import com.openrac.common.utils.Clock;
-import com.openrac.common.utils.logger.Log;
 import com.openrac.server.game.rac3.Rac3Relay;
-import com.openrac.server.game.relay.DropReason;
 import com.openrac.server.game.relay.RelayFrame;
-import com.openrac.server.game.relay.RelayState;
-import com.openrac.server.game.relay.StateBundle;
 import com.openrac.server.game.session.Session;
 import com.openrac.server.game.voice.VoiceRouter;
 import com.openrac.server.net.datagrams.SecureLink;
@@ -31,16 +23,13 @@ import java.util.function.Consumer;
  */
 
 public final class PartyRelay {
-    private static final GenerationCounter generations = new GenerationCounter();
-
     private final Party party;
     private final Rac3Relay rules; // Null for a game whose frames the server cannot read.
     private final MarkerBoard markers;
     private final VoiceRouter voice = new VoiceRouter();
 
-    private final MovementLedger movement = new MovementLedger();
+    private final MovementRelay movement;
     private final Set<Session> typed = new HashSet<>(); // Members whose port sends typed frames.
-    private int generation; // Zero while no match runs.
 
     /**
      * @param party The party whose members send to each other.
@@ -51,6 +40,7 @@ public final class PartyRelay {
         this.party = party;
         this.rules = readable ? new Rac3Relay(party) : null;
         this.markers = new MarkerBoard(party);
+        this.movement = new MovementRelay(party, this, rules);
     }
 
     /**
@@ -70,7 +60,7 @@ public final class PartyRelay {
             // The game's rules vet each frame before anybody receives it.
             if (rules != null && !rules.accept(sender, target, data)) return false;
 
-            noteMovement(sender, target, frame, data);
+            movement.note(sender, target, frame, data);
 
             // A kinds frame marks its sender as speaking typed frames.
             if (rules != null && frame.getKind() == RelayKind.KINDS) typed.add(sender);
@@ -87,118 +77,13 @@ public final class PartyRelay {
     }
 
     /**
-     * Commits a movement sequence only after the ordinary checks, on either transport.
-     * @param sender The member that sent the state.
-     * @param target A member's session id, or the broadcast target.
-     * @param frame The relayed frame.
-     * @param data The complete payload, beginning with the relay kind.
-     * @param state The parsed state header.
-     * @return Why the frame was dropped, or null when it was delivered or had no recipient.
-     */
-
-    public DropReason relayState(Session sender, int target, RelayFrame frame, byte[] data, RelayState state) {
-        synchronized (party) {
-            // Only admitted members of this party's relay may send state.
-            if (rules == null || sender.getParty() != party || party.isJoining(sender) || !state.isEligible(frame)) return DropReason.INVALID;
-
-            // A frame from another match or a retired generation is stale.
-            if (!movement.isAccepted(sender, state.generation())) return DropReason.STALE;
-
-            // State frames pass the same checks as ordinary relay.
-            if (!rules.accept(sender, target, data, true)) return DropReason.INVALID;
-
-            // A send racing a departure is not an error.
-            if (!canReach(sender, target)) {
-                // Building the message costs more than the check.
-                if (Log.isVerbose()) Log.verbose("Relay state ignored party=" + party.getCode() + " session=" + sender.getId()
-                        + " client=" + party.getSlot(sender) + " target=" + target + " seq=" + Integer.toUnsignedString(state.sequence())
-                        + " reason=no-recipient.");
-
-                return null;
-            }
-
-            // Replayed or reordered movement is dropped.
-            if (!movement.accept(sender, state.generation(), state.sequence(), (int) (frame.getKey() & 1))) return DropReason.STALE;
-
-            noteMovement(sender, target, frame, data);
-
-            RelayState.Delivery delivery = state.new Delivery(frame, data);
-            boolean paired = party.isHost(sender) && rules.hasPendingPair();
-
-            deliver(sender, target, member -> {
-                // An older game knows only the generation it was told last.
-                if (!movement.isReadable(member, state.generation())) return;
-
-                SecureLink link = member.getDatagrams().getSecure();
-
-                // Others cannot tell copies and parts from the whole.
-                if ((delivery.isCopy() || frame.isPart()) && (link == null || !link.hasRepeats())) return;
-
-                // The next sample has a spare one's ticks too.
-                if (frame.isSpare() && !movement.hasRoom(member, sender, delivery.getTime())) return;
-
-                // The recipient's own acks travel with what it gets.
-                if (link != null && link.hasRepeats()) delivery.send(member, movement.getQueue(member, sender), movement.getReceipt(member));
-                else delivery.send(member, typed.contains(member), paired);
-            });
-
-            return null;
-        }
-    }
-
-    /**
-     * Takes a sample from a member that repeats them, before anything is checked or counted. The
-     * caller holds the party's lock until the sample is relayed, so that no newer one overtakes it.
-     * @param sender The member that sent it.
-     * @param state The sample's stamp.
-     * @param repeated Whether a newer sample came along with it.
-     * @return Whether it was not handled before.
-     */
-
-    public boolean claim(Session sender, RelayState state, boolean repeated) {
-        synchronized (party) {
-            return movement.claim(sender, state.generation(), state.sequence(), repeated);
-        }
-    }
-
-    /**
-     * Stops repeating what a member has handled.
-     * @param member The member.
-     * @param acks What it handled, by source.
-     * @param now The receive time in nanoseconds.
-     */
-
-    public void confirm(Session member, List<StateBundle.Ack> acks, long now) {
-        synchronized (party) {
-            movement.confirm(member, acks, now);
-        }
-    }
-
-    /**
-     * Keeps the summary of a movement frame for fair play and for the sender's own receipts. A
-     * part counts too, as nobody can tell yet whether its whole packet follows.
-     * @param sender The member that sent it.
-     * @param target Whom it is for.
-     * @param frame The frame.
-     * @param data Its payload.
-     */
-
-    private void noteMovement(Session sender, int target, RelayFrame frame, byte[] data) {
-        party.getConduct().observeMovement(sender, frame);
-
-        // Only movement another player saw can be reported.
-        if (generation != 0 && frame.getChannel() == RoomChannel.PLAYER_STATE_STREAM && canReach(sender, target))
-            sender.getEvidence().getMovement().add(generation, data, Clock.now());
-    }
-
-    /**
      * Hands each recipient to a delivery. Every path uses session ids.
      * @param sender The member that sent the data.
      * @param target A member's session id, or the broadcast target.
      * @param delivery What to do for each recipient.
      */
 
-    private void deliver(Session sender, int target, Consumer<Session> delivery) {
+    void deliver(Session sender, int target, Consumer<Session> delivery) {
         for (Session member : party.getMembers()) if (isRecipient(sender, member, target)) delivery.accept(member);
     }
 
@@ -244,22 +129,11 @@ public final class PartyRelay {
         MatchState state = party.getState();
 
         // Staging with no generation has nothing to retire.
-        if (rules == null || state == MatchState.STAGING && generation == 0) return;
+        if (rules == null || state == MatchState.STAGING && movement.getGeneration() == 0) return;
 
         markers.publish(rules.getPingMap(), true);
-        // Only a started match gets a generation.
-        generation = state == MatchState.STARTED ? generations.next() : 0;
-        movement.begin(generation, party.getMembers().stream().filter(member -> !party.isJoining(member)).toList());
-        party.getConduct().reset(generation, party.getMembers());
-
-        OutgoingPacket packet = new OutgoingPacket(Packets.STATE_GENERATION.ordinal());
-
-        packet.writeInt(generation);
-
-        // Only negotiated links understand the generation packet.
-        for (Session member : party.getMembers()) if (hasState(member) && !party.isJoining(member)) member.send(packet);
-
-        Log.debug("Relay state party=" + party.getCode() + " gen=" + Integer.toUnsignedString(generation) + " host=" + party.getHost().getId() + ".");
+        movement.refresh();
+        party.getConduct().reset(movement.getGeneration(), party.getMembers());
     }
 
     /**
@@ -334,10 +208,19 @@ public final class PartyRelay {
 
     /**
      * @param member A member.
+     * @return Whether its port sends typed frames, and so reads them.
+     */
+
+    boolean isTyped(Session member) {
+        return typed.contains(member);
+    }
+
+    /**
+     * @param member A member.
      * @return Whether its secure link negotiated stamped movement.
      */
 
-    private static boolean hasState(Session member) {
+    static boolean hasState(Session member) {
         SecureLink link = member.getDatagrams().getSecure();
 
         return link != null && link.hasState();
@@ -360,13 +243,11 @@ public final class PartyRelay {
     }
 
     /**
-     * @return The current movement generation, or zero while staging.
+     * @return The match's movement.
      */
 
-    public int getGeneration() {
-        synchronized (party) {
-            return generation;
-        }
+    public MovementRelay getMovement() {
+        return movement;
     }
 
     /**

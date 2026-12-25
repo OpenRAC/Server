@@ -152,7 +152,7 @@ final class LoadBot implements AutoCloseable {
     /** Publish valid settings before starting the movement generation. */
 
     void start(int count) throws IOException {
-        // A server drops the form it does not know, with the half that follows.
+        // A server drops the form it does not know.
         for (int length : WIDE_SETTINGS) {
             // The game's own rooms of eight have no second half.
             if (width > 8) sendWideSettings(count, length);

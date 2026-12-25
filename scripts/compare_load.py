@@ -46,6 +46,23 @@ def share(tally):
     return 100 * tally["arrived"] / tally["expected"] if tally["expected"] else None
 
 
+LATE = 5  # Milliseconds. Players later than that had too little of the machine to judge a server.
+TRIES = 4
+
+
+def play_fairly(args, jar, scenario):
+    """A run whose players kept their time. One that did not is thrown away and played again."""
+    for _ in range(TRIES):
+        result = play(args, jar, scenario)
+
+        if not result or result["late"] <= LATE:
+            return result
+
+        print(f"Threw a run on {jar} away: its players were {result['late']:.0f} ms late.", file=sys.stderr)
+
+    return None
+
+
 def play(args, jar, scenario):
     """One run in a process of its own. Returns its results, or None when it broke."""
     with tempfile.TemporaryDirectory(prefix="load-", dir="/tmp") as folder:
@@ -93,7 +110,7 @@ def main():
 
         for _ in range(args.runs):
             for index, jar in enumerate(jars):
-                result = play(args, jar, scenario)
+                result = play_fairly(args, jar, scenario)
 
                 if result:
                     results[index].append(result)

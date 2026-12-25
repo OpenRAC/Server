@@ -1,7 +1,6 @@
 package com.openrac.server.game.relay;
 
 import com.openrac.common.net.limits.RateLimit;
-import com.openrac.common.system.constants.NetworkConstants;
 import com.openrac.server.system.constants.RepeatConstants;
 
 import java.util.ArrayDeque;
@@ -158,6 +157,23 @@ public final class RepeatQueue {
     }
 
     /**
+     * Takes what is worth a place in the next datagram, giving up on the oldest until it fits.
+     * @param room The bytes there are for samples and their lengths.
+     * @return The samples, oldest first. The newest always comes, even when it does not fit.
+     */
+
+    List<RelayState.Delivery> take(int room) {
+        int length = 0;
+
+        for (RelayState.Delivery sample : samples) length += Short.BYTES + sample.getBody().length;
+
+        // The newest sample matters most.
+        while (length > room && samples.size() > 1) length -= Short.BYTES + removeOldest().getBody().length;
+
+        return samples.stream().skip(samples.size() - countAffordable()).toList();
+    }
+
+    /**
      * Counts the samples for the next datagram and pays for the late repeats among them. Its reader
      * takes every sample before the ones it gets for handled, so there must be no gaps: only the
      * oldest can stay out.
@@ -230,25 +246,5 @@ public final class RepeatQueue {
 
     public int getSize() {
         return samples.size();
-    }
-
-    /**
-     * Writes what is unconfirmed into one body, giving up on the oldest until it fits.
-     * @param receipt What was handled of the recipient's own movement, or null for nothing yet.
-     * @return The body: a bundle, or the newest sample alone when no bundle can hold it.
-     */
-
-    byte[] serialize(StateBundle.Ack receipt) {
-        int length = StateBundle.getOverhead(receipt != null);
-
-        for (RelayState.Delivery sample : samples) length += Short.BYTES + sample.getBody().length;
-
-        // The newest sample matters most.
-        while (length > NetworkConstants.MAX_BUNDLE_BYTES && samples.size() > 1) length -= Short.BYTES + removeOldest().getBody().length;
-
-        // Every reader of bundles also reads a single sample.
-        if (length > NetworkConstants.MAX_BUNDLE_BYTES) return samples.getFirst().getBody();
-
-        return StateBundle.serialize(receipt, samples.stream().skip(samples.size() - countAffordable()).map(RelayState.Delivery::getBody).toList());
     }
 }

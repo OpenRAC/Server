@@ -165,7 +165,7 @@ public class Party {
         int map = relay.hasRules() ? relay.getRules().getMap() : 0;
         int mode = relay.hasRules() ? relay.getRules().getMode() : 0;
 
-        return new ServerRoom(code, family, map, mode, host.getId(), relay.getGeneration(), getState(), size, description,
+        return new ServerRoom(code, family, map, mode, host.getId(), relay.getMovement().getGeneration(), getState(), size, description,
                 Base64.getEncoder().encodeToString(settings.getAdvert()), created);
     }
 

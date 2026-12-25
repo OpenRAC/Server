@@ -35,8 +35,6 @@ import java.util.stream.IntStream;
 class MovementLedgerTests extends SecureTestCase {
     private static final int REPEATS = 5 | CapabilityConstants.EXT_STATE_REPEAT;
 
-    private long sealed; // The last secure sequence used, shared by every peer.
-
     @Nested
     @DisplayName("Uplink Tests")
     class UplinkTests {
@@ -330,8 +328,7 @@ class MovementLedgerTests extends SecureTestCase {
 
             Bundle bundle = read(member);
 
-            Assertions.assertArrayEquals(new int[] {1}, bundle.sequences());
-            bundle = read(member);
+            Assertions.assertArrayEquals(new int[] {1, 2}, bundle.sequences());
             Assertions.assertArrayEquals(createShot(gen, 2, host.id), bundle.samples().getLast());
 
             for (SecurePeer peer : List.of(plain, legacy)) {
@@ -515,22 +512,6 @@ class MovementLedgerTests extends SecureTestCase {
             Assertions.assertNull(host.tcp.readOutbound());
             Assertions.assertEquals(1, member.session.getRelay().getStats().getDrops(DropReason.STALE));
         }
-    }
-
-    /**
-     * Proves a peer's downlink on the clock TCP arrivals use.
-     * @param peer The peer.
-     * @throws Exception When the exchange fails.
-     */
-
-    private void openPath(SecurePeer peer) throws Exception {
-        now = System.nanoTime() - 1_000_000_000L;
-        peer.bind(1);
-
-        int echo = peer.probe((int) ++sealed, 0);
-
-        now += 900_000_000L;
-        peer.probe((int) ++sealed, echo);
     }
 
     /**

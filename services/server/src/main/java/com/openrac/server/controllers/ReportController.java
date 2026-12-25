@@ -176,7 +176,7 @@ public final class ReportController {
 
     private static boolean isSeated(Party party, int generation, int session, int slot) {
         // Zero is no match at all.
-        if (party == null || generation == 0 || generation != party.getRelay().getGeneration()) return false;
+        if (party == null || generation == 0 || generation != party.getRelay().getMovement().getGeneration()) return false;
 
         return party.getSeats().stream().anyMatch(seat -> seat.session() == session && seat.slot() == slot);
     }

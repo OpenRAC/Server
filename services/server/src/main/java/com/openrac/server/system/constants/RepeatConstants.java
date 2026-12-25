@@ -25,6 +25,8 @@ public final class RepeatConstants {
     public static final int LATE_REPEAT_BURST = 65_536; // Bytes per recipient: 300 ms without an ack from 24 players.
     public static final int LATE_REPEAT_PER_SECOND = 163_840; // Room for 8 players 600 ms away.
 
+    public static final long JOIN_NANOS = 4_000_000L; // Samples of a larger party wait for each other.
+
     /* Copies of events beside the movement. Each can cost every recipient a full datagram, and a
        refused one is no loss, as the event itself comes over TCP. */
     public static final int COPY_BURST = 200;

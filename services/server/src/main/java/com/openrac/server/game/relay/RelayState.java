@@ -95,41 +95,6 @@ public record RelayState(SecureLink link, int generation, int sequence, long now
         }
 
         /**
-         * Sends the envelope to a recipient that confirms what it got, along with what it has not
-         * confirmed. Without UDP, or without an answer, each movement sample goes over TCP once.
-         * @param member The receiving member.
-         * @param queue What it has not confirmed of this source.
-         * @param receipt What was handled of its own movement, or null for nothing yet.
-         */
-
-        public void send(Session member, RepeatQueue queue, StateBundle.Ack receipt) {
-            // An away receiver's connection dropped and its slot waits.
-            if (member.isAway()) {
-                member.getRelay().getStats().drop(DropReason.AWAY, original, member);
-                return;
-            }
-
-            queue.add(this);
-
-            // Every datagram takes the repeats along, which is much for one copy.
-            if (isCopy() && !queue.takeCopy(this)) return;
-
-            // Without a proven path no bundle has to be built.
-            boolean sent = member.getDatagrams().getSecure().sendState(() -> queue.serialize(receipt), now);
-
-            if (sent) {
-                member.getMetrics().count(Counter.DATAGRAMS);
-                member.getRelay().getStats().sent(original);
-                log(member, "bundle");
-
-                // The path may be gone, which probes notice only after two seconds.
-                if (!queue.isUnanswered()) return;
-            }
-
-            for (Delivery sample : queue.takeForTcp(!sent)) sample.sendFallback(member);
-        }
-
-        /**
          * Sends the envelope over UDP once that path is proven, otherwise over TCP.
          * @param member The receiving member.
          * @param recipient Its secure link.
@@ -149,11 +114,30 @@ public record RelayState(SecureLink link, int generation, int sequence, long now
         }
 
         /**
+         * Notes that a bundle takes this sample to a recipient for the first time.
+         * @param member The receiving member.
+         */
+
+        void noteSent(Session member) {
+            member.getRelay().getStats().sent(original);
+            log(member, "bundle");
+        }
+
+        /**
+         * Notes that a recipient whose connection dropped does not get this.
+         * @param member The member whose slot waits.
+         */
+
+        void drop(Session member) {
+            member.getRelay().getStats().drop(DropReason.AWAY, original, member);
+        }
+
+        /**
          * Sends the envelope over TCP.
          * @param member The receiving member.
          */
 
-        private void sendFallback(Session member) {
+        void sendFallback(Session member) {
             member.getMetrics().count(Counter.FALLBACKS);
             member.getRelay().submit(getFallback());
             log(member, "tcp");
@@ -181,6 +165,14 @@ public record RelayState(SecureLink link, int generation, int sequence, long now
         int getAge(int stampedGeneration, int stampedSequence) {
             // The counter wraps, so only differences can be compared.
             return generation == stampedGeneration ? Math.max(-1, stampedSequence - sequence) : -1;
+        }
+
+        /**
+         * @return The session id of the member it came from.
+         */
+
+        int getSource() {
+            return original.getSender().getId();
         }
 
         /**
