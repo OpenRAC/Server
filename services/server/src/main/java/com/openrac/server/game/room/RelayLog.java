@@ -1,10 +1,10 @@
-package com.openrac.server.game.rac3;
+package com.openrac.server.game.room;
 
 import com.openrac.common.net.packets.model.relay.RelayKind;
 import com.openrac.common.utils.logger.Log;
 import com.openrac.server.game.party.Party;
 import com.openrac.server.game.session.Session;
-import com.openrac.server.system.constants.Rac3Constants;
+import com.openrac.server.system.constants.MessageConstants;
 
 import java.util.HexFormat;
 
@@ -63,7 +63,7 @@ final class RelayLog {
         RelayKind kind = data.length == 0 ? null : RelayKind.get(data[0]);
         // Room packets are many and small, objects few and large.
         boolean small = data.length == 0 || kind == RelayKind.ROOM_PACKET || kind == RelayKind.TYPED;
-        int limit = small ? Rac3Constants.LOGGED_PACKET_BYTES : Rac3Constants.LOGGED_OBJECT_BYTES;
+        int limit = small ? MessageConstants.LOGGED_PACKET_BYTES : MessageConstants.LOGGED_OBJECT_BYTES;
 
         Log.verbose("Relay refused party=" + party.getCode() + " session=" + send.sender().getId() + " client=" + send.client() + " host=" + send.host()
                 + " target=" + send.target() + " map=" + map + " state=" + party.getState()

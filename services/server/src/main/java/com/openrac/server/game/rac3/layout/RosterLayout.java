@@ -1,7 +1,8 @@
 package com.openrac.server.game.rac3.layout;
 
-import com.openrac.server.game.rac3.Rac3Message;
+import com.openrac.server.game.room.GameMessage;
 import com.openrac.server.system.constants.Rac3Constants;
+import com.openrac.server.system.constants.MessageConstants;
 
 /**
  * Checks the host's room state, which lists each client once with its player entries.
@@ -17,7 +18,7 @@ final class RosterLayout {
      * @return Whether the roster is well formed.
      */
 
-    static boolean isValid(Rac3Message message, int width) {
+    static boolean isValid(GameMessage message, int width) {
         // The three header bytes come before anything can be read.
         if (message.getSize() < Rac3Constants.ROSTER_HEADER_BYTES) return false;
 
@@ -25,7 +26,7 @@ final class RosterLayout {
         int rows = message.getByte(2);
 
         // The header names the roster's width and its entry count.
-        if (message.getByte(0) != 1 || slots < 1 || slots > Rac3Constants.MAX_CLIENTS || rows > slots || rows > width) return false;
+        if (message.getByte(0) != 1 || slots < 1 || slots > MessageConstants.MAX_CLIENTS || rows > slots || rows > width) return false;
 
         int plainSize = Rac3Constants.ROSTER_HEADER_BYTES + Rac3Constants.ROSTER_ROW_BYTES * rows;
 
@@ -43,7 +44,7 @@ final class RosterLayout {
      * @return Whether every entry is sane and appears once.
      */
 
-    private static boolean hasDistinctPlayers(Rac3Message message, int rows, int clients) {
+    private static boolean hasDistinctPlayers(GameMessage message, int rows, int clients) {
         // Clients that named a first and a second player, as bits.
         int[] seen = new int[2];
 
@@ -68,9 +69,9 @@ final class RosterLayout {
      * @return Whether its ready flag, team, skin and names are in range.
      */
 
-    private static boolean isRow(Rac3Message message, int offset) {
-        return message.getByte(offset + 1) <= 1 && message.getShort(offset + 2) < Rac3Constants.MAX_CLIENTS
-                && message.getShort(offset + 4) < Rac3Constants.SKINS && message.isTerminated(offset + 6, Rac3Constants.CLAN_TAG_BYTES)
-                && message.isTerminated(offset + 14, Rac3Constants.NAME_BYTES);
+    private static boolean isRow(GameMessage message, int offset) {
+        return message.getByte(offset + 1) <= 1 && message.getShort(offset + 2) < MessageConstants.MAX_CLIENTS
+                && message.getShort(offset + 4) < MessageConstants.SKINS && message.isTerminated(offset + 6, Rac3Constants.CLAN_TAG_BYTES)
+                && message.isTerminated(offset + 14, MessageConstants.NAME_BYTES);
     }
 }

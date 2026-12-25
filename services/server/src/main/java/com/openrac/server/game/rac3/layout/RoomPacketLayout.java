@@ -1,9 +1,11 @@
 package com.openrac.server.game.rac3.layout;
 
 import com.openrac.common.net.packets.model.relay.RoomChannel;
-import com.openrac.common.system.constants.StreamConstants;
-import com.openrac.server.game.rac3.Rac3Message;
+import com.openrac.server.game.room.GameMessage;
+import com.openrac.server.game.room.PadStream;
+import com.openrac.server.game.room.PlayerNumber;
 import com.openrac.server.system.constants.Rac3Constants;
+import com.openrac.server.system.constants.MessageConstants;
 
 /**
  * Checks a room packet, told apart by its channel byte. Sizes count the bytes after the class and
@@ -21,7 +23,7 @@ final class RoomPacketLayout {
      *         (func_L39_0066F558).
      */
 
-    static boolean isValid(Rac3Message message, int width) {
+    static boolean isValid(GameMessage message, int width) {
         int size = message.getSize() - 2;
         RoomChannel channel = RoomChannel.get(message.getByte(1));
 
@@ -38,15 +40,15 @@ final class RoomPacketLayout {
             case PLAYER_KILLED -> size == 12 && isKiller(message.getByte(2), width) && message.getByte(4) < width && message.getByte(6) < 16;
             case MATCH_STATE -> size == 104 && isMatchEvent(message.getByte(Rac3Constants.MATCH_EVENT_OFFSET));
             case UNIT_MESSAGE -> UnitLayout.isValid(message, size, width);
-            case PLAYER_STATE_STREAM -> isPadStream(message, size);
+            case PLAYER_STATE_STREAM -> PadStream.isValid(message, size) && PadStream.isStateFinite(message, size);
             // One small number.
             case OBJECT_LINK -> size == 8 && message.getInt(2) >= 0 && message.getInt(2) < 256;
             // The first word announces the payload's size.
             case DELAYED_DIRECTED_MESSAGE -> size >= 12 && size == 12 + (message.getInt(2) >> 4 & 63) && isDirected(message, size - 12, width);
             // Target and shooter are seats of the room, the floats real.
-            case HIT_CLAIM -> size == Rac3Constants.HIT_CLAIM_BYTES && message.getByte(Rac3Constants.HIT_CLAIM_TARGET_OFFSET) < width
-                    && message.getByte(Rac3Constants.HIT_CLAIM_SHOOTER_OFFSET) < width
-                    && message.isFinite(Rac3Constants.HIT_CLAIM_FLOATS_OFFSET, Rac3Constants.HIT_CLAIM_FLOATS);
+            case HIT_CLAIM -> size == MessageConstants.HIT_CLAIM_BYTES && message.getByte(MessageConstants.HIT_CLAIM_TARGET_OFFSET) < width
+                    && message.getByte(MessageConstants.HIT_CLAIM_SHOOTER_OFFSET) < width
+                    && message.isFinite(MessageConstants.HIT_CLAIM_FLOATS_OFFSET, MessageConstants.HIT_CLAIM_FLOATS);
             // A weapon's number and the player who fires it.
             case WEAPON_FIRE -> size == 36 && message.getShort(2) < 25 && PlayerNumber.isShooter(message, width);
             // The push and the player it moves.
@@ -68,7 +70,7 @@ final class RoomPacketLayout {
      */
 
     private static boolean isKiller(int killer, int width) {
-        return killer < width || killer == Rac3Constants.UNSET_BYTE || killer >= 0xF6 && killer <= 0xF9;
+        return killer < width || killer == MessageConstants.UNSET_BYTE || killer >= 0xF6 && killer <= 0xF9;
     }
 
     /**
@@ -88,7 +90,7 @@ final class RoomPacketLayout {
      * @return Whether the size is one the console sends.
      */
 
-    private static boolean isDirected(Rac3Message message, int count, int width) {
+    private static boolean isDirected(GameMessage message, int count, int width) {
         int type = message.getByte(13) & 15;
         int event = message.getByte(2) & 15;
 
@@ -111,7 +113,7 @@ final class RoomPacketLayout {
      * @return Whether the player count, teams, skins and names are in range.
      */
 
-    private static boolean isJoin(Rac3Message message) {
+    private static boolean isJoin(GameMessage message) {
         int players = message.getInt(2);
 
         // A join lists one or two players and a terminated tail field.
@@ -122,12 +124,12 @@ final class RoomPacketLayout {
             int skin = message.getShort(46 + 2 * i);
 
             // The game writes an unset team in either width.
-            boolean unsetTeam = team == Rac3Constants.UNSET_BYTE || team == Rac3Constants.UNSET_SHORT;
+            boolean unsetTeam = team == MessageConstants.UNSET_BYTE || team == Rac3Constants.UNSET_SHORT;
 
             // A set value must name a team or a skin.
-            if (team >= Rac3Constants.DEATHMATCH_TEAMS && !unsetTeam || skin >= Rac3Constants.SKINS && skin != Rac3Constants.UNSET_SHORT) return false;
+            if (team >= Rac3Constants.DEATHMATCH_TEAMS && !unsetTeam || skin >= MessageConstants.SKINS && skin != Rac3Constants.UNSET_SHORT) return false;
             // Names are drawn up to their zero byte.
-            if (!message.isTerminated(50 + Rac3Constants.NAME_BYTES * i, Rac3Constants.NAME_BYTES)) return false;
+            if (!message.isTerminated(50 + MessageConstants.NAME_BYTES * i, MessageConstants.NAME_BYTES)) return false;
         }
 
         return true;
@@ -139,7 +141,7 @@ final class RoomPacketLayout {
      * @return Whether the player index and the state's fields are in range.
      */
 
-    private static boolean isSlotState(Rac3Message message) {
+    private static boolean isSlotState(GameMessage message) {
         // The player index is zero or one.
         if (message.getInt(2) < 0 || message.getInt(2) > 1) return false;
 
@@ -147,69 +149,11 @@ final class RoomPacketLayout {
 
         return switch (message.getByte(Rac3Constants.SLOT_STATE_OFFSET)) {
             // States 0 and 6 carry team, skin and two text fields.
-            case 0, 6 -> (team < Rac3Constants.DEATHMATCH_TEAMS || team == Rac3Constants.UNSET_BYTE) && message.getByte(7) < Rac3Constants.SKINS
-                    && message.isTerminated(9, Rac3Constants.NAME_BYTES) && message.isTerminated(25, Rac3Constants.CLAN_TAG_BYTES);
+            case 0, 6 -> (team < Rac3Constants.DEATHMATCH_TEAMS || team == MessageConstants.UNSET_BYTE) && message.getByte(7) < MessageConstants.SKINS
+                    && message.isTerminated(9, MessageConstants.NAME_BYTES) && message.isTerminated(25, Rac3Constants.CLAN_TAG_BYTES);
             // These states carry nothing more.
             case 1, 2, 3, 4, 8 -> true;
             default -> false;
-        };
-    }
-
-    /**
-     * Checks a bit packed send. Three continuations signal a literal with four more bits.
-     * @param message The message.
-     * @param size The body size after the channel byte.
-     * @return Whether the packed size matches what its flags announce.
-     */
-
-    private static boolean isPadStream(Rac3Message message, int size) {
-        // The fixed header is 32 bytes.
-        if (size < 32) return false;
-
-        int flags = message.getByte(25);
-        int bits = 0;
-
-        for (int mask = flags >> 4 & (1 << getTicks(flags)) - 1; mask != 0; mask >>= 1) {
-            // Only flagged fields are packed.
-            if ((mask & 1) == 0) continue;
-
-            for (int i = 0; i < 3; i++) {
-                bits += 4;
-
-                // The packed bits may not run past the end.
-                if (32 + bits / 8 >= size) return false;
-
-                int stop = message.getByte(34 + bits / 8) & 128 >> bits % 8;
-                bits++;
-
-                // A stop bit ends the field early.
-                if (stop != 0) break;
-                // Three continuations signal four more literal bits.
-                if (i == 2) bits += 4;
-            }
-        }
-
-        int end = 32 + (bits + 7) / 8;
-
-        // Bit zero of byte 25 appends a 17 byte trailer.
-        return (message.getByte(25) & 1) != 0 ? size == end + 17 && message.isFinite(end + 7, 3) : size == end;
-    }
-
-    /**
-     * Counts the ticks of a movement packet that are real. Only those have packed fields.
-     * @param flags Its byte 25.
-     * @return All four, or fewer for a part.
-     */
-
-    private static int getTicks(int flags) {
-        // The whole packet uses these bits otherwise.
-        if ((flags & StreamConstants.VIEW_MASK) != StreamConstants.PART) return StreamConstants.TICKS;
-
-        // Three has the top bit, one only the next.
-        return switch (flags & StreamConstants.ODD_MASK) {
-            case 0 -> 2;
-            case StreamConstants.ONE_TICK -> 1;
-            default -> 3;
         };
     }
 }

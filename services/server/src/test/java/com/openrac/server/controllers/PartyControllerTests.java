@@ -5,6 +5,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
+import com.openrac.common.model.games.OnlineGame;
 import com.openrac.common.net.packets.Opcodes;
 import com.openrac.common.net.packets.Packets;
 import com.openrac.common.net.packets.model.InputBuffer;
@@ -226,10 +227,10 @@ class PartyControllerTests extends ClientTestCase {
         @DisplayName("A room is as wide as its host's game, and as the disc's when that says nothing")
         void testWidths() {
             // Older builds end their HELLO before the width.
-            Assertions.assertEquals(PartyConstants.CLASSIC_WIDTH, getSize(connect("Ratchet"), FAMILY));
-            Assertions.assertEquals(PartyConstants.CLASSIC_WIDTH, getSize(connect("Clank"), "rac3-pal-1"));
+            Assertions.assertEquals(OnlineGame.UP_YOUR_ARSENAL.getSlots(), getSize(connect("Ratchet"), FAMILY));
+            Assertions.assertEquals(OnlineGame.UP_YOUR_ARSENAL.getSlots(), getSize(connect("Clank"), "rac3-pal-1"));
 
-            for (int width : new int[] {PartyConstants.CLASSIC_WIDTH, 16, 17, WIDTH})
+            for (int width : new int[] {OnlineGame.UP_YOUR_ARSENAL.getSlots(), 16, 17, WIDTH})
                 Assertions.assertEquals(width, getSize(connectModern("Qwark", CapabilityConstants.CLIENT_KEEPS_ALIVE, PROTOCOL, width), FAMILY));
 
             // The other games' rooms stay as they were.

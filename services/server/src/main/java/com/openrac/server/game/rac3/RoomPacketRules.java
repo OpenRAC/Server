@@ -4,9 +4,13 @@ import com.openrac.common.net.packets.model.party.MatchState;
 import com.openrac.common.net.packets.model.rac3.UnitOperation;
 import com.openrac.common.net.packets.model.relay.RoomChannel;
 import com.openrac.server.game.party.Party;
-import com.openrac.server.game.rac3.layout.PlayerNumber;
+import com.openrac.server.game.room.GameMessage;
+import com.openrac.server.game.room.PlayerNumber;
+import com.openrac.server.game.room.RelaySend;
+import com.openrac.server.game.room.SeatTable;
+import com.openrac.server.game.room.SenderRules;
 import com.openrac.server.game.session.Session;
-import com.openrac.server.net.datagrams.SecureLink;
+import com.openrac.server.system.constants.MessageConstants;
 import com.openrac.server.system.constants.Rac3Constants;
 
 import java.util.Set;
@@ -26,6 +30,7 @@ final class RoomPacketRules {
     private final Party party;
     private final SeatTable seats;
     private final GameSettings settings;
+    private final SenderRules senders;
 
     /**
      * @param party The party the packets are relayed in.
@@ -37,6 +42,7 @@ final class RoomPacketRules {
         this.party = party;
         this.seats = seats;
         this.settings = settings;
+        senders = new SenderRules(party, seats);
     }
 
     /**
@@ -47,7 +53,7 @@ final class RoomPacketRules {
      */
 
     boolean allows(RelaySend send, int scoresTarget) {
-        Rac3Message message = send.message();
+        GameMessage message = send.message();
         RoomChannel channel = RoomChannel.get(message.getByte(1));
 
         // Gameplay traffic is refused until settings name a map.
@@ -55,9 +61,9 @@ final class RoomPacketRules {
 
         return switch (channel) {
             // Only the owner of the client in byte 2 sends.
-            case PLAYER_STATE_CHANGE, PLAYER_SPAWN -> isHolder(send, message.getByte(2));
+            case PLAYER_STATE_CHANGE, PLAYER_SPAWN -> senders.isHolder(send, message.getByte(2));
             // Only the console that owns the client in byte 4 reports it.
-            case PLAYER_KILLED -> isHolder(send, message.getByte(4));
+            case PLAYER_KILLED -> senders.isHolder(send, message.getByte(4));
             case MATCH_STATE -> isMatchEventAllowed(send, scoresTarget);
             // Unit messages name the sender's client and follow the unit rules.
             case UNIT_MESSAGE -> message.getInt(Rac3Constants.UNIT_CLIENT_OFFSET) == send.client() && isUnitAllowed(message);
@@ -68,17 +74,17 @@ final class RoomPacketRules {
             // The sender's client index must match the bits in word 2.
             case DELAYED_DIRECTED_MESSAGE -> (message.getInt(2) >> 10 & 7) == (send.client() & 7);
             // Only the shooter's own console sends.
-            case WEAPON_FIRE -> isHolder(send, PlayerNumber.getShooter(message, seats.getSize()));
+            case WEAPON_FIRE -> senders.isHolder(send, PlayerNumber.getShooter(message, seats.getSize()));
             // The shooter's owner tells the target's, who knows claims.
-            case HIT_CLAIM -> isHolder(send, message.getByte(Rac3Constants.HIT_CLAIM_SHOOTER_OFFSET))
-                    && isForHolder(send, message.getByte(Rac3Constants.HIT_CLAIM_TARGET_OFFSET));
+            case HIT_CLAIM -> senders.isHolder(send, message.getByte(MessageConstants.HIT_CLAIM_SHOOTER_OFFSET))
+                    && senders.isForHolder(send, message.getByte(MessageConstants.HIT_CLAIM_TARGET_OFFSET));
             // A player count must match what the sender registered.
             case ROOM_JOIN_REQUEST -> message.getInt(2) == send.sender().getPlayers();
             case SLOT_UPDATE -> isSlotUpdateAllowed(send);
             // Only the host addresses one recipient.
             case ROOM_JOIN_ANSWER -> send.host() && !send.isBroadcast();
             // A member sends it to the host alone.
-            case TALKING_FLAG -> !send.host() && isToHost(send);
+            case TALKING_FLAG -> !send.host() && senders.isToHost(send);
             default -> true;
         };
     }
@@ -91,7 +97,7 @@ final class RoomPacketRules {
      */
 
     static boolean isMatchEnd(RelaySend send) {
-        Rac3Message message = send.message();
+        GameMessage message = send.message();
 
         // Only the host's broadcast ends a match.
         if (!send.host() || !send.isBroadcast() || message.getByte(1) != RoomChannel.MATCH_STATE.ordinal()) return false;
@@ -100,39 +106,6 @@ final class RoomPacketRules {
 
         return message.getByte(Rac3Constants.MATCH_EVENT_OFFSET) == Rac3Constants.MATCH_END_EVENT
                 && reason >= 1 && reason <= Rac3Constants.MATCH_REASONS && send.isReliable();
-    }
-
-    /**
-     * @param send The send.
-     * @param slot The slot it names.
-     * @return Whether its sender holds that slot.
-     */
-
-    private boolean isHolder(RelaySend send, int slot) {
-        return seats.getHolder(slot) == send.sender();
-    }
-
-    /**
-     * @param send The send.
-     * @param slot The slot it names.
-     * @return Whether it goes to the holder of that slot alone, whose game repeats movement and so
-     * knows claims.
-     */
-
-    private boolean isForHolder(RelaySend send, int slot) {
-        Session holder = seats.getHolder(slot);
-        SecureLink link = holder == null ? null : holder.getDatagrams().getSecure();
-
-        return holder != null && send.target() == holder.getId() && link != null && link.hasRepeats();
-    }
-
-    /**
-     * @param send The send.
-     * @return Whether it goes to the party's host alone.
-     */
-
-    private boolean isToHost(RelaySend send) {
-        return send.target() == party.getHost().getId();
     }
 
     /**
@@ -174,7 +147,7 @@ final class RoomPacketRules {
         boolean playing = settings.isLaunched() || party.getState() == MatchState.STARTED;
 
         // Other states go to the host, state 8 only once started.
-        return seats.hasSeat(send.sender(), player) && isToHost(send) && (state != Rac3Constants.IN_GAME_SLOT_STATE || playing);
+        return seats.hasSeat(send.sender(), player) && senders.isToHost(send) && (state != Rac3Constants.IN_GAME_SLOT_STATE || playing);
     }
 
     /**
@@ -187,7 +160,7 @@ final class RoomPacketRules {
      * @return Whether the map allows this op.
      */
 
-    private boolean isUnitAllowed(Rac3Message message) {
+    private boolean isUnitAllowed(GameMessage message) {
         int map = settings.getMap();
         int unitClass = message.getInt(Rac3Constants.UNIT_ARGUMENT_OFFSET);
 

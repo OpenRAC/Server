@@ -1,6 +1,7 @@
 package com.openrac.server.game.rac3;
 
 import com.openrac.server.system.constants.Rac3Constants;
+import com.openrac.server.system.constants.MessageConstants;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -28,7 +29,7 @@ public final class Rac3Advert {
         int most = settings.getInt(5);
 
         // The host's range must leave room in its own party.
-        if (least < 0 || least > most || most < 1 || most > Rac3Constants.MAX_CLIENTS || least > ceiling) return 0;
+        if (least < 0 || least > most || most < 1 || most > MessageConstants.MAX_CLIENTS || least > ceiling) return 0;
         // A damaged row would show nonsense in every client's list.
         if (!hasValidGame(settings) || !hasName(advert) || !hasValidRows(advert)) return 0;
 

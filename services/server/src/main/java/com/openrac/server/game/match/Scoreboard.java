@@ -1,5 +1,6 @@
 package com.openrac.server.game.match;
 
+import com.openrac.common.model.games.OnlineGame;
 import com.openrac.common.model.results.RosterEntry;
 import com.openrac.common.model.results.Score;
 import com.openrac.common.model.results.Seat;
@@ -15,17 +16,20 @@ import java.util.Map;
  */
 
 final class Scoreboard {
+    private final OnlineGame game;
     private final List<Seat> roster;
     private final Map<Integer, Attendance> players; // By slot in the party.
     private final Map<Seat, Score> scores = new HashMap<>();
 
     /**
      * Starts everybody at zero.
+     * @param game The game.
      * @param roster Everybody who started the match.
      * @param players The consoles they play on.
      */
 
-    Scoreboard(List<Seat> roster, Map<Integer, Attendance> players) {
+    Scoreboard(OnlineGame game, List<Seat> roster, Map<Integer, Attendance> players) {
+        this.game = game;
         this.roster = roster;
         this.players = players;
 
@@ -58,7 +62,7 @@ final class Scoreboard {
             if (!getPlayer(seat).isPresent()) continue;
 
             // Scores only grow, and no faster than anybody could play.
-            if (!score.isPlausible(getPlayer(seat).getPlayed(now)) || !score.isAfter(scores.get(seat))) return false;
+            if (!score.isPlausible(getPlayer(seat).getPlayed(now), game) || !score.isAfter(scores.get(seat))) return false;
         }
 
         return true;

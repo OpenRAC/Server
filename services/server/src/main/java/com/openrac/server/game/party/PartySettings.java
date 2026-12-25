@@ -1,5 +1,6 @@
 package com.openrac.server.game.party;
 
+import com.openrac.common.model.games.OnlineGame;
 import com.openrac.common.net.packets.values.VoicePolicy;
 import com.openrac.server.game.chat.PlayerCard;
 import com.openrac.server.game.rac3.Rac3Advert;
@@ -17,7 +18,7 @@ public final class PartySettings {
     private static final AtomicInteger revisions = new AtomicInteger();
 
     private final int size;
-    private final boolean readsAdvert; // Whether the server knows how this game writes its advert.
+    private final OnlineGame game; // Null when the server cannot read the advert.
 
     private final PartyMap map = new PartyMap();
 
@@ -31,12 +32,12 @@ public final class PartySettings {
 
     /**
      * @param size The game slots the party holds.
-     * @param readsAdvert Whether the advert can name a smaller size.
+     * @param game The game, whose advert can name a smaller size, or null.
      */
 
-    PartySettings(int size, boolean readsAdvert) {
+    PartySettings(int size, OnlineGame game) {
         this.size = size;
-        this.readsAdvert = readsAdvert;
+        this.game = game;
         this.admissionSize = size;
     }
 
@@ -139,7 +140,11 @@ public final class PartySettings {
      */
 
     public void setAdvert(byte[] advert) {
-        admissionSize = readsAdvert && advert.length != 0 ? Rac3Advert.limit(advert, size) : size;
+        admissionSize = advert.length == 0 ? size : switch (game) {
+            case UP_YOUR_ARSENAL -> Rac3Advert.limit(advert, size);
+            // Any other game's bytes are its own business.
+            case null, default -> size;
+        };
         this.advert = advert;
     }
 }

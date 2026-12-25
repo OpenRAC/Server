@@ -11,10 +11,8 @@ public final class MatchConstants {
     public static final boolean FAIRPLAY_AFK = Environment.getBoolean("FAIRPLAY_AFK", false); // Flags players who stand still.
 
     public static final int MAX_HOSTS = 24; // Elections one result can list.
-    public static final int MIN_COLUMNS = 8; // The game's own scoreboard has eight.
     public static final int REPORT_HEADER_BYTES = 24; // Match id, host epoch and sequence before a host's report.
-    public static final int OBSERVATION_HEADER_BYTES = 10;
-    public static final int SCORE_BYTES = 9;
+    public static final int OBSERVATION_HEADER_BYTES = 6; // The width, the reason and the winner, ahead of the teams' scores.
     public static final long HOST_ACTION_WINDOW_MS = 60_000; // A kick this late forfeits the host's own result.
 
     // The scoreboard in the game's own end of match packet.

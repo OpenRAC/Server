@@ -6,21 +6,13 @@ package com.openrac.server.system.constants;
  */
 
 public final class Rac3Constants {
-    public static final int MAX_CLIENTS = 24; // The widest room the port links.
-    public static final int SHORT_PLAYERS = 16; // What the four bits the game has for a player tell apart.
     public static final int RETAIL_CLIENTS = 8; // Slots in the retail layouts. Wider rooms send a second half.
     public static final int FIRST_MAP = 40;
     public static final int LAST_MAP = 55;
-    public static final int SKINS = 22;
     public static final int DEATHMATCH_TEAMS = 8;
     public static final int MODE_TEAMS = 2; // Siege and capture the flag.
-    public static final int NAME_BYTES = 16;
     public static final int CLAN_TAG_BYTES = 5;
     public static final int UNSET_SHORT = 65_535;
-    public static final int UNSET_BYTE = 255;
-
-    public static final int UNDEFINED_SEND_FLAGS = 0x2F; // Bits of a typed packet's flag byte the game never sets.
-    public static final int RELIABLE_SEND_FLAG = 0x40;
 
     // Net objects: a player, or the settings in three sizes.
     public static final int PLAYER_OBJECT_BYTES = 160;
@@ -29,9 +21,6 @@ public final class Rac3Constants {
     public static final int FULL_SETTINGS_BYTES = 444;
     public static final int WIDE_SETTINGS_BYTES = 740; // The half with the slots past eight, without a revision.
     public static final int TALKING_BYTES = 8; // Added to that half past sixteen slots: who is talking.
-    public static final int OBJECT_CLASS_OFFSET = 4;
-    public static final int OBJECT_OWNER_OFFSET = 8;
-    public static final int OBJECT_CREATOR_OFFSET = 12;
     public static final int PLAYER_UID_OFFSET = 72;
     public static final int PLAYER_SLOT_OFFSET = 100;
 
@@ -70,9 +59,6 @@ public final class Rac3Constants {
     public static final int LAST_MEMBER_EVENT = 0x81;
     public static final int MATCH_END_EVENT = 0x82;
 
-    public static final int NO_TEAM = -1; // Mixed teams, or none yet.
-    public static final int NO_SLOT = -1; // What the log prints for the settings object.
-
     // Unit messages.
     public static final int UNIT_CLIENT_OFFSET = 6;
     public static final int UNIT_OPERATION_OFFSET = 10;
@@ -89,27 +75,11 @@ public final class Rac3Constants {
     public static final int UNIT_CLASS_19F6 = 0x19F6;
     public static final int UNIT_CLASS_1A91 = 0x1A91;
 
-    // Where a message names a player.
-    public static final int UID_FIFTH_BIT = 1 << 23; // The creator's, past sixteen players.
-    public static final int SHORT_PLAYER_MASK = 15; // The game's four bits.
-    public static final int LARGE_PLAYER_MASK = 31; // The same with the fifth.
-    public static final int SHOT_UNUSED_BITS = 48; // Always clear in the game's own shots.
-    public static final int SHOT_PLAYER_OFFSET = 4;
-    public static final int PUSH_PLAYER_OFFSET = 15;
-    public static final int PUSH_SLOT_OFFSET = 17;
-
     // Slot states on the SLOT_UPDATE channel.
     public static final int SLOT_STATE_OFFSET = 8;
     public static final int FIRST_HOST_SLOT_STATE = 2; // These go from the host to one recipient.
     public static final int LAST_HOST_SLOT_STATE = 4;
     public static final int IN_GAME_SLOT_STATE = 8;
-
-    // The port's hit claim: both players, then where and how hard.
-    public static final int HIT_CLAIM_BYTES = 52;
-    public static final int HIT_CLAIM_TARGET_OFFSET = 2;
-    public static final int HIT_CLAIM_SHOOTER_OFFSET = 3;
-    public static final int HIT_CLAIM_FLOATS_OFFSET = 18;
-    public static final int HIT_CLAIM_FLOATS = 9;
 
     // A host's list advert: the version byte, then the game's settings.
     public static final int ADVERT_VERSION = 1;
@@ -120,8 +90,4 @@ public final class Rac3Constants {
     public static final int ADVERT_ROW_BYTES = 18;
     public static final int MAX_ADVERT_ROWS = 8;
     public static final int ADVERT_MAPS = 16;
-
-    // Bytes of a refused send the verbose log shows.
-    public static final int LOGGED_PACKET_BYTES = 64;
-    public static final int LOGGED_OBJECT_BYTES = 768;
 }

@@ -2,8 +2,9 @@ package com.openrac.server.game.rac3.layout;
 
 import com.openrac.common.net.packets.model.relay.RelayKind;
 import com.openrac.common.system.constants.NetworkConstants;
-import com.openrac.server.game.rac3.Rac3Message;
+import com.openrac.server.game.room.GameMessage;
 import com.openrac.server.system.constants.Rac3Constants;
+import com.openrac.server.system.constants.MessageConstants;
 
 /**
  * Checks a send's body against the layout of its kind. Only shapes a console can send pass; who may
@@ -20,7 +21,7 @@ public final class MessageLayout {
      * @return Whether the body is a layout the console can send.
      */
 
-    public static boolean isValid(Rac3Message message, int width) {
+    public static boolean isValid(GameMessage message, int width) {
         RelayKind kind = message.kind();
         int size = message.getSize();
 
@@ -52,7 +53,7 @@ public final class MessageLayout {
 
     public static int getWideSettingsBytes(int width) {
         // The first half's talking bits end at sixteen players.
-        return Rac3Constants.WIDE_SETTINGS_BYTES + (width > Rac3Constants.SHORT_PLAYERS ? Rac3Constants.TALKING_BYTES : 0);
+        return Rac3Constants.WIDE_SETTINGS_BYTES + (width > MessageConstants.SHORT_PLAYERS ? Rac3Constants.TALKING_BYTES : 0);
     }
 
     /**
@@ -61,13 +62,13 @@ public final class MessageLayout {
      * @return Whether its size matches the party it names.
      */
 
-    private static boolean isWideScores(Rac3Message message) {
+    private static boolean isWideScores(GameMessage message) {
         // The first byte is the party's width.
         if (message.getSize() < 1) return false;
 
         int players = message.getByte(0);
 
-        return players > Rac3Constants.RETAIL_CLIENTS && players <= Rac3Constants.MAX_CLIENTS
+        return players > Rac3Constants.RETAIL_CLIENTS && players <= MessageConstants.MAX_CLIENTS
                 && message.getSize() == 1 + Rac3Constants.WIDE_SCORE_BYTES * (players - Rac3Constants.RETAIL_CLIENTS);
     }
 
@@ -77,7 +78,7 @@ public final class MessageLayout {
      * @return Whether its player, team, skin and names are in range.
      */
 
-    private static boolean isStagingRequest(Rac3Message message) {
+    private static boolean isStagingRequest(GameMessage message) {
         int size = message.getSize();
 
         // A staging request has two sizes, the longer one carries names.
@@ -85,12 +86,12 @@ public final class MessageLayout {
         // The version byte, then the console's first or second player.
         if (message.getByte(0) != 1 || message.getByte(1) >= 2) return false;
         // Then the team, the skin and an action of zero or six.
-        if (message.getShort(2) >= Rac3Constants.MAX_CLIENTS || message.getShort(4) >= Rac3Constants.SKINS
+        if (message.getShort(2) >= MessageConstants.MAX_CLIENTS || message.getShort(4) >= MessageConstants.SKINS
                 || message.getShort(6) != 0 && message.getShort(6) != 6) return false;
         // The short request ends here.
         if (size == 8) return true;
 
         return message.getByte(8) > 0 && message.getByte(8) <= 15 && message.getInt(9) != 0
-                && message.isTerminated(13, Rac3Constants.NAME_BYTES) && message.isTerminated(29, Rac3Constants.CLAN_TAG_BYTES);
+                && message.isTerminated(13, MessageConstants.NAME_BYTES) && message.isTerminated(29, Rac3Constants.CLAN_TAG_BYTES);
     }
 }

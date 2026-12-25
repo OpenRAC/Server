@@ -1,5 +1,6 @@
 package com.openrac.server.controllers;
 
+import com.openrac.common.model.games.OnlineGame;
 import com.openrac.common.net.packets.Opcodes;
 import com.openrac.common.net.packets.model.admin.AdminAction;
 import com.openrac.common.net.packets.model.admin.AdminCommand;
@@ -89,7 +90,7 @@ public class PartyController {
         int size = limitSize(session, family, asked);
 
         // Older games of other families always hosted their own local players.
-        if (session.getPlayers() > size && (policy != null || family.equals(PartyConstants.VERSIONED_FAMILY))) {
+        if (session.getPlayers() > size && (policy != null || OnlineGame.isShared(family))) {
             AdmissionController.refuse(session, Opcodes.Error.PARTY_FULL);
             return;
         }

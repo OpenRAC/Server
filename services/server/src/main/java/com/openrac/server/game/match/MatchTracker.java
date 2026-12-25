@@ -1,13 +1,14 @@
 package com.openrac.server.game.match;
 
+import com.openrac.common.model.games.OnlineGame;
 import com.openrac.common.model.results.HostElection;
 import com.openrac.common.model.results.Match;
-import com.openrac.common.model.results.MatchRules;
 import com.openrac.common.model.results.RosterEntry;
 import com.openrac.common.model.results.Seat;
 import com.openrac.common.model.results.SignedResult;
 import com.openrac.common.net.packets.values.Participation;
 import com.openrac.common.system.constants.CapabilityConstants;
+import com.openrac.common.system.constants.ResultConstants;
 import com.openrac.common.utils.logger.Log;
 import com.openrac.server.game.party.Party;
 import com.openrac.server.game.session.Session;
@@ -16,6 +17,7 @@ import com.openrac.server.system.constants.MatchConstants;
 
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -30,6 +32,7 @@ import java.util.function.Consumer;
 public final class MatchTracker {
     private final UUID id = UUID.randomUUID();
     private final String issuer;
+    private final OnlineGame game;
     private final MatchSettings settings;
     private final int width; // How many score columns a report has.
     private final long wallStart; // The same moment in UTC, and elapsed.
@@ -65,7 +68,8 @@ public final class MatchTracker {
 
         start = now;
         wallStart = System.currentTimeMillis();
-        width = Math.max(MatchConstants.MIN_COLUMNS, party.getSize());
+        game = OnlineGame.get(party.getFamily());
+        width = Math.max(game.getSlots(), party.getSize());
 
         for (Session session : party.getMembers()) {
             int client = party.getSlot(session);
@@ -74,7 +78,7 @@ public final class MatchTracker {
         }
 
         roster = party.getSeats().stream().map(this::createSeat).toList();
-        scores = new Scoreboard(roster, players);
+        scores = new Scoreboard(game, roster, players);
         elect(party.getHost(), epoch, now);
     }
 
@@ -217,7 +221,7 @@ public final class MatchTracker {
         // Only the present host reports, and only during the match.
         if (finished || sender != host || sender.isAway() || !findPlayer(sender).isPresent()) return false;
         // A report has one size for this party.
-        if (data.remaining() != MatchConstants.REPORT_HEADER_BYTES + MatchConstants.OBSERVATION_HEADER_BYTES + width * MatchConstants.SCORE_BYTES) return false;
+        if (data.remaining() != MatchConstants.REPORT_HEADER_BYTES + Observation.getSize(width, game)) return false;
         // It must name this match and the current host.
         if (!id.equals(new UUID(data.getLong(), data.getLong())) || hosts.getLast().epoch() != data.getInt()) return false;
 
@@ -226,10 +230,10 @@ public final class MatchTracker {
         // Reports may overtake each other, or arrive twice.
         if (number <= sequence || data.get(data.position()) != width) return false;
 
-        Observation report = Observation.read(data, width);
+        Observation report = Observation.read(data, width, game);
 
         // Only the end the game told every player counts.
-        if (terminal && (!report.isEnd() || !report.equals(broadcast))) {
+        if (terminal && (!report.isEnd(game) || !report.isConfirmedBy(broadcast))) {
             conflicting = true;
             return false;
         }
@@ -315,13 +319,11 @@ public final class MatchTracker {
         long wallEnd = wallStart + now - start;
 
         // Without an end there is neither a reason nor a winner.
-        if (end == null) return new Match(id, issuer, settings.map(), settings.mode(), settings.rules(), settings.individual(), settings.limit(),
-                wallStart, wallEnd, hosts, 0, 0, 0, -1, rows);
+        if (end == null) return new Match(game, id, issuer, settings.map(), settings.mode(), settings.rules(), settings.individual(), settings.limit(),
+                wallStart, wallEnd, hosts, ResultConstants.UNFINISHED, Collections.nCopies(game.getTeamScores(), 0), ResultConstants.NOBODY, rows);
 
-        int winner = MatchRules.decideWinner(settings.mode(), end.reason(), end.blue(), end.red(), end.objective(), rows);
-
-        return new Match(id, issuer, settings.map(), settings.mode(), settings.rules(), settings.individual(), settings.limit(),
-                wallStart, wallEnd, hosts, end.reason(), end.blue(), end.red(), winner, rows);
+        return new Match(game, id, issuer, settings.map(), settings.mode(), settings.rules(), settings.individual(), settings.limit(),
+                wallStart, wallEnd, hosts, end.reason(), end.teams(), end.decideWinner(game, settings, rows), rows);
     }
 
     /**

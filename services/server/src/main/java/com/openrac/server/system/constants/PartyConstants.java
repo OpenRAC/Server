@@ -34,17 +34,10 @@ public class PartyConstants {
     public static final int MAX_ADVERT_LENGTH = Math.clamp(Environment.getInt("MAX_ADVERT_LENGTH", RoomConstants.LIST_ADVERT_BYTES),
             0, RoomConstants.LIST_ADVERT_BYTES);
 
-    // Requests that carry a policy version come from this family alone.
-    public static final String VERSIONED_FAMILY = "rac3-60-1";
     public static final int MAX_VERSIONED_PLAYERS = 2; // Game slots one of its consoles may fill.
     public static final int MAX_NAME_BYTES = 64; // The name as CREATE2 sends it, before it is cut.
     public static final int MAX_KEY_BYTES = 64; // A player's key in hex.
     public static final int MAX_PING_LIMIT = 2000; // The longest round trip a host may ask for, in ms.
-
-    // Only these families get voice, markers and movement generations.
-    public static final Set<String> RELAYED_FAMILIES = Set.of(VERSIONED_FAMILY, "rac3-pal-1", "rac3-ntsc-1");
-
-    public static final int CLASSIC_WIDTH = 8; // For builds of those families that do not say theirs.
 
     // What a creator may set in a policy's flags.
     public static final int CREATOR_FLAGS = RoomConstants.LIST_HIDDEN | RoomConstants.LIST_VOICE | RoomConstants.LIST_TRUSTED;
@@ -63,12 +56,12 @@ public class PartyConstants {
 
     public static final int HOST_GRACE_SECONDS = Environment.getInt("HOST_GRACE_SECONDS", 15); // Then the next host takes over.
 
-    private static final String DEFAULT_FAMILY_SIZES = "rac3-60-1:24,rac3-pal-1:24,rac3-ntsc-1:24"; // What OpenRAC's Up Your Arsenal holds.
+    private static final String DEFAULT_FAMILY_SIZES = "rac3-60-1:24,rac3-pal-1:24,rac3-ntsc-1:24,rac4-60-1:24"; // What OpenRAC's online games hold.
 
     private static final Map<String, Integer> familyPartySizes = parseSizes(Environment.getString("FAMILY_PARTY_SIZES", DEFAULT_FAMILY_SIZES));
 
     // Families whose games can carry on under a host the server picks.
-    private static final Set<String> electingFamilies = SettingUtils.parseList(Environment.getString("HOST_ELECTION_FAMILIES", "rac3-60-1,rac3-pal-1,rac3-ntsc-1"));
+    private static final Set<String> electingFamilies = SettingUtils.parseList(Environment.getString("HOST_ELECTION_FAMILIES", "rac3-60-1,rac3-pal-1,rac3-ntsc-1,rac4-60-1"));
 
     /**
      * Reads the per-family party sizes.

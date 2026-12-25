@@ -1,9 +1,9 @@
-package com.openrac.server.game.rac3;
+package com.openrac.server.game.room;
 
 import com.openrac.common.utils.logger.Log;
 import com.openrac.server.game.party.Party;
 import com.openrac.server.game.session.Session;
-import com.openrac.server.system.constants.Rac3Constants;
+import com.openrac.server.system.constants.MessageConstants;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -14,7 +14,7 @@ import java.util.List;
  * survives a roster reorder and prevents reuse of a departed client's objects.
  */
 
-final class SeatTable {
+public final class SeatTable {
 
     private final Party party;
 
@@ -33,7 +33,7 @@ final class SeatTable {
         teams = new int[holders.length];
         players = new int[holders.length];
 
-        Arrays.fill(teams, Rac3Constants.NO_TEAM);
+        Arrays.fill(teams, MessageConstants.NO_TEAM);
     }
 
     /**
@@ -47,7 +47,7 @@ final class SeatTable {
             if (holders[slot] != member) continue;
 
             holders[slot] = null;
-            teams[slot] = Rac3Constants.NO_TEAM;
+            teams[slot] = MessageConstants.NO_TEAM;
             players[slot] = 0;
         }
     }
@@ -58,7 +58,7 @@ final class SeatTable {
 
     void removeEveryone() {
         Arrays.fill(holders, null);
-        Arrays.fill(teams, Rac3Constants.NO_TEAM);
+        Arrays.fill(teams, MessageConstants.NO_TEAM);
     }
 
     /**
@@ -145,7 +145,7 @@ final class SeatTable {
      * @return How many slots the game has.
      */
 
-    int getSize() {
+    public int getSize() {
         return holders.length;
     }
 
@@ -154,7 +154,7 @@ final class SeatTable {
      * @return The console holding it, or null.
      */
 
-    Session getHolder(int slot) {
+    public Session getHolder(int slot) {
         return holders[slot];
     }
 
@@ -163,7 +163,7 @@ final class SeatTable {
      * @return Its player object's id, or 0 before the player is created.
      */
 
-    int getPlayer(int slot) {
+    public int getPlayer(int slot) {
         return players[slot];
     }
 
@@ -175,20 +175,20 @@ final class SeatTable {
 
     int getTeam(Session member) {
         int count = 0;
-        int team = Rac3Constants.NO_TEAM;
+        int team = MessageConstants.NO_TEAM;
 
         for (int slot = 0; slot < holders.length; slot++) {
             // Only the member's own slots count.
             if (holders[slot] != member) continue;
             // A console shares a team only when all its seats agree.
-            if (teams[slot] < 0 || team != Rac3Constants.NO_TEAM && team != teams[slot]) return Rac3Constants.NO_TEAM;
+            if (teams[slot] < 0 || team != MessageConstants.NO_TEAM && team != teams[slot]) return MessageConstants.NO_TEAM;
 
             team = teams[slot];
             count++;
         }
 
         // Every player of the console must be seated.
-        return count == member.getPlayers() ? team : Rac3Constants.NO_TEAM;
+        return count == member.getPlayers() ? team : MessageConstants.NO_TEAM;
     }
 
     /**
@@ -216,7 +216,7 @@ final class SeatTable {
      * @return Whether some slot already holds that player.
      */
 
-    boolean hasPlayer(int id) {
+    public boolean hasPlayer(int id) {
         for (int player : players)
             // A player id belongs to one slot.
             if (player == id) return true;
@@ -232,7 +232,7 @@ final class SeatTable {
      * @return Whether the member has that player.
      */
 
-    boolean hasSeat(Session member, int ordinal) {
+    public boolean hasSeat(Session member, int ordinal) {
         for (Session holder : holders)
             // Counting down finds the sender's n-th slot.
             if (holder == member && ordinal-- == 0) return true;

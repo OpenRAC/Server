@@ -3,6 +3,7 @@ package com.openrac.server.game.party;
 import io.netty.channel.Channel;
 import io.netty.handler.ssl.SslHandler;
 
+import com.openrac.common.model.games.OnlineGame;
 import com.openrac.common.net.packets.Opcodes;
 import com.openrac.common.net.packets.model.party.MatchState;
 import com.openrac.common.net.packets.out.ErrorPacket;
@@ -92,7 +93,9 @@ public final class AdmissionRules {
         // Newer builds say it themselves.
         if (width != 0) return width;
 
-        return PartyConstants.RELAYED_FAMILIES.contains(family) ? PartyConstants.CLASSIC_WIDTH : PartyConstants.MAX_SLOTS;
+        OnlineGame game = OnlineGame.get(family);
+
+        return game == null ? PartyConstants.MAX_SLOTS : game.getSlots();
     }
 
     /**

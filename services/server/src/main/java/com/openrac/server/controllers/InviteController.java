@@ -1,5 +1,6 @@
 package com.openrac.server.controllers;
 
+import com.openrac.common.model.games.OnlineGame;
 import com.openrac.common.net.packets.Opcodes;
 import com.openrac.common.net.packets.Packets;
 import com.openrac.common.net.packets.model.OutgoingPacket;
@@ -277,7 +278,7 @@ public class InviteController {
         Party party = sender.getParty();
 
         // It takes a game to invite to and somebody who can answer.
-        if (party == null || !PartyConstants.VERSIONED_FAMILY.equals(party.getFamily()) || !isReady(recipient) || sender == recipient) return false;
+        if (party == null || !OnlineGame.isShared(party.getFamily()) || !isReady(recipient) || sender == recipient) return false;
 
         // A muted or blocked player reaches nobody.
         if (sender.getAccess().isChatMuted() || recipient.getParty() == party || Social.isBlocked(sender, recipient)) return false;
@@ -308,7 +309,7 @@ public class InviteController {
      */
 
     private static boolean isJoinable(Party party, Session viewer, int players) {
-        return party != null && PartyConstants.VERSIONED_FAMILY.equals(party.getFamily()) && !party.getSettings().getPolicy().isHidden()
+        return party != null && OnlineGame.isShared(party.getFamily()) && !party.getSettings().getPolicy().isHidden()
                 && AdmissionRules.check(party, viewer, players, AdmissionStage.ASKING) == null;
     }
 

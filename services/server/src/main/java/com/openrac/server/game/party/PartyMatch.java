@@ -1,6 +1,6 @@
 package com.openrac.server.game.party;
 
-import com.openrac.common.model.results.SignedResult;
+import com.openrac.common.model.games.OnlineGame;
 import com.openrac.common.net.packets.model.events.CompletedMatch;
 import com.openrac.common.net.packets.model.events.MatchParticipant;
 import com.openrac.common.net.packets.model.party.MatchState;
@@ -15,10 +15,9 @@ import com.openrac.server.game.match.MatchSettings;
 import com.openrac.server.game.match.MatchTracker;
 import com.openrac.server.game.match.ResultOutbox;
 import com.openrac.server.game.moderation.ServerModeration;
-import com.openrac.server.game.rac3.Rac3Relay;
+import com.openrac.server.game.room.GameRelay;
 import com.openrac.server.game.session.Session;
 import com.openrac.server.system.constants.PartyConstants;
-import com.openrac.server.system.constants.Rac3Constants;
 
 import java.nio.ByteBuffer;
 import java.util.HashMap;
@@ -63,7 +62,7 @@ public final class PartyMatch {
 
     void start() {
         // A repeated START after Game Over cannot reopen voting.
-        if (SignedResult.FAMILY.equals(party.getFamily())) integrity = new IntegrityRound();
+        if (OnlineGame.isShared(party.getFamily())) integrity = new IntegrityRound();
 
         startedAt = System.nanoTime();
         startTracker();
@@ -86,13 +85,13 @@ public final class PartyMatch {
         ResultOutbox outbox = ResultOutbox.getCurrent();
 
         // Only a host that negotiated results of a rated game reports one.
-        if (outbox == null || !SignedResult.FAMILY.equals(party.getFamily()) || !party.getHost().getClient().hasExtension(CapabilityConstants.EXT_RESULTS)) return;
+        if (outbox == null || !OnlineGame.isShared(party.getFamily()) || !party.getHost().getClient().hasExtension(CapabilityConstants.EXT_RESULTS)) return;
 
         // Ranked results only compare matches on the disc's maps.
         if (party.getSettings().getMap().isCustom()) return;
 
         List<Session> starting = List.copyOf(party.getMembers());
-        Rac3Relay rules = party.getRelay().getRules();
+        GameRelay rules = party.getRelay().getRules();
 
         // A result needs a level, an opponent and every player seated.
         if (rules.getMap() == 0 || starting.size() < 2 || party.getSeats().size() != party.getPlayers()) {
@@ -117,6 +116,7 @@ public final class PartyMatch {
             // Nothing was played since the last time.
             if (participants.isEmpty()) return;
 
+            OnlineGame game = OnlineGame.get(party.getFamily());
             ServerRoom room = party.snapshot();
             long played = System.nanoTime() - startedAt;
 
@@ -124,7 +124,7 @@ public final class PartyMatch {
                     List.copyOf(participants.values())));
 
             // Only a real level with somebody else in it counts.
-            if (participants.size() > 1 && room.map() >= Rac3Constants.FIRST_MAP && room.map() <= Rac3Constants.LAST_MAP) credit(played);
+            if (participants.size() > 1 && game != null && game.isMap(room.map())) credit(played);
 
             starters.clear();
             hostActions.clear();

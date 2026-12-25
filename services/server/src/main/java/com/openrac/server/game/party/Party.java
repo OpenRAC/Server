@@ -1,12 +1,12 @@
 package com.openrac.server.game.party;
 
+import com.openrac.common.model.games.OnlineGame;
 import com.openrac.common.net.packets.model.OutgoingPacket;
 import com.openrac.common.net.packets.model.party.MatchState;
 import com.openrac.common.net.packets.model.servers.ServerRoom;
 import com.openrac.common.net.packets.values.Participation;
 import com.openrac.server.controllers.RosterController;
 import com.openrac.server.game.session.Session;
-import com.openrac.server.system.constants.PartyConstants;
 
 import java.util.Base64;
 import java.util.List;
@@ -54,7 +54,7 @@ public class Party {
      */
 
     public Party(String code, Session host, String description, String family, int size) {
-        boolean readable = PartyConstants.RELAYED_FAMILIES.contains(family);
+        OnlineGame game = OnlineGame.get(family);
 
         this.code = code;
         this.host = host;
@@ -63,8 +63,8 @@ public class Party {
         this.size = size;
         this.members = new PartyMembers(host, size);
         this.creator = new PartyCreator(host);
-        this.settings = new PartySettings(size, readable);
-        this.relay = new PartyRelay(this, readable);
+        this.settings = new PartySettings(size, game);
+        this.relay = new PartyRelay(this, game);
     }
 
     /**

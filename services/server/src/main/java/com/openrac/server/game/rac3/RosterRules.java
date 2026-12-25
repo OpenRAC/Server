@@ -1,6 +1,8 @@
 package com.openrac.server.game.rac3;
 
 import com.openrac.server.game.party.Party;
+import com.openrac.server.game.room.GameMessage;
+import com.openrac.server.game.room.SeatTable;
 import com.openrac.server.game.session.Session;
 import com.openrac.server.system.constants.Rac3Constants;
 
@@ -18,7 +20,7 @@ record RosterRules(Party party, SeatTable seats) {
      * @return Whether every entry names a present client.
      */
 
-    boolean isCurrent(Rac3Message message) {
+    boolean isCurrent(GameMessage message) {
         int width = message.getByte(1);
         int rows = message.getByte(2);
 

@@ -2,21 +2,23 @@ package com.openrac.server.game.rac3;
 
 import com.openrac.common.net.packets.model.rac3.GameMode;
 import com.openrac.server.game.party.Party;
+import com.openrac.server.game.room.GameMessage;
+import com.openrac.server.game.room.SeatPlan;
+import com.openrac.server.game.room.SeatTable;
 import com.openrac.server.game.session.Session;
 import com.openrac.server.system.constants.Rac3Constants;
+import com.openrac.server.system.constants.MessageConstants;
 
 import java.util.Arrays;
 
 /**
- * The seat assignment a settings object describes, checked against the clients the party holds
- * before any of it is applied. Settings + 0xD0 is the team array, and a deathmatch without +0x19D is
- * played individually.
- * @param holders The console of each slot, null for an empty one.
- * @param teams The team of each slot, -1 for none.
- * @param individual Whether every player scores alone.
+ * Reads the seats out of Up Your Arsenal's settings. Settings + 0xD0 is the team array, and a
+ * deathmatch without +0x19D is played individually.
  */
 
-record SeatPlan(Session[] holders, int[] teams, boolean individual) {
+final class SeatReader {
+    private SeatReader() {}
+
     /**
      * Reads the seats of a settings object and its second half.
      * @param message The settings.
@@ -27,7 +29,7 @@ record SeatPlan(Session[] holders, int[] teams, boolean individual) {
      * @return The plan, or null when a seat breaks the rules.
      */
 
-    static SeatPlan read(Rac3Message message, Rac3Message wide, Party party, SeatTable seats, boolean locked) {
+    static SeatPlan read(GameMessage message, GameMessage wide, Party party, SeatTable seats, boolean locked) {
         int size = seats.getSize();
         GameMode mode = GameMode.get(message.getInt(Rac3Constants.SETTINGS_MODE_OFFSET));
         boolean individual = mode == GameMode.DEATHMATCH && message.getByte(Rac3Constants.SETTINGS_TEAMS_OFFSET) == 0;
@@ -84,7 +86,7 @@ record SeatPlan(Session[] holders, int[] teams, boolean individual) {
      * @param index The slot's place in the block.
      */
 
-    private record SeatRow(Rac3Message message, int offset, int width, int index) {
+    private record SeatRow(GameMessage message, int offset, int width, int index) {
         /**
          * Finds a slot's row in the half that carries it.
          * @param message The settings.
@@ -93,13 +95,13 @@ record SeatPlan(Session[] holders, int[] teams, boolean individual) {
          * @return Its row.
          */
 
-        private static SeatRow of(Rac3Message message, Rac3Message wide, int slot) {
+        private static SeatRow of(GameMessage message, GameMessage wide, int slot) {
             int retail = Rac3Constants.RETAIL_CLIENTS;
 
             // The retail layout ends after eight slots.
             if (slot < retail) return new SeatRow(message, Rac3Constants.SETTINGS_DATA_OFFSET, retail, slot);
 
-            return new SeatRow(wide, Rac3Constants.WIDE_SEATS_OFFSET, Rac3Constants.MAX_CLIENTS - retail, slot - retail);
+            return new SeatRow(wide, Rac3Constants.WIDE_SEATS_OFFSET, MessageConstants.MAX_CLIENTS - retail, slot - retail);
         }
 
         /**
@@ -132,8 +134,8 @@ record SeatPlan(Session[] holders, int[] teams, boolean individual) {
          */
 
         private boolean isValid() {
-            return read(Rac3Constants.SEAT_STATE_COLUMN) <= Rac3Constants.MAX_SEAT_STATE && read(Rac3Constants.SEAT_SKIN_COLUMN) < Rac3Constants.SKINS
-                    && getTeam() < Rac3Constants.MAX_CLIENTS && message.isTerminated(offset + Rac3Constants.NAME_BYTES * index, Rac3Constants.NAME_BYTES)
+            return read(Rac3Constants.SEAT_STATE_COLUMN) <= Rac3Constants.MAX_SEAT_STATE && read(Rac3Constants.SEAT_SKIN_COLUMN) < MessageConstants.SKINS
+                    && getTeam() < MessageConstants.MAX_CLIENTS && message.isTerminated(offset + MessageConstants.NAME_BYTES * index, MessageConstants.NAME_BYTES)
                     && message.isTerminated(offset + Rac3Constants.SEAT_TAG_COLUMN * width + Rac3Constants.SEAT_TAG_BYTES * index, Rac3Constants.CLAN_TAG_BYTES);
         }
     }

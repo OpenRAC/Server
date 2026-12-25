@@ -1,10 +1,12 @@
 package com.openrac.server.game.party;
 
+import com.openrac.common.model.games.OnlineGame;
 import com.openrac.common.net.packets.model.party.MatchState;
 import com.openrac.common.net.packets.model.relay.RelayKind;
 import com.openrac.common.system.constants.NetworkConstants;
 import com.openrac.server.game.rac3.Rac3Relay;
 import com.openrac.server.game.relay.RelayFrame;
+import com.openrac.server.game.room.GameRelay;
 import com.openrac.server.game.session.Session;
 import com.openrac.server.game.voice.VoiceRouter;
 import com.openrac.server.net.datagrams.SecureLink;
@@ -24,7 +26,7 @@ import java.util.function.Consumer;
 
 public final class PartyRelay {
     private final Party party;
-    private final Rac3Relay rules; // Null for a game whose frames the server cannot read.
+    private final GameRelay rules; // Null for a game whose frames the server cannot read.
     private final MarkerBoard markers;
     private final VoiceRouter voice = new VoiceRouter();
 
@@ -33,12 +35,16 @@ public final class PartyRelay {
 
     /**
      * @param party The party whose members send to each other.
-     * @param readable Whether the server knows the game's frames.
+     * @param game The game, or null when the server cannot read its frames.
      */
 
-    PartyRelay(Party party, boolean readable) {
+    PartyRelay(Party party, OnlineGame game) {
         this.party = party;
-        this.rules = readable ? new Rac3Relay(party) : null;
+        this.rules = switch (game) {
+            case UP_YOUR_ARSENAL -> new Rac3Relay(party);
+            // Other games' frames pass unread.
+            case null, default -> null;
+        };
         this.markers = new MarkerBoard(party);
         this.movement = new MovementRelay(party, this, rules);
     }
@@ -247,7 +253,7 @@ public final class PartyRelay {
      * @return The game's rules, or null for a game whose frames the server cannot read.
      */
 
-    public Rac3Relay getRules() {
+    public GameRelay getRules() {
         return rules;
     }
 

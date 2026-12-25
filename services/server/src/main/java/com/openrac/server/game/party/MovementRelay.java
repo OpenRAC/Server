@@ -8,7 +8,7 @@ import com.openrac.common.net.packets.model.party.MatchState;
 import com.openrac.common.net.packets.model.relay.RoomChannel;
 import com.openrac.common.utils.Clock;
 import com.openrac.common.utils.logger.Log;
-import com.openrac.server.game.rac3.Rac3Relay;
+import com.openrac.server.game.room.GameRelay;
 import com.openrac.server.game.relay.CompactBundle;
 import com.openrac.server.game.relay.Downlink;
 import com.openrac.server.game.relay.DropReason;
@@ -36,7 +36,7 @@ public final class MovementRelay {
 
     private final Party party;
     private final PartyRelay relay;
-    private final Rac3Relay rules; // Null for a game whose frames the server cannot read.
+    private final GameRelay rules; // Null for a game whose frames the server cannot read.
 
     private final MovementLedger ledger = new MovementLedger();
     private int generation; // Zero while no match runs.
@@ -50,7 +50,7 @@ public final class MovementRelay {
      * @param rules The game's rules, or null.
      */
 
-    MovementRelay(Party party, PartyRelay relay, Rac3Relay rules) {
+    MovementRelay(Party party, PartyRelay relay, GameRelay rules) {
         this.party = party;
         this.relay = relay;
         this.rules = rules;

@@ -1,5 +1,9 @@
 package com.openrac.server.game.match;
 
+import com.openrac.common.model.games.OnlineGame;
+import com.openrac.common.model.results.DeadlockedRules;
+import com.openrac.common.model.results.MatchRules;
+import com.openrac.common.model.results.RosterEntry;
 import com.openrac.common.model.results.Score;
 import com.openrac.server.system.constants.MatchConstants;
 import com.openrac.server.system.constants.Rac3Constants;
@@ -12,45 +16,59 @@ import java.util.List;
  * The state of a match, as the host reports it or as the game broadcasts it at the end.
  * @param reason Why the match ended, 0 while it runs.
  * @param objective The winning player or team as the game counts it, -1 for none.
- * @param blue The blue team's score.
- * @param red The red team's score.
+ * @param teams The score of each team, blue and red first. Empty when the game told no one.
  * @param scores Every column of the scoreboard, by slot.
  */
 
-public record Observation(int reason, int objective, int blue, int red, List<Score> scores) {
+public record Observation(int reason, int objective, List<Integer> teams, List<Score> scores) {
     /**
-     * Copies the scores, so two observations compare by value.
+     * Copies the lists, so two observations compare by value.
      */
 
     public Observation {
+        teams = List.copyOf(teams);
         scores = List.copyOf(scores);
+    }
+
+    /**
+     * Describes the state of a match with two teams.
+     * @param reason Why the match ended, 0 while it runs.
+     * @param objective The winning player or team as the game counts it, -1 for none.
+     * @param blue The blue team's score.
+     * @param red The red team's score.
+     * @param scores Every column of the scoreboard, by slot.
+     */
+
+    public Observation(int reason, int objective, int blue, int red, List<Score> scores) {
+        this(reason, objective, List.of(blue, red), scores);
     }
 
     /**
      * Reads a host's report.
      * @param body The report.
      * @param width How many score columns it must have.
+     * @param game The game it is from.
      * @return The observation.
      */
 
-    public static Observation read(ByteBuffer body, int width) {
+    static Observation read(ByteBuffer body, int width, OnlineGame game) {
         // The caller has checked both already.
-        if (body.remaining() != MatchConstants.OBSERVATION_HEADER_BYTES + width * MatchConstants.SCORE_BYTES || body.get() != width)
+        if (body.remaining() != getSize(width, game) || body.get() != width)
             throw new IllegalArgumentException("width");
 
         int reason = Byte.toUnsignedInt(body.get());
         int objective = body.getInt();
-        int blue = Short.toUnsignedInt(body.getShort());
-        int red = Short.toUnsignedInt(body.getShort());
+        List<Integer> teams = new ArrayList<>(game.getTeamScores());
         List<Score> scores = new ArrayList<>(width);
 
-        for (int i = 0; i < width; i++) scores.add(Score.read(body));
+        for (int i = 0; i < game.getTeamScores(); i++) teams.add(Short.toUnsignedInt(body.getShort()));
+        for (int i = 0; i < width; i++) scores.add(Score.read(body, game));
 
-        return new Observation(reason, objective, blue, red, scores);
+        return new Observation(reason, objective, teams, scores);
     }
 
     /**
-     * Reads the end of a match from the game's own packets, whose lengths the relay has checked.
+     * Reads the end of a match from Up Your Arsenal's own packets, whose lengths the relay has checked.
      * @param packet The end of match packet, in the game's byte order.
      * @param wide The columns past the eighth, or null in a room of eight.
      * @return The observation.
@@ -59,10 +77,10 @@ public record Observation(int reason, int objective, int blue, int red, List<Sco
     public static Observation readBroadcast(ByteBuffer packet, ByteBuffer wide) {
         List<Score> scores = new ArrayList<>();
 
-        readColumns(scores, packet, MatchConstants.BROADCAST_SCORES_OFFSET, MatchConstants.MIN_COLUMNS);
+        readColumns(scores, packet, MatchConstants.BROADCAST_SCORES_OFFSET, Rac3Constants.RETAIL_CLIENTS);
 
         // Wide parties send the other columns ahead of it.
-        if (wide != null) readColumns(scores, wide, 1, wide.get(0) - MatchConstants.MIN_COLUMNS);
+        if (wide != null) readColumns(scores, wide, 1, wide.get(0) - Rac3Constants.RETAIL_CLIENTS);
 
         return new Observation(Byte.toUnsignedInt(packet.get(Rac3Constants.MATCH_REASON_OFFSET)),
                 packet.getInt(MatchConstants.BROADCAST_OBJECTIVE_OFFSET), Short.toUnsignedInt(packet.getShort(MatchConstants.BROADCAST_BLUE_OFFSET)),
@@ -92,11 +110,64 @@ public record Observation(int reason, int objective, int blue, int red, List<Sco
     }
 
     /**
-     * @return Whether it names a way a match can end.
+     * @param width How many score columns the party has.
+     * @param game The game.
+     * @return The bytes of a report.
      */
 
-    boolean isEnd() {
-        return reason >= 1 && reason <= Rac3Constants.MATCH_REASONS;
+    static int getSize(int width, OnlineGame game) {
+        return MatchConstants.OBSERVATION_HEADER_BYTES + game.getTeamScores() * Short.BYTES + width * Score.getSize(game);
+    }
+
+    /**
+     * Names the winner as the game itself does.
+     * @param game The game.
+     * @param settings The settings the match started with.
+     * @param rows Everybody's scores.
+     * @return The winning side, or -1.
+     */
+
+    int decideWinner(OnlineGame game, MatchSettings settings, List<RosterEntry> rows) {
+        return switch (game) {
+            case UP_YOUR_ARSENAL -> MatchRules.decideWinner(settings.mode(), reason, blue(), red(), objective, rows);
+            case DEADLOCKED -> DeadlockedRules.decideWinner(settings.mode(), reason, settings.rules(), settings.individual(), teams, objective, rows);
+        };
+    }
+
+    /**
+     * @return The blue team's score.
+     */
+
+    int blue() {
+        return teams.getFirst();
+    }
+
+    /**
+     * @return The red team's score.
+     */
+
+    int red() {
+        return teams.get(1);
+    }
+
+    /**
+     * @param game The game.
+     * @return Whether it names a way its matches can end.
+     */
+
+    boolean isEnd(OnlineGame game) {
+        return reason >= 1 && reason <= game.getLastReason();
+    }
+
+    /**
+     * Tells whether a report agrees with what the players were told.
+     * @param broadcast The end as the game told it, or null when it did not.
+     * @return Whether they are the same, team scores aside that the game left out.
+     */
+
+    boolean isConfirmedBy(Observation broadcast) {
+        return broadcast != null && reason == broadcast.reason && objective == broadcast.objective && scores.equals(broadcast.scores)
+                && (broadcast.teams.isEmpty() || teams.equals(broadcast.teams));
     }
 
     /**
@@ -104,6 +175,6 @@ public record Observation(int reason, int objective, int blue, int red, List<Sco
      */
 
     boolean isCheckpoint() {
-        return reason == 0 && objective == -1 && blue == 0 && red == 0;
+        return reason == 0 && objective == -1 && teams.stream().allMatch(score -> score == 0);
     }
 }

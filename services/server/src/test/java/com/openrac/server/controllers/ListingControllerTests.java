@@ -5,6 +5,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
+import com.openrac.common.model.games.OnlineGame;
 import com.openrac.common.net.packets.Opcodes;
 import com.openrac.common.net.packets.model.InputBuffer;
 import com.openrac.common.net.packets.out.PartyPacket;
@@ -178,7 +179,7 @@ class ListingControllerTests extends ClientTestCase {
             payload.readString();
             payload.readUnsignedByte();
             // Its host says no width, so the room is the disc's.
-            Assertions.assertEquals(PartyConstants.CLASSIC_WIDTH, payload.readUnsignedByte());
+            Assertions.assertEquals(OnlineGame.UP_YOUR_ARSENAL.getSlots(), payload.readUnsignedByte());
         }
     }
 

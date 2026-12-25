@@ -1,7 +1,8 @@
 package com.openrac.server.game.rac3.layout;
 
 import com.openrac.common.net.packets.model.rac3.UnitOperation;
-import com.openrac.server.game.rac3.Rac3Message;
+import com.openrac.server.game.room.GameMessage;
+import com.openrac.server.game.room.PlayerNumber;
 import com.openrac.server.system.constants.Rac3Constants;
 
 /**
@@ -19,7 +20,7 @@ final class UnitLayout {
      * @return Whether the operation's layout and ids are in range.
      */
 
-    static boolean isValid(Rac3Message message, int size, int width) {
+    static boolean isValid(GameMessage message, int size, int width) {
         // Word 2 repeats the size.
         if (size < Rac3Constants.UNIT_HEADER_BYTES || size > Rac3Constants.MAX_UNIT_BYTES || message.getInt(2) != size) return false;
 
@@ -59,7 +60,7 @@ final class UnitLayout {
      * @return Whether the class exists and its fields are in range.
      */
 
-    private static boolean isCreate(Rac3Message message, int size, int unitClass) {
+    private static boolean isCreate(GameMessage message, int size, int unitClass) {
         return switch (unitClass) {
             // Both carry a position and an optional spawn point.
             case Rac3Constants.UNIT_CLASS_109A -> size == 52 && message.isFinite(26, 3) && isSpawn(message.getInt(50), -1);
@@ -113,7 +114,7 @@ final class UnitLayout {
      * @return Whether every member is a unit of the group's creator.
      */
 
-    private static boolean isGroup(Rac3Message message, int size, int members, int group, int creator, int width) {
+    private static boolean isGroup(GameMessage message, int size, int members, int group, int creator, int width) {
         // The count decides the size.
         if (members < 0 || members > Rac3Constants.MAX_UNIT_GROUP || size != Rac3Constants.UNIT_HEADER_BYTES + Integer.BYTES * members) return false;
 
