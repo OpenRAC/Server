@@ -1,6 +1,5 @@
 package com.openrac.server.controllers;
 
-import com.openrac.common.model.games.OnlineGame;
 import com.openrac.common.net.packets.Opcodes;
 import com.openrac.common.net.packets.Packets;
 import com.openrac.common.net.packets.model.OutgoingPacket;
@@ -182,7 +181,8 @@ public class InviteController {
 
             // One more than a page tells whether another follows.
             List<Session> found = SessionController.getSessions().stream()
-                    .filter(peer -> peer != viewer && peer.getId() > after && isReady(peer) && !Social.isBlocked(viewer, peer))
+                    .filter(peer -> peer != viewer && peer.getId() > after && isReady(peer)
+                            && peer.getClient().getGame() == viewer.getClient().getGame() && !Social.isBlocked(viewer, peer))
                     .sorted(Comparator.comparingInt(Session::getId)).limit(InviteConstants.DIRECTORY_PAGE + 1).toList();
             List<Session> page = found.subList(0, Math.min(found.size(), InviteConstants.DIRECTORY_PAGE));
             OutgoingPacket reply = create(Opcodes.InviteReply.DIRECTORY);
@@ -278,7 +278,7 @@ public class InviteController {
         Party party = sender.getParty();
 
         // It takes a game to invite to and somebody who can answer.
-        if (party == null || !OnlineGame.isShared(party.getFamily()) || !isReady(recipient) || sender == recipient) return false;
+        if (party == null || !isReady(recipient) || sender == recipient || !plays(recipient, party)) return false;
 
         // A muted or blocked player reaches nobody.
         if (sender.getAccess().isChatMuted() || recipient.getParty() == party || Social.isBlocked(sender, recipient)) return false;
@@ -302,6 +302,16 @@ public class InviteController {
     }
 
     /**
+     * @param player A session.
+     * @param party A party.
+     * @return Whether the player's disc is of the party's game.
+     */
+
+    private static boolean plays(Session player, Party party) {
+        return player.getClient().getGame().getFamily().equals(party.getFamily());
+    }
+
+    /**
      * @param party A party, or null.
      * @param viewer The session looking at it.
      * @param players The game slots its console fills.
@@ -309,7 +319,7 @@ public class InviteController {
      */
 
     private static boolean isJoinable(Party party, Session viewer, int players) {
-        return party != null && OnlineGame.isShared(party.getFamily()) && !party.getSettings().getPolicy().isHidden()
+        return party != null && plays(viewer, party) && !party.getSettings().getPolicy().isHidden()
                 && AdmissionRules.check(party, viewer, players, AdmissionStage.ASKING) == null;
     }
 

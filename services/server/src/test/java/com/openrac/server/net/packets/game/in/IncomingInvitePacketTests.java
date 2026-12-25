@@ -12,6 +12,7 @@ import com.openrac.common.net.packets.Packets;
 import com.openrac.common.net.packets.model.InputBuffer;
 import com.openrac.common.net.packets.model.OutgoingPacket;
 import com.openrac.common.net.packets.model.hello.DiscRegion;
+import com.openrac.common.net.packets.values.InviteStatus;
 import com.openrac.common.system.constants.CapabilityConstants;
 import com.openrac.common.system.constants.RoomConstants;
 import com.openrac.common.utils.Clock;
@@ -230,6 +231,29 @@ class IncomingInvitePacketTests {
         read(guest, Packets.INVITE, Opcodes.InviteReply.GAME);
         ReservationController.confirm(guest, read(guest, Packets.PARTY, Opcodes.Party.RESERVED).readLong(), Clock.now());
         Assertions.assertSame(host.getParty(), guest.getParty());
+    }
+
+    @Test
+    @DisplayName("A player of the other game is neither listed nor invited, and cannot follow a friend")
+    void testOtherGame() {
+        host.getParty().getSettings().apply(PartyPolicy.open, host.getParty().getSettings().isExtended());
+        guest.getClient().play("rac4-online-1");
+        getChannel(host).outboundMessages().clear();
+        getChannel(guest).outboundMessages().clear();
+
+        ask(host, 1000, ByteBuffer.allocate(5).put((byte) 0).putInt(guest.getId()));
+        Assertions.assertEquals(InviteStatus.REFUSED.ordinal(), read(host, Packets.INVITE, Opcodes.InviteReply.STATUS).readUnsignedByte());
+        Assertions.assertNull(getChannel(guest).readOutbound());
+
+        ask(guest, 1001, ByteBuffer.allocate(6).put((byte) 3).putInt(host.getId()).put((byte) 1));
+        read(guest, Packets.ERROR, Opcodes.Error.PARTY_NOT_FOUND);
+
+        ask(guest, 1002, ByteBuffer.allocate(6).put((byte) 4).putInt(0).put((byte) 1));
+
+        InputBuffer page = read(guest, Packets.INVITE, Opcodes.InviteReply.DIRECTORY);
+
+        Assertions.assertEquals(0, page.readUnsignedByte());
+        Assertions.assertEquals(0, page.readUnsignedByte());
     }
 
     @Test

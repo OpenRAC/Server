@@ -1,6 +1,5 @@
 package com.openrac.server.net.packets.game.in;
 
-import com.openrac.common.model.games.OnlineGame;
 import com.openrac.common.net.packets.Opcodes;
 import com.openrac.common.net.packets.model.InputBuffer;
 import com.openrac.common.net.packets.model.party.Invitation;
@@ -56,7 +55,7 @@ final class PolicyRequests {
         String family = payload.readStrictString(PartyConstants.MAX_FAMILY_LENGTH);
         int players = payload.readUnsignedByte();
 
-        requireThat(OnlineGame.isShared(family) && players >= 1 && players <= PartyConstants.MAX_VERSIONED_PLAYERS);
+        requireThat(session.getClient().getGame().getFamily().equals(family) && players >= 1 && players <= PartyConstants.MAX_VERSIONED_PLAYERS);
 
         switch (opcode) {
             case LIST2 -> {

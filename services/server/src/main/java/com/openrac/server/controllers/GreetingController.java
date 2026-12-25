@@ -90,6 +90,7 @@ public class GreetingController {
                 greeting.hasFeature(CapabilityConstants.CLIENT_KEEPS_ALIVE));
 
         session.getClient().describe(details.protocol(), details.build(), details.region(), details.width());
+        session.getClient().play(greeting.version());
         session.getClient().setExtensions(greeting.getExtensions(loginRequired));
         session.getMetrics().setVersion(greeting.version());
         session.getMetrics().setMods(greeting.declaresMods() ? "NONE" : "UNKNOWN");

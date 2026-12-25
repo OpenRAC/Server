@@ -1,5 +1,6 @@
 package com.openrac.server.game.session;
 
+import com.openrac.common.model.games.OnlineGame;
 import com.openrac.common.net.packets.model.hello.DiscRegion;
 import com.openrac.common.system.constants.CapabilityConstants;
 
@@ -23,6 +24,7 @@ public final class ClientProfile {
     private boolean reconnects;
 
     // What HELLO's optional end says the client plays.
+    private volatile OnlineGame game = OnlineGame.UP_YOUR_ARSENAL; // Clients whose version names none are older than Deadlocked's.
     private volatile int protocol; // The relay protocol, 0 for a client that does not say.
     private volatile String build = ""; // Logged only.
     private volatile DiscRegion region = DiscRegion.UNKNOWN;
@@ -55,6 +57,18 @@ public final class ClientProfile {
         this.build = build;
         this.region = region;
         this.width = width;
+    }
+
+    /**
+     * Notes the game whose lobby, invitations and rooms the client belongs to.
+     * @param version The version it prints, which starts with the game's name.
+     */
+
+    public void play(String version) {
+        OnlineGame named = OnlineGame.find(version);
+
+        // The other ports print a bare version number.
+        if (named != null) game = named;
     }
 
     /**
@@ -99,6 +113,14 @@ public final class ClientProfile {
 
     boolean canChat(boolean loggedIn) {
         return chat && (!loginRequired || loggedIn);
+    }
+
+    /**
+     * @return The game it plays online.
+     */
+
+    public OnlineGame getGame() {
+        return game;
     }
 
     /**

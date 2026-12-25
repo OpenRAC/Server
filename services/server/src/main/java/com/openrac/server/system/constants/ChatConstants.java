@@ -60,5 +60,8 @@ public class ChatConstants {
     public static final int LEGACY_FIXED_ROWS = 30;
 
     private static final String DEFAULT_ROOMS = "Cities,Siege,CTF,Deathmatch,New players,Clans,Trading,English,Deutsch,Español,Français,Italiano,Polski,Late night";
-    public static final String LOBBY_ROOMS = Environment.getString("LOBBY_ROOMS", DEFAULT_ROOMS);
+    private static final String DEFAULT_DEADLOCKED_ROOMS = "DreadZone,Conquest,CTF,Deathmatch,King of the Hill,Juggernaut,New players,Clans,Trading,"
+            + "English,Deutsch,Español,Français,Italiano,Polski,Late night";
+    public static final String LOBBY_ROOMS = Environment.getString("LOBBY_ROOMS", DEFAULT_ROOMS); // Up Your Arsenal's.
+    public static final String DEADLOCKED_LOBBY_ROOMS = Environment.getString("DEADLOCKED_LOBBY_ROOMS", DEFAULT_DEADLOCKED_ROOMS);
 }

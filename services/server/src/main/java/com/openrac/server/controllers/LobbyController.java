@@ -1,10 +1,12 @@
 package com.openrac.server.controllers;
 
+import com.openrac.common.model.games.OnlineGame;
 import com.openrac.common.net.packets.Opcodes;
 import com.openrac.common.net.packets.Packets;
 import com.openrac.common.net.packets.model.OutgoingPacket;
 import com.openrac.common.net.packets.model.moderation.ReportEvidence;
 import com.openrac.common.net.packets.values.ChatFormat;
+import com.openrac.server.game.chat.Lobby;
 import com.openrac.server.game.chat.LobbyLine;
 import com.openrac.server.game.chat.LobbyRoom;
 import com.openrac.server.game.party.AdmissionRules;
@@ -13,21 +15,21 @@ import com.openrac.server.system.constants.ChatConstants;
 
 import java.nio.BufferUnderflowException;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
 /**
- * Puts every player who is in no party into one public room. The rooms and who is in them are
- * guarded by the membership lock, the monitor of {@link PartyController}, so a player is always
- * either in a party or in a room; methods without a lock of their own are called with it held.
+ * Puts every player who is in no party into one public room of its game. The rooms and who is in
+ * them are guarded by the membership lock, the monitor of {@link PartyController}, so a player is
+ * always either in a party or in a room; methods without a lock of their own are called with it
+ * held.
  */
 
 public class LobbyController {
-    private static final List<LobbyRoom> rooms = LobbyRoom.parse(ChatConstants.LOBBY_ROOMS);
+    private static final Map<OnlineGame, Lobby> lobbies = Map.of(OnlineGame.UP_YOUR_ARSENAL, new Lobby(ChatConstants.LOBBY_ROOMS),
+            OnlineGame.DEADLOCKED, new Lobby(ChatConstants.DEADLOCKED_LOBBY_ROOMS));
     private static final Map<Session, LobbyRoom> memberships = new HashMap<>();
-    private static final Map<String, Integer> preferred = new LinkedHashMap<>(); // Each player's last room, by contact key.
     private static long nextCounts; // When changed member counts go out next, 0 while nobody is here.
 
     /**
@@ -40,7 +42,10 @@ public class LobbyController {
         if (session.getCard() == null || session.getParty() != null || !session.getChannel().isActive() || memberships.containsKey(session)
                 || !AdmissionRules.isAdmitted(session)) return;
 
-        LobbyRoom room = findRoom(session);
+        LobbyRoom room = lobbies.get(session.getClient().getGame()).findRoom(session);
+
+        // Only clients that see named rooms can be told of another.
+        if (room == null && session.getClient().hasRooms()) room = addRoom(session.getClient().getGame());
 
         // With every room full there is no place to be.
         if (room == null) session.close();
@@ -48,41 +53,20 @@ public class LobbyController {
     }
 
     /**
-     * Finds the room a player goes to: the one it was last in, else the first with a place.
-     * @param session The session.
-     * @return The room, or null when none has a place.
-     */
-
-    private static LobbyRoom findRoom(Session session) {
-        // Older clients cannot select or identify a different public audience.
-        if (!session.getClient().hasRooms()) return rooms.getFirst().isFull() ? null : rooms.getFirst();
-
-        LobbyRoom own = rooms.get(preferred.getOrDefault(session.getContactKey(), session.getSocial().getLastRoom()));
-
-        // Everybody goes back to where they were.
-        if (!own.isFull()) return own;
-
-        for (LobbyRoom room : rooms) if (!room.isFull()) return room;
-
-        return addRoom();
-    }
-
-    /**
      * Opens another room once every other is full, and shows it to those who can change rooms.
+     * @param game The game whose players need it.
      * @return The room, or null when there are as many as a list can hold.
      */
 
-    private static LobbyRoom addRoom() {
-        // The list of rooms has to fit one packet.
-        if (rooms.size() >= ChatConstants.MAX_ROOMS) return null;
+    private static LobbyRoom addRoom(OnlineGame game) {
+        LobbyRoom room = lobbies.get(game).addRoom();
 
-        LobbyRoom room = new LobbyRoom(rooms.size(), ChatConstants.EXTRA_ROOM + (rooms.size() + 1));
-
-        rooms.add(room);
+        // As many rooms as fit the list are open.
+        if (room == null) return null;
 
         for (Map.Entry<Session, LobbyRoom> entry : memberships.entrySet())
-            // Everybody who sees named rooms sees the new one.
-            if (entry.getKey().getClient().hasRooms()) sendList(entry.getKey(), entry.getValue());
+            // Everybody who sees named rooms of this game sees the new one.
+            if (entry.getKey().getClient().hasRooms() && entry.getKey().getClient().getGame() == game) sendList(entry.getKey(), entry.getValue());
 
         return room;
     }
@@ -102,7 +86,7 @@ public class LobbyController {
         // Older clients see one nameless lobby.
         if (named) {
             session.getSocial().setLastRoom(room.getId());
-            remember(session.getContactKey(), room.getId());
+            lobbies.get(session.getClient().getGame()).remember(session.getContactKey(), room.getId());
             session.getSocial().setVoice(room.getVoice());
             sendList(session, room);
         }
@@ -111,22 +95,6 @@ public class LobbyController {
 
         // Nor could they place lines from before they came.
         if (named) replay(session, room);
-    }
-
-    /**
-     * Keeps a player's room for its next visit.
-     * @param contactKey The player's contact key, empty for one that cannot be known again.
-     * @param room The room's number.
-     */
-
-    private static void remember(String contactKey, int room) {
-        // Nothing tells the player from the next one.
-        if (contactKey.isEmpty()) return;
-
-        preferred.put(contactKey, room);
-
-        // The longest known player makes room for the newest.
-        if (preferred.size() > ChatConstants.MAX_PREFERRED_ROOMS) preferred.remove(preferred.keySet().iterator().next());
     }
 
     /**
@@ -178,21 +146,22 @@ public class LobbyController {
             requireRooms(session);
 
             LobbyRoom current = memberships.get(session);
+            LobbyRoom next = lobbies.get(session.getClient().getGame()).getRoom(id);
 
             // Only a player in a room can change it, and not constantly.
-            if (current == null || id >= rooms.size() || !session.getSocial().takeSwitch() || !AdmissionRules.isAdmitted(session) || rooms.get(id).isFull()) {
+            if (current == null || next == null || !session.getSocial().takeSwitch() || !AdmissionRules.isAdmitted(session) || next.isFull()) {
                 session.send(create(Opcodes.RoomReply.REFUSED));
                 return;
             }
 
             // Asking for its own room refreshes the list.
-            if (current.getId() == id) {
+            if (current == next) {
                 sendList(session, current);
                 return;
             }
 
             leave(session);
-            join(session, rooms.get(id));
+            join(session, next);
         }
     }
 
@@ -306,11 +275,20 @@ public class LobbyController {
         nextCounts = memberships.isEmpty() ? 0 : now + ChatConstants.ROOM_COUNTS_MILLIS;
 
         expireLines(System.currentTimeMillis());
+        lobbies.forEach(LobbyController::sendCounts);
+    }
 
+    /**
+     * Sends a game's players the member counts that changed.
+     * @param game The game.
+     * @param lobby Its rooms.
+     */
+
+    private static void sendCounts(OnlineGame game, Lobby lobby) {
         OutgoingPacket packet = create(Opcodes.RoomReply.COUNTS);
         boolean changed = false;
 
-        for (LobbyRoom room : rooms) {
+        for (LobbyRoom room : lobby.getRooms()) {
             // Only the rooms that changed are named.
             if (!room.announce()) continue;
 
@@ -319,8 +297,12 @@ public class LobbyController {
             packet.writeUnsignedByte(room.getMembers().size());
         }
 
-        // Older clients know no rooms.
-        if (changed) for (Session member : memberships.keySet()) if (member.getClient().hasRooms()) member.send(packet);
+        // Most seconds nobody comes or goes.
+        if (!changed) return;
+
+        for (Session member : memberships.keySet())
+            // Older clients know no rooms, and each game has its own.
+            if (member.getClient().hasRooms() && member.getClient().getGame() == game) member.send(packet);
     }
 
     /**
@@ -329,7 +311,7 @@ public class LobbyController {
      */
 
     static void expireLines(long now) {
-        for (LobbyRoom room : rooms) room.expire(now);
+        for (Lobby lobby : lobbies.values()) for (LobbyRoom room : lobby.getRooms()) room.expire(now);
     }
 
     /**
@@ -343,12 +325,13 @@ public class LobbyController {
     }
 
     /**
-     * Sends a player every room, and the one it is in.
+     * Sends a player every room of its game, and the one it is in.
      * @param session The session.
      * @param selected Its room.
      */
 
     private static void sendList(Session session, LobbyRoom selected) {
+        List<LobbyRoom> rooms = lobbies.get(session.getClient().getGame()).getRooms();
         OutgoingPacket reply = create(Opcodes.RoomReply.LIST);
 
         reply.writeUnsignedByte(selected.getId());

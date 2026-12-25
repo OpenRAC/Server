@@ -34,6 +34,28 @@ class LobbyControllerTests extends ChatTestCase {
     }
 
     @Test
+    @DisplayName("Players of the two games wait in rooms of their own and hear nothing of each other")
+    void testLobbyOfEachGame() {
+        Client gladiator = enterRoom("rac4-online-1", 0, 16, "DreadZone");
+        Client ranger = enterRoom();
+
+        ranger.send(createChat(0, 0, "Hello".getBytes(StandardCharsets.UTF_8)));
+        ranger.receiveParty(Opcodes.Party.EVIDENCE);
+        ranger.receive(Packets.CHAT2);
+        gladiator.assertSilent();
+
+        // The counts of one game's rooms mean nothing in the other.
+        LobbyController.sweep(Clock.now());
+
+        InputBuffer counts = gladiator.receive(Packets.ROOMS);
+
+        Assertions.assertEquals(1, counts.readUnsignedByte());
+        Assertions.assertEquals(0, counts.readUnsignedByte());
+        Assertions.assertEquals(1, counts.readUnsignedByte());
+        Assertions.assertEquals(0, counts.size());
+    }
+
+    @Test
     @DisplayName("Only new members get room history and counts coalesce")
     void testRoomHistory() {
         Client first = enterRoom();

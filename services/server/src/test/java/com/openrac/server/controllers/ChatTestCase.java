@@ -151,9 +151,22 @@ public abstract class ChatTestCase extends ClientTestCase {
      */
 
     protected Client enterRoom(int expected) {
+        return enterRoom("1", expected, 14, "Cities");
+    }
+
+    /**
+     * Connects a client of one game that knows named rooms.
+     * @param version What its game calls itself.
+     * @param expected The room it has to come into.
+     * @param rooms How many rooms its game has.
+     * @param name The first room's name.
+     * @return The client, after its first roster.
+     */
+
+    protected Client enterRoom(String version, int expected, int rooms, String name) {
         Client client = open();
 
-        HelloPacket hello = new HelloPacket("1", "Player", CapabilityConstants.CLIENT_CHAT | CapabilityConstants.CLIENT_EXTENDED, 1, "", DiscRegion.PAL, 8);
+        HelloPacket hello = new HelloPacket(version, "Player", CapabilityConstants.CLIENT_CHAT | CapabilityConstants.CLIENT_EXTENDED, 1, "", DiscRegion.PAL, 8);
 
         hello.writeString("none");
         hello.writeInt(CapabilityConstants.EXT_FILTERS | CapabilityConstants.EXT_ROOMS | CapabilityConstants.EXT_INVITES);
@@ -167,8 +180,8 @@ public abstract class ChatTestCase extends ClientTestCase {
 
         Assertions.assertEquals(0, list.readUnsignedByte());
         Assertions.assertEquals(expected, list.readUnsignedByte());
-        Assertions.assertEquals(14, list.readUnsignedByte());
-        Assertions.assertEquals("Cities", list.readString());
+        Assertions.assertEquals(rooms, list.readUnsignedByte());
+        Assertions.assertEquals(name, list.readString());
 
         readRoster(client);
 
