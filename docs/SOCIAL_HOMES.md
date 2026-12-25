@@ -131,7 +131,9 @@ plain JSON or a bounded zlib stream after decryption and limits expansion to
   Friend and clan invitations last at most a week. Direct game invitations
   last at most ten minutes and require an accepted pair. The signed `join`
   payload encodes an endpoint and optionally a space and a six-character
-  region code, for example `play.example.org:7770 ABC234`. An endpoint alone
+  region code, for example `play.example.org:7770 ABC234`. The name of the
+  online game can follow (`play.example.org:7770 ABC234 rac4`). Without it an
+  invitation with a code is for Up Your Arsenal. An endpoint alone
   opens the lobby. For a room, the client connects to that endpoint and sends
   [JOIN2 route 2](protocol.md#room-policy-and-moderation) with just the code
   and revision zero unless it has a current listing. The invitation carries
@@ -140,7 +142,8 @@ plain JSON or a bounded zlib stream after decryption and limits expansion to
 * Presence defaults to invisible. Visible clients renew one lease per
   minute. The lease expires after 120 seconds and is shown only to accepted
   friends. A visible game can include its stage, endpoint, joinability and
-  visible platform and input. A hidden card omits both enums and its label.
+  visible platform and input, and the online game (`rac3` or `rac4`) as an
+  eighth field of the pulse, which older launchers leave out. A hidden card omits both enums and its label.
   A normal poll renews online status while preserving any current activity.
   Only a fresh pulse extends the lifetime of the address and join flag.
   Going invisible clears last seen. Room codes stay in invitations.

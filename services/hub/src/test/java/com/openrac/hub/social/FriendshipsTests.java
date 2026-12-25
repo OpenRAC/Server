@@ -129,10 +129,11 @@ public class FriendshipsTests extends HomeFixture {
             refuse(signed(device, "join", 5, friend + ",230," + toHex("play.example.org:7770 ABC012")));
             refuse(signed(device, "join", 5, friend + ",230,6869"));
             refuse(signed(device, "join", 5, friend + ",827," + toHex(location)));
+            refuse(signed(device, "join", 5, friend + ",230," + toHex(location + " rac5")));
 
-            request(signed(device, "join", 5, friend + ",230," + toHex(location)));
+            request(signed(device, "join", 5, friend + ",230," + toHex(location + " rac4")));
 
-            Assertions.assertEquals(location, view(peer).inbox().getFirst().text());
+            Assertions.assertEquals(location + " rac4", view(peer).inbox().getFirst().text());
         }
     }
 }

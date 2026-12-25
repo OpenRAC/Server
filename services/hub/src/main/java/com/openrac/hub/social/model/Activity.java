@@ -9,9 +9,11 @@ package com.openrac.hub.social.model;
  * @param platform The platform's number, or -1.
  * @param input The controller's number, or -1.
  * @param label The name of a custom platform, or empty.
+ * @param game The online game's name, such as "rac4", or empty when the launcher does not say.
  */
 
-public record Activity(long seen, String text, String server, boolean joinable, int platform, int input, String label) {
+public record Activity(long seen, String text, String server, boolean joinable, int platform, int input, String label,
+                       String game) {
     /**
      * @param seen When it was last heard of, or 0.
      * @param text What the launcher shows.
@@ -19,6 +21,6 @@ public record Activity(long seen, String text, String server, boolean joinable, 
      */
 
     public static Activity create(long seen, String text) {
-        return new Activity(seen, text, "", false, -1, -1, "");
+        return new Activity(seen, text, "", false, -1, -1, "", "");
     }
 }

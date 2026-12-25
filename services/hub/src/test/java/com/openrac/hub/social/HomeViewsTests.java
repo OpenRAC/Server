@@ -42,6 +42,17 @@ public class HomeViewsTests extends HomeFixture {
         }
 
         @Test
+        @DisplayName("Friends learn which online game a card is from")
+        public void testActivityGame() {
+            request(signed(device, "invite", 1, friend + ",500"));
+            request(signed(peer, "accept", 2, readInvitation(peer)));
+            request(signed(device, "visible", 3, "1"));
+            request(signed(device, "pulse", now, "11".repeat(16) + ",4c6f626279,683a31,1,2,5,,rac4"));
+
+            Assertions.assertEquals("rac4", details(peer).activity().get(root).game());
+        }
+
+        @Test
         @DisplayName("A card fades from the party to online to offline")
         public void testActivity() {
             request(signed(device, "invite", 1, friend + ",500"));
@@ -55,7 +66,10 @@ public class HomeViewsTests extends HomeFixture {
             Assertions.assertEquals("h:1", details(peer).activity().get(root).server());
             Assertions.assertEquals(5, details(peer).activity().get(root).input());
 
+            Assertions.assertEquals("", details(peer).activity().get(root).game());
+
             refuse(signed(device, "pulse", now, pulse + "01"));
+            refuse(signed(device, "pulse", now, pulse + ",rac5"));
             now += 30;
             view(device);
 

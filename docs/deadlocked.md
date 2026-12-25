@@ -116,7 +116,8 @@ the family `rac4-60-1`, ten team scores of u16 instead of two, and rows of 10 by
 1 is unchanged, byte for byte. The hub still announces schema 1, which older servers compare
 exactly.
 
-Update the hub before the game servers. An older hub cannot read schema 2, and Deadlocked's matches
+Update the hub before the game servers and the launchers. An older one also refuses the friends'
+status and the game invitations of Deadlocked, which name their game. An older hub cannot read schema 2, and Deadlocked's matches
 wait on their game servers until it can.
 
 ## Ladders

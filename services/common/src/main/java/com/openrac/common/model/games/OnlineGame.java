@@ -77,6 +77,17 @@ public enum OnlineGame {
     }
 
     /**
+     * @param name A word.
+     * @return Whether it is the very name of a game.
+     */
+
+    public static boolean isKey(String name) {
+        OnlineGame game = find(name);
+
+        return game != null && game.key.equals(name);
+    }
+
+    /**
      * Finds the game a layout of signed results belongs to.
      * @param schema The layout's number.
      * @return The game, or null for a layout this build does not know.

@@ -1,5 +1,6 @@
 package com.openrac.hub.social;
 
+import com.openrac.common.model.games.OnlineGame;
 import com.openrac.common.net.packets.model.party.Invitation;
 import com.openrac.common.utils.auth.PlayerKeys;
 import com.openrac.hub.directory.NameLog;
@@ -12,6 +13,7 @@ import com.openrac.hub.system.constants.SocialConstants;
 
 import java.nio.charset.StandardCharsets;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -72,7 +74,7 @@ final class Invitations {
      * @param root The sender.
      * @param own The sender's home.
      * @param peer The recipient, who must be a friend.
-     * @param encoded The game server's address and an optional join code, in hex.
+     * @param encoded The game server's address, an optional join code and an optional game, in hex.
      * @return The address as the recipient sees it.
      */
 
@@ -80,10 +82,13 @@ final class Invitations {
         Refusal.OWNER.unless(own.getFriends().containsKey(peer) && store.isMutual(root, peer));
         Refusal.INVALID.unless(encoded.matches("[0-9a-f]{2,512}"));
         String text = new String(HexFormat.of().parseHex(encoded), StandardCharsets.US_ASCII);
-        String[] invitation = text.split(" ", -1);
+        List<String> invitation = List.of(text.split(" ", -1));
 
-        Refusal.INVALID.unless(invitation.length == 1 || invitation.length == 2 && Invitation.isValid(invitation[1]));
-        HomeEndpoint.require(invitation[0]);
+        // The game comes last, from launchers of more than one online game.
+        if (invitation.size() > 1 && OnlineGame.isKey(invitation.getLast())) invitation = invitation.subList(0, invitation.size() - 1);
+
+        Refusal.INVALID.unless(invitation.size() == 1 || invitation.size() == 2 && Invitation.isValid(invitation.getLast()));
+        HomeEndpoint.require(invitation.getFirst());
 
         return text;
     }

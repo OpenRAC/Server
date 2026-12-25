@@ -1,5 +1,6 @@
 package com.openrac.hub.social;
 
+import com.openrac.common.model.games.OnlineGame;
 import com.openrac.hub.model.Refusal;
 import com.openrac.hub.social.model.Activity;
 import com.openrac.hub.social.model.HomeEndpoint;
@@ -63,7 +64,8 @@ final class Presence {
     }
 
     /**
-     * @param value A token, the text and server in hex, a join flag, the platform, the input and a label in hex.
+     * @param value A token, the text and server in hex, a join flag, the platform, the input, a label in hex
+     *              and, from launchers of more than one online game, the game.
      * @param now Epoch second.
      * @return The activity.
      */
@@ -71,7 +73,7 @@ final class Presence {
     private static Activity readActivity(String value, long now) {
         String[] fields = value.split(",", -1);
 
-        Refusal.INVALID.unless(fields.length == 7 && fields[0].matches(TOKEN_PATTERN) && fields[3].matches("[01]")
+        Refusal.INVALID.unless((fields.length == 7 || fields.length == 8 && OnlineGame.isKey(fields[7])) && fields[0].matches(TOKEN_PATTERN) && fields[3].matches("[01]")
                 && fields[4].matches("-1|[0-4]") && fields[5].matches("-1|[0-5]"));
         String text = decode(fields[1], SocialConstants.MAX_ACTIVITY_LENGTH);
         String server = decode(fields[2], SocialConstants.MAX_ACTIVITY_SERVER_LENGTH);
@@ -89,7 +91,7 @@ final class Presence {
 
         Refusal.INVALID.unless(!text.isBlank() && (!joinable || !server.isEmpty()) && (platform < 0) == (input < 0) && labelled);
 
-        return new Activity(now, text, server, joinable, platform, input, label);
+        return new Activity(now, text, server, joinable, platform, input, label, fields.length == 8 ? fields[7] : "");
     }
 
     /**
