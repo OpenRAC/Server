@@ -222,6 +222,9 @@ pinned signature, sequence, current claims and device approvals before commit.
 A lost transfer retries on reconnect or the next poll. Older hubs use full
 replay. A local `NAMES_SNAPSHOT` can still seed the index offline.
 
+A player can get a name, or change it, while connected. The region then renames
+the session and sends the lobby and party rosters again. No new login is needed.
+
 The hub exports UTC monthly files under `NAMES_EXPORT` hourly, with one
 signed checkpoint per month. Checkpoints include the latest owner claim,
 device approvals, live holds and revision floors for deleted accounts.

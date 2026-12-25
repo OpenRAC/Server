@@ -11,6 +11,7 @@ import com.openrac.common.utils.logger.Log;
 import com.openrac.hub.controllers.DirectoryController;
 import com.openrac.hub.directory.NameLog;
 import com.openrac.hub.directory.SnapshotAssembly;
+import com.openrac.server.controllers.SessionController;
 import com.openrac.server.system.constants.NameConstants;
 
 import java.util.concurrent.Executors;
@@ -70,6 +71,14 @@ public final class NameFeed {
     }
 
     /**
+     * Shows new names to connected players when the hub in this process changes its log.
+     */
+
+    public static void announce() {
+        worker.execute(SessionController::refreshNames);
+    }
+
+    /**
      * Requests a page after the hub reports new entries.
      * @param channel The link reporting new entries.
      */
@@ -97,6 +106,7 @@ public final class NameFeed {
 
                 snapshots = false;
                 forget();
+                SessionController.refreshNames();
                 request(channel);
             } catch (RuntimeException invalid) {
                 forget();
@@ -124,6 +134,8 @@ public final class NameFeed {
 
                 // Ask for another page only after verifying this one.
                 if (log.getSize() < last) request(channel);
+                // The last page completes the names.
+                else SessionController.refreshNames();
             } catch (RuntimeException invalid) {
                 Log.warning("Rejected an invalid name log page from the hub.");
             }

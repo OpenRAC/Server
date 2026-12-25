@@ -22,6 +22,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 import java.util.function.Function;
 
@@ -328,6 +329,7 @@ public final class RankingStore implements AutoCloseable, RankingSource {
     private String getName(String root) {
         Profile profile = profiles.apply(root);
 
-        return profile == null ? "Player" : profile.getDisplayName();
+        // A key the directory lacks still has its tag.
+        return profile == null ? "Player #" + root.substring(0, 4).toUpperCase(Locale.ROOT) : profile.getDisplayName();
     }
 }
