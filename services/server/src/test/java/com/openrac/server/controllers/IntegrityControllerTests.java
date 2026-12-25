@@ -109,10 +109,20 @@ class IntegrityControllerTests {
      */
 
     private Peer join(DiscRegion region) {
+        return join(region, FAMILY);
+    }
+
+    /**
+     * @param region The peer's disc region.
+     * @param family The game family of the party.
+     * @return The joined peer.
+     */
+
+    private Peer join(DiscRegion region, String family) {
         Peer peer = new Peer(region);
         // The first peer creates the party and the others join it.
-        if (peers.isEmpty()) PartyController.create(peer, "", FAMILY, 1, 8);
-        else MembershipController.join(peer, peers.getFirst().getParty().getCode(), FAMILY, 1);
+        if (peers.isEmpty()) PartyController.create(peer, "", family, 1, 8);
+        else MembershipController.join(peer, peers.getFirst().getParty().getCode(), family, 1);
         peers.add(peer);
         return peer;
     }
@@ -320,6 +330,25 @@ class IntegrityControllerTests {
             Assertions.assertEquals(0, third.releases);
             Assertions.assertEquals(1, host.releases);
             Assertions.assertSame(host.getParty(), second.getParty());
+        }
+
+        @Test
+        @DisplayName("Both discs of Deadlocked share a room, and each is checked against its own")
+        void testDeadlockedDiscs() {
+            Peer host = join(DiscRegion.PAL, "rac4-60-1");
+
+            for (int i = 0; i < 2; i++) join(DiscRegion.PAL, "rac4-60-1");
+            for (int i = 0; i < 3; i++) join(DiscRegion.NTSC_U, "rac4-60-1");
+
+            HostController.setState(host, MatchState.STARTED, false);
+            peers.get(5).reply(5, 9);
+
+            for (Peer peer : peers.subList(0, 5)) peer.reply(5, peer.getClient().getRegion() == DiscRegion.PAL ? 7 : 8);
+
+            Assertions.assertNull(peers.get(5).getParty());
+            Assertions.assertEquals(1, peers.get(5).errors);
+
+            for (Peer peer : peers.subList(0, 5)) Assertions.assertSame(host.getParty(), peer.getParty());
         }
 
         @Test
