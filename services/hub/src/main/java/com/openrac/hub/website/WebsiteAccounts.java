@@ -66,7 +66,7 @@ public final class WebsiteAccounts {
     private WebReply register(WebRequest request, long now) {
         String name = request.value();
 
-        Refusal.BUSY.unless(PolicyController.getPolicy().settings().signupsOpen());
+        Refusal.PAUSED.unless(PolicyController.getPolicy().settings().signupsOpen());
         reservations.getStatus(name, "", now).requireFree();
         AccountRow account = stored.insert(name, request.proof());
 

@@ -53,6 +53,14 @@ final class WebErrors {
     }
 
     /**
+     * @return A registration while an operator keeps sign-ups closed.
+     */
+
+    static ApiException signupsClosed() {
+        return new ApiException(409, "SIGNUPS_CLOSED", "New accounts are closed for now.");
+    }
+
+    /**
      * @return A friendship change on an account without a launcher key.
      */
 

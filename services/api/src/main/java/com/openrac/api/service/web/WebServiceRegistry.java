@@ -52,7 +52,7 @@ public final class WebServiceRegistry {
 
         viewers = new WebViewerService(hub, new WebGameService(storage));
         identities = new WebIdentityService(storage, hub, viewers, sessions, confirmations);
-        servers = new WebServerService(network);
+        servers = new WebServerService(network, clans);
         leaderboards = new WebLeaderboardService(clans);
         profiles = new WebProfileService(leaderboards, matches, clans);
         social = new WebSocialService(hub, clans);

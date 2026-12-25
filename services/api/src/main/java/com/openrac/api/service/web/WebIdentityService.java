@@ -100,10 +100,20 @@ public final class WebIdentityService {
         WebPlayerRow own = viewers.open(sql, session).getOwn();
 
         // Signed directory history can be changed only by its owner.
-        if (own.isBound()) return new WebRenameResponse(own.name(), RENAME_LINK + URLEncoder.encode(name, StandardCharsets.UTF_8));
+        if (own.isBound()) return new WebRenameResponse(own.name(), RENAME_LINK + encode(name));
 
         hub.call(WebOperation.RENAME, own.accountId(), 0, name, createProof(session, "", own));
         return new WebRenameResponse(name, null);
+    }
+
+    /**
+     * @param name A name that may hold spaces.
+     * @return The name percent-encoded, as the launcher reads it.
+     */
+
+    private static String encode(String name) {
+        // The encoder writes a form's plus, which launchers keep as typed.
+        return URLEncoder.encode(name, StandardCharsets.UTF_8).replace("+", "%20");
     }
 
     /**

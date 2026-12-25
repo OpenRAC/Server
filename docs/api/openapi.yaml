@@ -10,8 +10,8 @@ info:
     Pass them as Authorization Bearer on the indicated requests. Never return them to browser scripts.
     Replace the session cookie whenever a token is issued and clear it on logout. No player token is an admin session.
     UTC timestamps, numeric account ids, optional fields omitted when absent, opaque nextCursor absent on last page.
-    Error codes include INVALID_CREDENTIALS (401), ORIGIN (403), NOT_FOUND (404), NAME_UNAVAILABLE and ALREADY_APPEALED (409),
-    INVALID_INPUT, WEAK_PASSWORD and INVALID_WORK (422), RATE_LIMITED (429). Player addresses are MASKED unless a role with PERSONAL_DATA
+    Error codes include INVALID_CREDENTIALS (401), ORIGIN (403), NOT_FOUND (404), NAME_UNAVAILABLE, SIGNUPS_CLOSED and ALREADY_APPEALED (409),
+    INVALID_INPUT, WEAK_PASSWORD and INVALID_WORK (422), RATE_LIMITED (429), UNAVAILABLE (503). Player addresses are MASKED unless a role with PERSONAL_DATA
     asks with reveal=true, and each such response writes a REVEAL record. A registration's host is not player data.
 servers:
 - url: https://127.0.0.1:7180
@@ -3650,7 +3650,7 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
     Error409:
-      description: BAN_LIST_CONFLICT, REVIEWED, STALE_REVISION, LAST_OWNER, ACTIONS_DISABLED, ACTION_TIMEOUT, ACTION_FAILED, UNAVAILABLE
+      description: BAN_LIST_CONFLICT, REVIEWED, STALE_REVISION, LAST_OWNER, ACTIONS_DISABLED, ACTION_TIMEOUT, ACTION_FAILED
       content:
         application/json:
           schema:

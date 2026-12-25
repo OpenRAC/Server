@@ -76,7 +76,7 @@ public final class ApiException extends RuntimeException {
      */
 
     public static ApiException unavailable() {
-        return new ApiException(409, "UNAVAILABLE", "The service is temporarily unavailable.");
+        return new ApiException(503, "UNAVAILABLE", "The service is temporarily unavailable.");
     }
 
     /**

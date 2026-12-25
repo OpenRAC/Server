@@ -7,6 +7,11 @@ import org.junit.jupiter.api.Test;
 
 import com.openrac.api.WebTestBase;
 import com.openrac.api.utils.JsonUtils;
+import com.openrac.common.net.packets.model.admin.AdminAction;
+import com.openrac.common.net.packets.model.admin.AdminCommand;
+import com.openrac.common.net.packets.model.policy.ServerPolicy;
+import com.openrac.common.net.packets.model.policy.ServerSettings;
+import com.openrac.hub.controllers.PolicyController;
 
 import java.util.List;
 import java.util.Map;
@@ -49,6 +54,20 @@ class WebRegistrationServiceTests extends WebTestBase {
         Assertions.assertNull(accounts.getAccounts().find("Nick"));
         Assertions.assertEquals("taken", directory.getNameStatus("River", "", now).getCode());
         Assertions.assertEquals("free", directory.getNameStatus("River", "", now + 31 * 86400).getCode());
+    }
+
+    @Test
+    @DisplayName("Closed sign-ups are not a spent allowance")
+    void testClosedRegistrations() {
+        ServerSettings closed = new ServerSettings("", false, false, "", 0, 0);
+        PolicyController.install(new AdminCommand(0, AdminAction.POLICY, 0, "", 0, "", new ServerPolicy(closed, List.of())));
+
+        try {
+            JsonObject error = request(409, "POST", "register", createRegistration("Nick", password)).getAsJsonObject("error");
+            Assertions.assertEquals("SIGNUPS_CLOSED", error.get("code").getAsString());
+        } finally {
+            PolicyController.install(new AdminCommand(0, AdminAction.POLICY, 0, "", 0, "", ServerPolicy.open));
+        }
     }
 
     @Test

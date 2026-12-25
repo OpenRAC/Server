@@ -7,7 +7,7 @@ import java.util.Locale;
  */
 
 public enum WebResult {
-    OK, FREE, TAKEN, CLOSE, COOLDOWN, PASSWORD, MISSING, BUSY, QUOTA, OWNER, APPROVED, REFUSED;
+    OK, FREE, TAKEN, CLOSE, COOLDOWN, PASSWORD, MISSING, BUSY, PAUSED, QUOTA, OWNER, APPROVED, REFUSED;
 
     /**
      * @param text The result text of a hub reply.

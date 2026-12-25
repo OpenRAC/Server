@@ -25,13 +25,16 @@ public final class WebServerService {
     private static final Comparator<WebPlayerRow> byName = Comparator.comparing(WebPlayerRow::name, String.CASE_INSENSITIVE_ORDER)
             .thenComparingLong(WebPlayerRow::accountId);
     private final NetworkService network;
+    private final WebClanService clans;
 
     /**
      * @param network Holds the hub's current registrations.
+     * @param clans Tells clans with the same tag apart.
      */
 
-    public WebServerService(NetworkService network) {
+    public WebServerService(NetworkService network, WebClanService clans) {
         this.network = network;
+        this.clans = clans;
     }
 
     /**
@@ -73,8 +76,11 @@ public final class WebServerService {
     private Map<Long, String> findClanTags(WebViewer viewer) {
         Map<Long, String> tags = new HashMap<>();
 
-        for (WebClan clan : viewer.getClans())
-            for (long member : clan.members()) tags.put(member, clan.tag());
+        for (WebClan clan : viewer.getClans()) {
+            // Members without a readable tag have nothing to show.
+            String tag = clan.tag().isEmpty() ? "" : clans.getTag(viewer, clan);
+            for (long member : clan.members()) tags.put(member, tag);
+        }
 
         return tags;
     }

@@ -1,6 +1,7 @@
 package com.openrac.api.service.web;
 
 import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
@@ -78,6 +79,27 @@ class WebServerServiceTests extends WebTestBase {
         Assertions.assertEquals(2, getRoster().size());
         bearer = nick;
         Assertions.assertEquals(1, getRoster().size());
+    }
+
+    @Test
+    @DisplayName("A clan tag on the roster opens that clan, also when two clans share it")
+    void testSharedClanTag() {
+        register("Nick");
+        bindNick();
+        TestIdentity.nick().createClan(directory, "Fireflies,FIREF", now);
+        register("Clank");
+        bindClank();
+        TestIdentity.clank().createClan(directory, "Firefoxes,FIREF", now);
+        servers = List.of(createServer(1, List.of(1L, 2L)));
+        api.poll();
+        JsonArray roster = getRoster();
+        Assertions.assertEquals(2, roster.size());
+
+        for (JsonElement entry : roster) {
+            JsonObject player = entry.getAsJsonObject();
+            JsonArray members = get("clans/" + player.get("clanTag").getAsString().replace("#", "%23")).getAsJsonArray("members");
+            Assertions.assertEquals(player.get("name"), members.get(0).getAsJsonObject().get("name"));
+        }
     }
 
     @Test

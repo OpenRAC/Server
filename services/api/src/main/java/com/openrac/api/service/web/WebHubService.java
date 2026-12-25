@@ -49,6 +49,7 @@ public final class WebHubService {
             case TAKEN, CLOSE, COOLDOWN -> throw WebErrors.nameUnavailable();
             case PASSWORD -> throw WebErrors.credentials();
             case MISSING -> throw ApiException.missing();
+            case PAUSED -> throw WebErrors.signupsClosed();
             case BUSY, QUOTA -> throw WebErrors.limited();
             case OWNER -> throw ApiException.forbidden();
             default -> throw ApiException.invalid();

@@ -37,6 +37,7 @@ public enum Refusal {
     INVALID(false),
     MONTH(false),
     OCCUPIED(false),
+    PAUSED(false), // Only the website asks for new accounts this way.
     SIGNATURE(false),
     SNAPSHOT(false),
     TIME(false),

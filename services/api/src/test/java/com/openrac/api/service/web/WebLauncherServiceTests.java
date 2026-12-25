@@ -46,6 +46,7 @@ class WebLauncherServiceTests extends WebTestBase {
         Assertions.assertEquals(1, get("me/devices").getAsJsonArray("items").size());
         Assertions.assertThrows(IllegalArgumentException.class, this::bindNick);
         Assertions.assertTrue(post("me/name", Map.of("name", "River")).has("link"));
+        Assertions.assertEquals("openrac://rename?name=A%20b%2Bc", post("me/name", Map.of("name", "A b+c")).get("link").getAsString());
         JsonObject start = post("login/launcher", Map.of());
         String path = "login/launcher/" + start.get("id").getAsString();
         String code = start.get("code").getAsString();
