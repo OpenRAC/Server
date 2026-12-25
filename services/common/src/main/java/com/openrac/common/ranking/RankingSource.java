@@ -4,7 +4,7 @@ import com.openrac.common.database.stats.LadderPage;
 import com.openrac.common.database.stats.LadderPosition;
 
 /**
- * Answers the game's ladder from signed matches, on a hub or a standalone server.
+ * Answers one game's ladder from signed matches, on a hub or a standalone server.
  */
 
 public interface RankingSource {

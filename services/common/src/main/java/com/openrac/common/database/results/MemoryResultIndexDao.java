@@ -18,7 +18,7 @@ public final class MemoryResultIndexDao implements ResultIndexDao {
     private final Map<UUID, SignedResultRow> results = new HashMap<>();
     private final Map<UUID, Integer> weights = new HashMap<>();
     private final Map<UUID, Map<String, ResultReceiptRow>> receipts = new HashMap<>(); // By match, then by sender, status and signature.
-    private final Map<Long, RankingRow> rankings = new HashMap<>();
+    private final Map<String, Map<Long, RankingRow>> rankings = new HashMap<>(); // By family, then by account.
     private final Set<UUID> deletedMatches = new HashSet<>();
     private final Set<Long> deletedAccounts = new HashSet<>();
 
@@ -89,19 +89,21 @@ public final class MemoryResultIndexDao implements ResultIndexDao {
 
     /**
      * @param account An account.
-     * @return Its place on the ladder, or null without one.
+     * @param family A game's shared family.
+     * @return Its place on that game's ladder, or null without one.
      */
 
     @Override
-    public synchronized VerifiedRankingRow findRanking(long account) {
-        RankingRow row = rankings.get(account);
+    public synchronized VerifiedRankingRow findRanking(long account, String family) {
+        Map<Long, RankingRow> ladder = rankings.getOrDefault(family, Map.of());
+        RankingRow row = ladder.get(account);
 
         // An account without signed results has no place.
         if (row == null) return null;
 
-        int ahead = (int) rankings.values().stream().filter(other -> other.points() > row.points()).count();
+        int ahead = (int) ladder.values().stream().filter(other -> other.points() > row.points()).count();
 
-        return new VerifiedRankingRow(account, ahead + 1, rankings.size(), row.points(), row.games(), row.wins(), row.kills(), row.deaths(),
+        return new VerifiedRankingRow(account, ahead + 1, ladder.size(), row.points(), row.games(), row.wins(), row.kills(), row.deaths(),
                 row.suicides(), row.partials(), row.playedMs());
     }
 
@@ -178,6 +180,6 @@ public final class MemoryResultIndexDao implements ResultIndexDao {
         // Accounts without a match left must disappear.
         if (update.complete()) rankings.clear();
 
-        for (RankingRow row : update.rows()) rankings.put(row.account(), row);
+        for (RankingRow row : update.rows()) rankings.computeIfAbsent(row.family(), ignored -> new HashMap<>()).put(row.account(), row);
     }
 }

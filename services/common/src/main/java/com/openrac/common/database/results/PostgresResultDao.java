@@ -95,17 +95,18 @@ public class PostgresResultDao implements ResultDao {
 
     /**
      * @param account An account.
-     * @return Its place on the ladder, or null without one.
+     * @param family A game's shared family.
+     * @return Its place on that game's ladder, or null without one.
      */
 
     @Override
-    public VerifiedRankingRow findRanking(long account) {
+    public VerifiedRankingRow findRanking(long account, String family) {
         return sql.queryOne("""
                 SELECT * FROM (SELECT *, RANK() OVER (ORDER BY points DESC) AS place, COUNT(*) OVER () AS population
-                FROM verified_rankings) AS ladder WHERE account_id = ?
+                FROM verified_rankings WHERE family = ?) AS ladder WHERE account_id = ?
                 """, row -> new VerifiedRankingRow(account, row.getInt("place"), row.getInt("population"), row.getInt("points"), row.getInt("games"),
                         row.getInt("wins"), row.getInt("kills"), row.getInt("deaths"), row.getInt("suicides"), row.getInt("partials"),
-                        row.getLong("played_ms")), account);
+                        row.getLong("played_ms")), family, account);
     }
 
     /**

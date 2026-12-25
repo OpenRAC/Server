@@ -9,10 +9,11 @@ import org.junit.jupiter.api.io.TempDir;
 
 import com.openrac.SignedResults;
 import com.openrac.common.database.results.MemoryResultIndexDao;
+import com.openrac.common.model.games.OnlineGame;
 import com.openrac.common.model.results.SignedResult;
-import com.openrac.common.net.packets.values.Receipt;
 import com.openrac.common.net.packets.Packets;
 import com.openrac.common.net.packets.model.OutgoingPacket;
+import com.openrac.common.net.packets.values.Receipt;
 import com.openrac.common.utils.auth.ServerKey;
 import com.openrac.common.utils.auth.TestKeys;
 import com.openrac.hub.ranking.ResultIndex;
@@ -62,7 +63,7 @@ class ResultOutboxTests {
         Assertions.assertEquals(Receipt.DUPLICATE, index.accept(Arrays.copyOfRange(sent.toByteArray(), 2, sent.size()), 0, SignedResults.NOW));
         hub.finishAndReleaseAll();
         try (RankingStore store = new RankingStore(file)) {
-            Assertions.assertEquals(index.getRank(10), store.getRank(10));
+            Assertions.assertEquals(index.getRanking(OnlineGame.UP_YOUR_ARSENAL).getRank(10), store.getRanking(OnlineGame.UP_YOUR_ARSENAL).getRank(10));
             Assertions.assertTrue(store.getWaiting(0, "", 10).isEmpty());
             Assertions.assertEquals(List.of(signed), store.getWaiting(10, "", 10));
             store.acknowledge(10, signed.signature());

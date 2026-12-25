@@ -127,11 +127,12 @@ public final class PostgresResultIndexDao extends PostgresResultDao implements R
 
         for (RankingRow row : update.rows()) {
             transaction.update("""
-                    INSERT INTO verified_rankings VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    ON CONFLICT (account_id) DO UPDATE SET points=EXCLUDED.points, games=EXCLUDED.games, wins=EXCLUDED.wins,
+                    INSERT INTO verified_rankings VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT (account_id, family) DO UPDATE SET points=EXCLUDED.points, games=EXCLUDED.games, wins=EXCLUDED.wins,
                     kills=EXCLUDED.kills, deaths=EXCLUDED.deaths, suicides=EXCLUDED.suicides,
                     partials=EXCLUDED.partials, played_ms=EXCLUDED.played_ms
-                    """, row.account(), row.points(), row.games(), row.wins(), row.kills(), row.deaths(), row.suicides(), row.partials(), row.playedMs());
+                    """, row.account(), row.points(), row.games(), row.wins(), row.kills(), row.deaths(), row.suicides(), row.partials(), row.playedMs(),
+                    row.family());
         }
     }
 }

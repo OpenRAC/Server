@@ -7,13 +7,14 @@ import com.openrac.common.database.accounts.AccountRow;
 import com.openrac.common.database.stats.MemoryStatsDao;
 import com.openrac.common.database.stats.StatsDao;
 import com.openrac.common.database.stats.TotalsRow;
-import com.openrac.common.model.results.SignedResult;
+import com.openrac.common.model.games.OnlineGame;
 import com.openrac.common.net.packets.Opcodes;
 import com.openrac.common.net.packets.Packets;
 import com.openrac.common.net.packets.model.OutgoingPacket;
 import com.openrac.common.net.packets.model.OutputBuffer;
 import com.openrac.common.net.packets.model.party.GameResult;
 import com.openrac.common.net.packets.out.StatsPacket;
+import com.openrac.common.ranking.RankingBook;
 import com.openrac.common.ranking.RankingSource;
 import com.openrac.common.system.constants.ResultConstants;
 import com.openrac.common.utils.logger.Log;
@@ -30,7 +31,7 @@ import com.openrac.hub.worker.BackgroundWorker;
  */
 
 public final class StatsController {
-    private static final AttributeKey<RankingSource> rankingKey = AttributeKey.valueOf("verifiedRanking");
+    private static final AttributeKey<RankingBook> rankingKey = AttributeKey.valueOf("verifiedRanking");
 
     private static volatile StatsDao stats = new MemoryStatsDao();
 
@@ -40,13 +41,13 @@ public final class StatsController {
      * Shows a connection verified ladders from now on. Legacy links retain their original writable
      * ladders, including type zero.
      * @param channel A client that understands them.
-     * @param source The verified ranking.
+     * @param book The verified ranking of every game.
      */
 
-    public static void offerRanking(Channel channel, RankingSource source) {
+    public static void offerRanking(Channel channel, RankingBook book) {
         OutgoingPacket offer = new OutgoingPacket(Packets.RESULTS.ordinal(), Opcodes.Results.INDEX.ordinal());
 
-        channel.attr(rankingKey).set(source);
+        channel.attr(rankingKey).set(book);
         offer.writeUnsignedByte(ResultConstants.RESULT_SCHEMA);
         channel.writeAndFlush(offer);
     }
@@ -224,7 +225,10 @@ public final class StatsController {
      */
 
     public static RankingSource getRanking(Channel channel, String family) {
-        return SignedResult.FAMILY.equals(family) ? channel.attr(rankingKey).get() : null;
+        RankingBook book = channel.attr(rankingKey).get();
+
+        // Only the families all discs share have signed results.
+        return book != null && OnlineGame.isShared(family) ? book.getRanking(OnlineGame.get(family)) : null;
     }
 
     /**

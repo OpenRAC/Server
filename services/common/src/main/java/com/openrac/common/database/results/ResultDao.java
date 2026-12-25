@@ -55,8 +55,9 @@ public interface ResultDao {
 
     /**
      * @param account An account.
-     * @return Its place on the ladder, or null without one.
+     * @param family A game's shared family.
+     * @return Its place on that game's ladder, or null without one.
      */
 
-    VerifiedRankingRow findRanking(long account);
+    VerifiedRankingRow findRanking(long account, String family);
 }

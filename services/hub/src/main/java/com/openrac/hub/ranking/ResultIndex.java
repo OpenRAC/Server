@@ -6,16 +6,16 @@ import com.openrac.common.database.results.ResultDao;
 import com.openrac.common.database.results.ResultIndexDao;
 import com.openrac.common.database.results.ResultReceiptRow;
 import com.openrac.common.database.results.SignedResultRow;
-import com.openrac.common.database.stats.LadderPage;
-import com.openrac.common.database.stats.LadderPosition;
+import com.openrac.common.model.games.OnlineGame;
 import com.openrac.common.model.results.Match;
 import com.openrac.common.model.results.RosterEntry;
 import com.openrac.common.model.results.Seat;
 import com.openrac.common.model.results.SignedResult;
 import com.openrac.common.net.packets.values.Receipt;
+import com.openrac.common.ranking.GameRankings;
 import com.openrac.common.ranking.Rank;
+import com.openrac.common.ranking.RankingBook;
 import com.openrac.common.ranking.RankingSource;
-import com.openrac.common.ranking.Rankings;
 import com.openrac.hub.directory.Profile;
 import com.openrac.hub.system.constants.RankingConstants;
 
@@ -25,13 +25,14 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.stream.Stream;
 
 /**
- * The signed results this hub accepted and the ladder they add up to. It is the single writer of
+ * The signed results this hub accepted and the ladders they add up to, one for each game. It is the single writer of
  * both: registered servers and players go through the same validation, match ids and deletions.
  */
 
-public final class ResultIndex implements RankingSource {
+public final class ResultIndex implements RankingBook {
     private final ResultIndexDao results;
     private final TrustPolicy trust;
     private final Function<String, Profile> profiles;
@@ -40,7 +41,7 @@ public final class ResultIndex implements RankingSource {
     private final Map<UUID, Integer> youngSlots; // Fixed at admission. Older results have none.
     private final Set<UUID> deletedMatches;
     private final Set<Long> deletedAccounts;
-    private Rankings rankings = new Rankings();
+    private final GameRankings rankings;
 
     /**
      * Rebuilds the index from accepted results and deletions.
@@ -54,6 +55,7 @@ public final class ResultIndex implements RankingSource {
         this.trust = trust;
         this.profiles = profiles;
 
+        rankings = new GameRankings(root -> profiles.apply(root).getDisplayName());
         youngSlots = new HashMap<>(results.findWeights());
         deletedMatches = results.findDeletedMatches();
         deletedAccounts = results.findDeletedAccounts();
@@ -78,41 +80,6 @@ public final class ResultIndex implements RankingSource {
             // The directory may have deleted the player since.
             if (profile != null && profile.deleted()) deletedAccounts.add(profile.id());
         }
-    }
-
-    /**
-     * @param account A hub account id.
-     * @return Its verified totals, or null without any.
-     */
-
-    @Override
-    public synchronized Rank getRank(long account) {
-        return rankings.getRank(account);
-    }
-
-    /**
-     * @param column The column to sort by.
-     * @param descending Whether larger values rank first.
-     * @param start The first position, from 1.
-     * @param count The most rows.
-     * @return One page of the verified ladder.
-     */
-
-    @Override
-    public synchronized LadderPage getPage(int column, boolean descending, int start, int count) {
-        return rankings.getPage(column, descending, start, count, root -> profiles.apply(root).getDisplayName());
-    }
-
-    /**
-     * @param account A hub account id.
-     * @param column The column to sort by.
-     * @param descending Whether larger values rank first.
-     * @return Its position, and how many accounts the verified ladder holds.
-     */
-
-    @Override
-    public synchronized LadderPosition getPosition(long account, int column, boolean descending) {
-        return rankings.getPosition(account, column, descending);
     }
 
     /**
@@ -235,7 +202,7 @@ public final class ResultIndex implements RankingSource {
             return createUpdate();
         }
 
-        return new RankingUpdate(false, rankings.append(match, young).stream().map(this::createRow).toList());
+        return new RankingUpdate(false, rankings.append(match, young).stream().map(account -> createRow(match.game(), account)).toList());
     }
 
     /**
@@ -288,7 +255,7 @@ public final class ResultIndex implements RankingSource {
         long now = System.currentTimeMillis();
         List<Match> matches = records.values().stream().filter(result -> check(result, now) == Receipt.STORED).map(SignedResult::match).toList();
 
-        rankings = Rankings.rebuild(matches, match -> youngSlots.get(match.id()));
+        rankings.rebuild(matches, match -> youngSlots.get(match.id()));
     }
 
     /**
@@ -304,22 +271,25 @@ public final class ResultIndex implements RankingSource {
     }
 
     /**
-     * @return The whole ladder as it is now.
+     * @return Every ladder as it is now.
      */
 
     private RankingUpdate createUpdate() {
-        return new RankingUpdate(true, rankings.getRanks().keySet().stream().map(this::createRow).toList());
+        return new RankingUpdate(true, Stream.of(OnlineGame.values())
+                .flatMap(game -> rankings.getAccounts(game).stream().map(account -> createRow(game, account))).toList());
     }
 
     /**
-     * @param account An account on the ladder.
+     * @param game A game.
+     * @param account An account on its ladder.
      * @return Its line.
      */
 
-    private RankingRow createRow(long account) {
-        Rank rank = rankings.getRank(account);
+    private RankingRow createRow(OnlineGame game, long account) {
+        Rank rank = rankings.getRanking(game).getRank(account);
 
-        return new RankingRow(account, rank.points(), rank.games(), rank.wins(), rank.kills(), rank.deaths(), rank.suicides(), rank.partials(), rank.played());
+        return new RankingRow(account, rank.points(), rank.games(), rank.wins(), rank.kills(), rank.deaths(), rank.suicides(), rank.partials(), rank.played(),
+                game.getFamily());
     }
 
     /**
@@ -348,6 +318,16 @@ public final class ResultIndex implements RankingSource {
 
     public ResultDao getResults() {
         return results;
+    }
+
+    /**
+     * @param game The game.
+     * @return Its ladder, which goes on following new matches.
+     */
+
+    @Override
+    public RankingSource getRanking(OnlineGame game) {
+        return rankings.getRanking(game);
     }
 
     /**

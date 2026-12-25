@@ -1,17 +1,15 @@
 package com.openrac.server.database;
 
-import com.google.gson.Gson;
 import org.h2.mvstore.MVMap;
 import org.h2.mvstore.MVStore;
 
-import com.openrac.common.database.stats.LadderPage;
-import com.openrac.common.database.stats.LadderPosition;
+import com.openrac.common.model.games.OnlineGame;
 import com.openrac.common.model.results.Match;
 import com.openrac.common.model.results.RosterEntry;
 import com.openrac.common.model.results.SignedResult;
-import com.openrac.common.ranking.Rank;
+import com.openrac.common.ranking.GameRankings;
+import com.openrac.common.ranking.RankingBook;
 import com.openrac.common.ranking.RankingSource;
-import com.openrac.common.ranking.Rankings;
 import com.openrac.common.system.constants.AccountConstants;
 import com.openrac.hub.directory.Profile;
 import com.openrac.hub.ranking.ResultIndex;
@@ -28,24 +26,21 @@ import java.util.UUID;
 import java.util.function.Function;
 
 /**
- * This server's signed results, the ranking they add up to, and the copies nobody confirmed yet.
- * One commit writes all three, so a lost receipt leaves a retry and never a second result.
+ * This server's signed results, the ranking of each game they add up to, and the copies nobody confirmed yet.
+ * One commit writes the results and the copies, so a lost receipt leaves a retry and never a second result.
  */
 
-public final class RankingStore implements AutoCloseable, RankingSource {
-    private static final Gson gson = new Gson();
-
+public final class RankingStore implements AutoCloseable, RankingBook {
     private final Function<String, Profile> profiles;
     private final MVStore store;
 
     private final MVMap<String, byte[]> results; // Signed, by match id.
     private final MVMap<String, Integer> youngSlots; // Which players had new keys then, by match id.
     private final MVMap<String, String> waiting; // Match ids, by account and signature.
-    private final MVMap<Long, String> ranks; // In JSON, by account.
     private final MVMap<Long, Boolean> deleted; // Accounts the directory deleted.
     private final MVMap<String, Boolean> removed; // Matches that named one of them.
 
-    private Rankings rankings;
+    private final GameRankings rankings = new GameRankings(this::getName);
 
     /**
      * Opens the store with the names of the server's own directory.
@@ -77,9 +72,11 @@ public final class RankingStore implements AutoCloseable, RankingSource {
         youngSlots = store.openMap("youngSlots");
         results = store.openMap("results");
         waiting = store.openMap("outbox");
-        ranks = store.openMap("rankings");
         deleted = store.openMap("deleted");
         removed = store.openMap("removed");
+
+        // Older servers kept the ranking there too.
+        store.removeMap("rankings");
 
         rebuild();
         commit();
@@ -92,44 +89,6 @@ public final class RankingStore implements AutoCloseable, RankingSource {
     @Override
     public synchronized void close() {
         store.close();
-    }
-
-    /**
-     * Finds an account's totals.
-     * @param account The account.
-     * @return The totals, or null before its first result.
-     */
-
-    @Override
-    public synchronized Rank getRank(long account) {
-        return gson.fromJson(ranks.get(account), Rank.class);
-    }
-
-    /**
-     * Reads a page of the ladder.
-     * @param index The column to sort by.
-     * @param descending Whether larger values rank first.
-     * @param start The first position, from 1.
-     * @param count The most rows.
-     * @return The page, with the names players have now.
-     */
-
-    @Override
-    public synchronized LadderPage getPage(int index, boolean descending, int start, int count) {
-        return rankings.getPage(index, descending, start, count, this::getName);
-    }
-
-    /**
-     * Finds an account's place in the ladder.
-     * @param account The account.
-     * @param index The column to sort by.
-     * @param descending Whether larger values rank first.
-     * @return The position, and how many accounts there are.
-     */
-
-    @Override
-    public synchronized LadderPosition getPosition(long account, int index, boolean descending) {
-        return rankings.getPosition(account, index, descending);
     }
 
     /**
@@ -236,7 +195,7 @@ public final class RankingStore implements AutoCloseable, RankingSource {
             return;
         }
 
-        for (long account : rankings.append(match, mask)) ranks.put(account, gson.toJson(rankings.getRank(account)));
+        rankings.append(match, mask);
     }
 
     /**
@@ -255,9 +214,7 @@ public final class RankingStore implements AutoCloseable, RankingSource {
             history.add(result.match());
         }
 
-        rankings = Rankings.rebuild(history, match -> youngSlots.get(match.id().toString()));
-        ranks.clear();
-        rankings.getRanks().forEach((account, rank) -> ranks.put(account, gson.toJson(rank)));
+        rankings.rebuild(history, match -> youngSlots.get(match.id().toString()));
     }
 
     /**
@@ -310,6 +267,16 @@ public final class RankingStore implements AutoCloseable, RankingSource {
         byte[] bytes = results.get(id.toString());
 
         return bytes == null ? null : SignedResult.read(bytes);
+    }
+
+    /**
+     * @param game The game.
+     * @return Its ladder, which goes on following new matches.
+     */
+
+    @Override
+    public RankingSource getRanking(OnlineGame game) {
+        return rankings.getRanking(game);
     }
 
     /**

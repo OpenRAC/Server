@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import com.openrac.SignedResults;
+import com.openrac.common.model.games.OnlineGame;
 import com.openrac.common.model.results.SignedResult;
 import com.openrac.common.utils.auth.ServerKey;
 import com.openrac.common.utils.auth.TestKeys;
@@ -40,8 +41,8 @@ class RankingStoreTests {
             Assertions.assertTrue(store.save(SignedResults.create(key, UUID.randomUUID(), SignedResults.NOW, 8, 1)));
         }
         try (RankingStore store = new RankingStore(file, Profiles::find)) {
-            Assertions.assertEquals(50, store.getRank(10).points());
-            Assertions.assertEquals(0, store.getRank(10).wins());
+            Assertions.assertEquals(50, store.getRanking(OnlineGame.UP_YOUR_ARSENAL).getRank(10).points());
+            Assertions.assertEquals(0, store.getRanking(OnlineGame.UP_YOUR_ARSENAL).getRank(10).wins());
         }
     }
 
@@ -56,7 +57,7 @@ class RankingStoreTests {
         }
         try (RankingStore store = new RankingStore(file)) {
             Assertions.assertNull(store.getResult(last.match().id()));
-            Assertions.assertNull(store.getRank(10));
+            Assertions.assertNull(store.getRanking(OnlineGame.UP_YOUR_ARSENAL).getRank(10));
             Assertions.assertFalse(store.save(last));
             Assertions.assertTrue(store.getWaiting(0, "", 10).isEmpty());
         }

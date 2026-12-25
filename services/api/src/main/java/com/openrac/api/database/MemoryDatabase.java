@@ -22,7 +22,7 @@ final class MemoryDatabase implements AutoCloseable {
     private static final List<String> MIGRATIONS = List.of("V5__administration", "V7__telemetry_cursor", "V20__signed_results",
             "V30__server_moderation", "V40__ban_list_subscriptions", "V50__fair_play", "V62__fair_play_result_reference",
             "V63__result_receipts", "V65__game_report_details", "V66__website_reservations", "V67__website_accounts", "V68__sanction_owners",
-            "V70__result_weights", "V71__launcher_staff_sessions");
+            "V70__result_weights", "V71__launcher_staff_sessions", "V72__rankings_per_game");
     private static final String SANCTION_MIGRATION = "V30__server_moderation";
     private static final String RESERVATION_MIGRATION = "V66__website_reservations";
 

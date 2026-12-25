@@ -12,6 +12,7 @@ import com.openrac.common.database.results.MemoryResultIndexDao;
 import com.openrac.common.database.results.PostgresResultIndexDao;
 import com.openrac.common.database.results.ResultIndexDao;
 import com.openrac.common.database.results.ResultReceiptRow;
+import com.openrac.common.model.games.OnlineGame;
 import com.openrac.common.model.results.HostElection;
 import com.openrac.common.model.results.Match;
 import com.openrac.common.model.results.RosterEntry;
@@ -91,7 +92,7 @@ public class ResultIndexDaoTests {
 
         ResultIndex recovered = new ResultIndex(results, policy, ResultIndexDaoTests::findProfile);
 
-        Assertions.assertEquals(40, recovered.getRank(1).points());
+        Assertions.assertEquals(40, recovered.getRanking(OnlineGame.UP_YOUR_ARSENAL).getRank(1).points());
         Assertions.assertEquals(Receipt.DUPLICATE, recovered.accept(envelope, 1, now));
         Assertions.assertEquals(Receipt.DUPLICATE, recovered.accept(envelope, 1, now + 1));
         Assertions.assertEquals(Receipt.CONFLICT, recovered.accept(sign(id, 42), 0, now));
@@ -103,15 +104,15 @@ public class ResultIndexDaoTests {
         Assertions.assertEquals(1, results.countConflicts(id));
         Assertions.assertArrayEquals(envelope, results.find(id).envelope());
         Assertions.assertEquals(1, results.findAll(10, 0).size());
-        Assertions.assertEquals(40, results.findRanking(1).points());
-        Assertions.assertEquals(2, results.findRanking(1).total());
+        Assertions.assertEquals(40, results.findRanking(1, SignedResult.FAMILY).points());
+        Assertions.assertEquals(2, results.findRanking(1, SignedResult.FAMILY).total());
 
         recovered.deleteAccount(2);
 
         Assertions.assertTrue(results.findReceipts(id, 10, 0).isEmpty());
         Assertions.assertEquals(Receipt.DELETED, new ResultIndex(results, policy, ResultIndexDaoTests::findProfile).accept(envelope, 1, now));
-        Assertions.assertNull(results.findRanking(1));
-        Assertions.assertNull(results.findRanking(2));
+        Assertions.assertNull(results.findRanking(1, SignedResult.FAMILY));
+        Assertions.assertNull(results.findRanking(2, SignedResult.FAMILY));
         Assertions.assertNull(results.find(id));
         Assertions.assertTrue(results.findAll().isEmpty());
         Assertions.assertTrue(results.findWeights().isEmpty());

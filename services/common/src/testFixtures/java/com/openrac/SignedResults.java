@@ -1,5 +1,6 @@
 package com.openrac;
 
+import com.openrac.common.model.games.OnlineGame;
 import com.openrac.common.model.results.HostElection;
 import com.openrac.common.model.results.Match;
 import com.openrac.common.model.results.RosterEntry;
@@ -41,6 +42,25 @@ public final class SignedResults {
                 new RosterEntry(new Seat(10, 1, 1, -1, 0, SignedResult.GUEST), 45_000, Participation.PRESENT, Score.ZERO),
                 new RosterEntry(new Seat(23, 3, 0, -1, 20, SECOND_KEY), 44_000, Participation.PRESENT, new Score(3, kills, 1, 9, 8, 7)));
         Match match = new Match(id, key.publicKey(), 41, 2, 0, true, 5, end - 60_000, end, List.of(new HostElection(4, 1)), 1, 0, 0, winner, rows);
+
+        return new SignedResult(match, key.sign(SignedResult.createBody(match)));
+    }
+
+    /**
+     * Signs a King of the Hill match of Deadlocked between the two players' teams.
+     * @param key The server's key.
+     * @param id The match's id.
+     * @param end When it ended, in UTC milliseconds.
+     * @param kills The second player's kills, and the first one's deaths. Its team also had the hill.
+     * @return The signed match, which the second player won.
+     */
+
+    public static SignedResult createArena(ServerKey key, UUID id, long end, int kills) {
+        List<RosterEntry> rows = List.of(
+                new RosterEntry(new Seat(0, 0, 0, 0, 10, FIRST_KEY), 45_000, Participation.PRESENT, new Score(0, kills, 0, 0, 0, 2)),
+                new RosterEntry(new Seat(11, 3, 0, 1, 20, SECOND_KEY), 44_000, Participation.PRESENT, new Score(kills, 0, 0, 0, 0, 40)));
+        Match match = new Match(OnlineGame.DEADLOCKED, id, key.publicKey(), 54, 3, 1, false, 0, end - 60_000, end, List.of(new HostElection(0, 0)), 1,
+                List.of(2, 40, 0, 0, 0, 0, 0, 0, 0, 0), 1, rows);
 
         return new SignedResult(match, key.sign(SignedResult.createBody(match)));
     }

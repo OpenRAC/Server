@@ -8,6 +8,7 @@ import com.openrac.api.net.http.ApiContext;
 import com.openrac.api.net.http.Route;
 import com.openrac.api.net.http.RouteTable;
 import com.openrac.api.service.history.RankingService;
+import com.openrac.api.utils.FilterUtils;
 
 /**
  * The ladder of signed results.
@@ -31,7 +32,7 @@ public final class RankingController implements Controller {
 
     @Override
     public void register(RouteTable routes) {
-        routes.add(Route.staff(HttpMethod.GET, "/v1/verified-rankings/{account}", "VERIFIED_RANKING").requires(Role.Permission.READ).handle(this::handleShow));
+        routes.add(Route.staff(HttpMethod.GET, "/v1/verified-rankings/{account}", "VERIFIED_RANKING").requires(Role.Permission.READ).filters("game").handle(this::handleShow));
     }
 
     /**
@@ -40,6 +41,6 @@ public final class RankingController implements Controller {
      */
 
     private MessageResponse handleShow(ApiContext context) {
-        return rankings.getRanking(context.getSql(), context.getRequest().getId("account"));
+        return rankings.getRanking(context.getSql(), context.getRequest().getId("account"), FilterUtils.readGame(context.getFilters()));
     }
 }

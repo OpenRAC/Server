@@ -10,19 +10,21 @@ import com.openrac.SignedResults;
 import com.openrac.common.database.accounts.AccountRow;
 import com.openrac.common.database.results.MemoryResultIndexDao;
 import com.openrac.common.database.stats.LadderRow;
+import com.openrac.common.model.games.OnlineGame;
 import com.openrac.common.model.results.HostElection;
 import com.openrac.common.model.results.Match;
 import com.openrac.common.model.results.RosterEntry;
 import com.openrac.common.model.results.Score;
 import com.openrac.common.model.results.Seat;
 import com.openrac.common.model.results.SignedResult;
-import com.openrac.common.net.packets.values.Participation;
-import com.openrac.common.net.packets.values.Receipt;
 import com.openrac.common.net.packets.Opcodes;
 import com.openrac.common.net.packets.Packets;
 import com.openrac.common.net.packets.model.InputBuffer;
 import com.openrac.common.net.packets.model.OutgoingPacket;
+import com.openrac.common.net.packets.values.Participation;
+import com.openrac.common.net.packets.values.Receipt;
 import com.openrac.common.ranking.Rank;
+import com.openrac.common.ranking.RankingSource;
 import com.openrac.common.system.constants.ResultConstants;
 import com.openrac.common.utils.auth.ServerKey;
 import com.openrac.common.utils.auth.TestKeys;
@@ -60,16 +62,37 @@ class ResultIndexTests {
         Assertions.assertEquals(Receipt.DUPLICATE, index.accept(bytes, 0, SignedResults.NOW));
         Assertions.assertEquals(Receipt.DUPLICATE, index.accept(bytes, 20, SignedResults.NOW));
         Assertions.assertEquals(Receipt.CONFLICT, index.accept(SignedResults.create(key, id, SignedResults.NOW, 9, 1).serialize(), 0, SignedResults.NOW));
-        Assertions.assertNull(index.getRank(0));
-        Assertions.assertEquals(1, index.getRank(10).wins());
-        Assertions.assertEquals(100, index.getRank(10).points());
-        Assertions.assertEquals(8, index.getRank(20).deaths());
-        Assertions.assertEquals(2, index.getPosition(20, 0, true).position());
-        LadderRow row = index.getPage(0, true, 1, 1).rows().getFirst();
+        Assertions.assertNull(index.getRanking(OnlineGame.UP_YOUR_ARSENAL).getRank(0));
+        Assertions.assertEquals(1, index.getRanking(OnlineGame.UP_YOUR_ARSENAL).getRank(10).wins());
+        Assertions.assertEquals(100, index.getRanking(OnlineGame.UP_YOUR_ARSENAL).getRank(10).points());
+        Assertions.assertEquals(8, index.getRanking(OnlineGame.UP_YOUR_ARSENAL).getRank(20).deaths());
+        Assertions.assertEquals(2, index.getRanking(OnlineGame.UP_YOUR_ARSENAL).getPosition(20, 0, true).position());
+        LadderRow row = index.getRanking(OnlineGame.UP_YOUR_ARSENAL).getPage(0, true, 1, 1).rows().getFirst();
         Assertions.assertEquals("Ratchet", row.name());
         Assertions.assertEquals(100, row.stats().length);
         Assertions.assertEquals(8, row.stats()[3]);
         Assertions.assertEquals(1, index.getResults().findAll().size());
+    }
+
+    @Test
+    @DisplayName("Each game has a ladder of its own, which a late match rebuilds")
+    void testLadderOfEachGame() {
+        long end = SignedResults.NOW;
+
+        Assertions.assertEquals(Receipt.STORED, index.accept(SignedResults.create(key, UUID.randomUUID(), end, 8, 1).serialize(), 0, end));
+        Assertions.assertEquals(Receipt.STORED, index.accept(SignedResults.createArena(key, UUID.randomUUID(), end, 6).serialize(), 0, end));
+        Assertions.assertEquals(Receipt.STORED, index.accept(SignedResults.createArena(key, UUID.randomUUID(), end - 120_000, 4).serialize(), 0, end));
+
+        RankingSource arsenal = index.getRanking(OnlineGame.UP_YOUR_ARSENAL);
+        RankingSource deadlocked = index.getRanking(OnlineGame.DEADLOCKED);
+
+        Assertions.assertEquals(8, arsenal.getRank(10).kills());
+        Assertions.assertEquals(0, arsenal.getRank(20).wins());
+        Assertions.assertEquals(2, deadlocked.getRank(20).games());
+        Assertions.assertEquals(10, deadlocked.getRank(20).kills());
+        Assertions.assertEquals(2, deadlocked.getPosition(10, 0, true).position());
+        Assertions.assertEquals(2, index.getResults().findRanking(10, "rac4-60-1").position());
+        Assertions.assertEquals(1, index.getResults().findRanking(10, SignedResult.FAMILY).position());
     }
 
     @Test
@@ -157,14 +180,14 @@ class ResultIndexTests {
         Assertions.assertEquals(Receipt.STORED, index.accept(last.serialize(), 0, SignedResults.NOW));
         for (int offset = 1; offset <= 2; offset++)
             Assertions.assertEquals(Receipt.STORED, index.accept(SignedResults.create(key, UUID.randomUUID(), SignedResults.NOW - 60_000 * offset, 8, 1).serialize(), 0, SignedResults.NOW));
-        Rank rank = index.getRank(10);
+        Rank rank = index.getRanking(OnlineGame.UP_YOUR_ARSENAL).getRank(10);
         Assertions.assertEquals(150, rank.points());
         Assertions.assertEquals(2, rank.wins());
         index.rebuild();
-        Assertions.assertEquals(rank, index.getRank(10));
+        Assertions.assertEquals(rank, index.getRanking(OnlineGame.UP_YOUR_ARSENAL).getRank(10));
         index.deleteAccount(20);
         Assertions.assertTrue(index.getResults().findAll().isEmpty());
-        Assertions.assertNull(index.getRank(10));
+        Assertions.assertNull(index.getRanking(OnlineGame.UP_YOUR_ARSENAL).getRank(10));
         Assertions.assertEquals(Receipt.DELETED, index.accept(last.serialize(), 10, SignedResults.NOW));
         Assertions.assertEquals(Receipt.DELETED, index.accept(SignedResults.create(key, UUID.randomUUID(), SignedResults.NOW, 8, 1).serialize(), 0, SignedResults.NOW));
     }

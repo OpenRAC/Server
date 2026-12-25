@@ -4,7 +4,7 @@ import com.openrac.common.system.constants.LadderConstants;
 import com.openrac.common.system.constants.StatsConstants;
 
 /**
- * One account's totals over its signed matches. Game servers store it as JSON under these names.
+ * One account's totals over its signed matches of one game.
  * @param root The account's player key.
  * @param points Its points.
  * @param games Finished games.
