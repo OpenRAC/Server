@@ -1,5 +1,6 @@
 package com.openrac.server.controllers;
 
+import com.openrac.common.model.games.OnlineGame;
 import com.openrac.common.net.packets.Opcodes;
 import com.openrac.common.net.packets.model.party.MatchState;
 import com.openrac.common.net.packets.out.MapsPacket;
@@ -56,6 +57,9 @@ public final class MapController {
         synchronized (PartyController.class) {
             // Older games never hear of maps, nor do players not let in.
             if (maps == null || !session.getClient().hasExtension(CapabilityConstants.EXT_MAPS) || !AdmissionRules.isAdmitted(session)) return;
+
+            // The format of map files is for one game so far.
+            if (session.getClient().getGame() != OnlineGame.UP_YOUR_ARSENAL) return;
 
             sendOffer(session, listFor(session));
         }
