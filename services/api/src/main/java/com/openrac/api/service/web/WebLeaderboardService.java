@@ -1,5 +1,6 @@
 package com.openrac.api.service.web;
 
+import com.openrac.api.model.message.web.WebDeadlockedStatsResponse;
 import com.openrac.api.model.message.web.WebScoreResponse;
 import com.openrac.api.model.message.web.WebStandingResponse;
 import com.openrac.api.model.message.web.WebStatsResponse;
@@ -7,10 +8,12 @@ import com.openrac.api.net.http.ApiException;
 import com.openrac.api.system.constants.WebDirectoryConstants;
 import com.openrac.common.database.web.WebPlayerRow;
 import com.openrac.common.database.web.WebScoreRow;
+import com.openrac.common.model.games.OnlineGame;
 import com.openrac.common.net.packets.model.web.WebClan;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -35,16 +38,17 @@ public final class WebLeaderboardService {
 
     /**
      * @param viewer Who reads it.
-     * @param board The board.
+     * @param game The game.
+     * @param board The board, one the game has.
      * @param search Part of a name or tag, or empty.
      * @return Every matching place, highest first. Ranks ignore the search.
      */
 
-    public List<WebStandingResponse> getStandings(WebViewer viewer, Leaderboard board, String search) {
+    public List<WebStandingResponse> getStandings(WebViewer viewer, OnlineGame game, Leaderboard board, String search) {
         // A longer text matches no name or tag.
         if (search.length() > WebDirectoryConstants.MAX_SEARCH_LENGTH) throw ApiException.invalid();
 
-        List<Entry> players = findPlayers(viewer, viewer.getGames().findScores(board.getMode()));
+        List<Entry> players = findPlayers(viewer, viewer.getGames().findScores(game, board.getMode(game)));
 
         // The clan board adds up the players of the overall board.
         List<Entry> entries = board == Leaderboard.CLANS ? findClans(viewer, players) : players;
@@ -54,23 +58,37 @@ public final class WebLeaderboardService {
     /**
      * @param viewer Who reads it.
      * @param accountId A player whose profile the reader may see.
-     * @return Its totals on every board, zeros included.
+     * @return Its totals on every board of every game, zeros included.
      */
 
     public WebStatsResponse getTotals(WebViewer viewer, long accountId) {
-        return new WebStatsResponse(getTotal(viewer, accountId, Leaderboard.OVERALL), getTotal(viewer, accountId, Leaderboard.SIEGE),
-                getTotal(viewer, accountId, Leaderboard.CTF), getTotal(viewer, accountId, Leaderboard.DEATHMATCH));
+        Map<Leaderboard, WebScoreResponse> arsenal = findTotals(viewer, accountId, OnlineGame.UP_YOUR_ARSENAL);
+        Map<Leaderboard, WebScoreResponse> deadlocked = findTotals(viewer, accountId, OnlineGame.DEADLOCKED);
+
+        return new WebStatsResponse(arsenal.get(Leaderboard.OVERALL), arsenal.get(Leaderboard.SIEGE), arsenal.get(Leaderboard.CTF),
+                arsenal.get(Leaderboard.DEATHMATCH), new WebDeadlockedStatsResponse(deadlocked.get(Leaderboard.OVERALL), deadlocked.get(Leaderboard.CONQUEST),
+                deadlocked.get(Leaderboard.CTF), deadlocked.get(Leaderboard.DEATHMATCH), deadlocked.get(Leaderboard.KING_OF_THE_HILL),
+                deadlocked.get(Leaderboard.JUGGERNAUT)));
     }
 
     /**
      * @param viewer Who reads it.
      * @param accountId A player.
-     * @param board A board.
-     * @return Its totals there.
+     * @param game A game.
+     * @return Its totals on each of the game's boards.
      */
 
-    private WebScoreResponse getTotal(WebViewer viewer, long accountId, Leaderboard board) {
-        return WebScoreResponse.of(viewer.getGames().findScores(board.getMode()).getOrDefault(accountId, WebScoreRow.EMPTY));
+    private Map<Leaderboard, WebScoreResponse> findTotals(WebViewer viewer, long accountId, OnlineGame game) {
+        Map<Leaderboard, WebScoreResponse> totals = new EnumMap<>(Leaderboard.class);
+
+        for (Leaderboard board : Leaderboard.values()) {
+            // Clans have totals of their own.
+            if (board == Leaderboard.CLANS || board.getMode(game) == WebDirectoryConstants.NO_MODE) continue;
+
+            totals.put(board, WebScoreResponse.of(viewer.getGames().findScores(game, board.getMode(game)).getOrDefault(accountId, WebScoreRow.EMPTY)));
+        }
+
+        return totals;
     }
 
     /**

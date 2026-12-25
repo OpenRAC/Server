@@ -1,10 +1,10 @@
 package com.openrac.api.service.web;
 
-import com.openrac.api.system.constants.WebDirectoryConstants;
 import com.openrac.common.database.Sql;
 import com.openrac.common.database.web.WebGameDao;
 import com.openrac.common.database.web.WebGameRow;
 import com.openrac.common.database.web.WebScoreRow;
+import com.openrac.common.model.games.OnlineGame;
 
 import java.util.List;
 import java.util.Map;
@@ -23,17 +23,18 @@ final class ReportedGameSource implements WebGameSource {
      */
 
     ReportedGameSource(Sql sql) {
-        games = new WebGameDao(sql, WebDirectoryConstants.FAMILY_PREFIX);
+        games = new WebGameDao(sql);
     }
 
     /**
+     * @param game The game to count.
      * @param mode The mode to count, or -1 for every mode.
      * @return Each player's totals by account.
      */
 
     @Override
-    public Map<Long, WebScoreRow> findScores(int mode) {
-        return games.findScores(mode);
+    public Map<Long, WebScoreRow> findScores(OnlineGame game, int mode) {
+        return games.findScores(game, mode);
     }
 
     /**

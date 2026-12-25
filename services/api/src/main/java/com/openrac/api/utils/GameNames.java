@@ -9,6 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 /**
  * Readable names for the codes the game servers report, so every client shows the same words. Codes stay in the
@@ -29,6 +30,7 @@ public final class GameNames {
         games.put("rac3-60-1", "Up Your Arsenal");
         games.put("rac3-pal-1", "Up Your Arsenal (PAL)");
         games.put("rac3-ntsc-1", "Up Your Arsenal (NTSC-U)");
+        games.put("rac4-60-1", "Deadlocked");
         games.put("LOBBY", "Lobby (not in a room)");
 
         discs.put("PAL", "PAL");
@@ -64,6 +66,29 @@ public final class GameNames {
         rac3Modes.put(1, "Capture the Flag");
         rac3Modes.put(2, "Deathmatch");
         modes.put("rac3", rac3Modes);
+
+        // A split screen program is its map's number and twenty.
+        Map<Integer, String> rac4 = new LinkedHashMap<>();
+        rac4.put(41, "Battledome Tower");
+        rac4.put(42, "Catacrom Graveyard");
+        rac4.put(44, "Sarathos Swamp");
+        rac4.put(45, "Dark Cathedral");
+        rac4.put(46, "Temple of Shaar");
+        rac4.put(47, "Valix Lighthouse");
+        rac4.put(48, "Mining Facility");
+        rac4.put(50, "Torval Ruins");
+        rac4.put(51, "Tempus Station");
+        rac4.put(53, "Maraxus Prison");
+        rac4.put(54, "Ghost Station");
+        maps.put("rac4", rac4);
+
+        Map<Integer, String> rac4Modes = new LinkedHashMap<>();
+        rac4Modes.put(0, "Conquest");
+        rac4Modes.put(1, "Capture the Flag");
+        rac4Modes.put(2, "Deathmatch");
+        rac4Modes.put(3, "King of the Hill");
+        rac4Modes.put(4, "Juggernaut");
+        modes.put("rac4", rac4Modes);
     }
 
     private GameNames() {}
@@ -75,6 +100,19 @@ public final class GameNames {
 
     private static String describeUnknown(Object code) {
         return "Unknown (" + code + ")";
+    }
+
+    /**
+     * Names a number that comes without its game, as the charts keep it.
+     * @param tables Names by game and number.
+     * @param id The number.
+     * @return Its name in every game that has it, or what stands in for one.
+     */
+
+    private static String joinNames(Map<String, Map<Integer, String>> tables, int id) {
+        String names = tables.values().stream().filter(table -> table.containsKey(id)).map(table -> table.get(id)).distinct().collect(Collectors.joining(" / "));
+
+        return names.isEmpty() ? describeUnknown(id) : names;
     }
 
     /**
@@ -123,12 +161,10 @@ public final class GameNames {
 
     public static String getMapName(String family, int id) {
         String game = getGameKey(family);
-        if (game.isEmpty()) {
-            // Without a family, the only game with maps names it.
-            for (Map<Integer, String> table : maps.values()) if (table.containsKey(id)) return table.get(id);
 
-            return id == CatalogConstants.NOT_CHOSEN ? "Not chosen" : describeUnknown(id);
-        }
+        // Without a game, every game's name for the map stands.
+        if (game.isEmpty()) return id == CatalogConstants.NOT_CHOSEN ? "Not chosen" : joinNames(maps, id);
+
         Map<Integer, String> table = maps.get(game);
         if (table == null) return id == CatalogConstants.NOT_CHOSEN ? null : describeUnknown(id);
 
@@ -144,11 +180,10 @@ public final class GameNames {
 
     public static String getModeName(String family, int map, int id) {
         String game = getGameKey(family);
-        if (game.isEmpty()) {
-            for (Map<Integer, String> table : modes.values()) if (table.containsKey(id)) return table.get(id);
 
-            return describeUnknown(id);
-        }
+        // Every game that numbers a mode like this may be the one.
+        if (game.isEmpty()) return joinNames(modes, id);
+
         Map<Integer, String> table = modes.get(game);
         if (table == null) return id == CatalogConstants.NOT_CHOSEN ? null : describeUnknown(id);
         if (map == CatalogConstants.NOT_CHOSEN) return "Not chosen yet";

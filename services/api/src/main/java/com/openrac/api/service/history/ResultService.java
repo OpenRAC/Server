@@ -16,7 +16,6 @@ import com.openrac.common.database.results.ResultReceiptRow;
 import com.openrac.common.database.results.SignedResultRow;
 import com.openrac.common.model.results.Match;
 import com.openrac.common.model.results.SignedResult;
-import com.openrac.common.system.constants.ResultConstants;
 
 import java.util.List;
 import java.util.UUID;
@@ -149,7 +148,7 @@ public final class ResultService {
         if (signed == null) return null;
 
         Match match = signed.match();
-        return new SignedMatchResponse(match.isComplete(), SignedResult.FAMILY, TimeUtils.toIso(match.start()), match.map(), match.mode(), match.winner(),
+        return new SignedMatchResponse(match.isComplete(), match.game().getFamily(), TimeUtils.toIso(match.start()), match.map(), match.mode(), match.winner(),
                 match.roster().size());
     }
 
@@ -162,8 +161,8 @@ public final class ResultService {
         if (signed == null) return null;
 
         Match match = signed.match();
-        return new SignedDetailResponse(ResultConstants.RESULT_SCHEMA, signed.signature(), match.rules(), match.individual(), match.limit(), match.reason(),
-                match.blue(), match.red(), match.hosts(), match.roster());
+        return new SignedDetailResponse(match.game().getSchema(), signed.signature(), match.rules(), match.individual(), match.limit(), match.reason(),
+                match.blue(), match.red(), match.teams(), match.hosts(), match.roster());
     }
 
     /**

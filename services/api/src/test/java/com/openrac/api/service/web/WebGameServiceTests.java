@@ -88,6 +88,36 @@ class WebGameServiceTests extends WebTestBase {
         Assertions.assertEquals(2, get("leaderboards/siege").getAsJsonArray("items").size());
     }
 
+    @Test
+    @DisplayName("Deadlocked has boards of its own beside Up Your Arsenal's")
+    void testDeadlocked() {
+        results.insertDuel(1, DEATHMATCH, NICK, CLANK, false);
+        results.insertArenaDuel(2, CLANK, NICK);
+
+        JsonObject first = get("leaderboards/king_of_the_hill?game=rac4").getAsJsonArray("items").get(0).getAsJsonObject();
+
+        Assertions.assertEquals("Clank", first.get("name").getAsString());
+        Assertions.assertEquals(1, first.get("wins").getAsInt());
+        Assertions.assertTrue(get("leaderboards/conquest?game=rac4").getAsJsonArray("items").isEmpty());
+        checkStanding(0, "Nick", 1, 100);
+
+        // Neither game has the other's boards.
+        request(422, "GET", "leaderboards/siege?game=rac4", null);
+        request(422, "GET", "leaderboards/king_of_the_hill", null);
+        request(422, "GET", "leaderboards/overall?game=rac5", null);
+
+        JsonObject stats = get("me/stats");
+
+        Assertions.assertEquals(1, stats.getAsJsonObject("deadlocked").getAsJsonObject("kingOfTheHill").get("games").getAsInt());
+        Assertions.assertEquals(1, stats.getAsJsonObject("overall").get("games").getAsInt());
+
+        JsonObject match = getOwnMatches().get(0).getAsJsonObject();
+
+        Assertions.assertEquals("rac4", match.get("game").getAsString());
+        Assertions.assertEquals("Ghost Station", match.get("mapName").getAsString());
+        Assertions.assertEquals("King of the Hill", match.get("modeName").getAsString());
+    }
+
     /**
      * @param index The line on the overall board.
      * @param name The expected player.

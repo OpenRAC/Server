@@ -1,47 +1,47 @@
 package com.openrac.common.database.web;
 
 import com.openrac.common.database.Sql;
+import com.openrac.common.model.games.OnlineGame;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
 /**
- * Finished games of one game series, as its servers reported them.
+ * Finished games of the online games, as the servers reported them.
  */
 
 public final class WebGameDao {
     private final Sql sql;
-    private final String familyPattern;
 
     /**
      * @param sql The runner on the pool or inside a transaction.
-     * @param familyPrefix The start of every family in the series.
      */
 
-    public WebGameDao(Sql sql, String familyPrefix) {
+    public WebGameDao(Sql sql) {
         this.sql = sql;
-        familyPattern = familyPrefix + "%";
     }
 
     /**
+     * @param game The game to count.
      * @param mode The mode to count, or -1 for every mode.
      * @return Each player's totals by account.
      */
 
-    public Map<Long, WebScoreRow> findScores(int mode) {
+    public Map<Long, WebScoreRow> findScores(OnlineGame game, int mode) {
         Map<Long, WebScoreRow> scores = new HashMap<>();
 
         sql.queryAll("""
                 SELECT p.account_id, COUNT(*), SUM(CASE WHEN p.won THEN 1 ELSE 0 END), SUM(p.kills), SUM(p.deaths), SUM(p.score)
                 FROM game_players p JOIN games g ON g.id = p.game_id
-                WHERE p.account_id IS NOT NULL AND g.family LIKE ? AND (? = -1 OR g.mode = ?)
+                WHERE p.account_id IS NOT NULL AND g.family = ANY (?) AND (? = -1 OR g.mode = ?)
                 GROUP BY p.account_id
                 """, row -> scores.put(row.getLong(1), new WebScoreRow(row.getLong(2), row.getLong(3), row.getLong(4), row.getLong(5), row.getLong(6))),
-                familyPattern, mode, mode);
+                game.getFamilies().toArray(String[]::new), mode, mode);
 
         return scores;
     }
@@ -52,8 +52,8 @@ public final class WebGameDao {
      */
 
     public WebGameRow findById(long id) {
-        WebGameRow game = sql.queryOne("SELECT id, ended_at, map, mode, duration_seconds FROM games WHERE family LIKE ? AND id = ?",
-                this::read, familyPattern, id);
+        WebGameRow game = sql.queryOne("SELECT id, family, ended_at, map, mode, duration_seconds FROM games WHERE family = ANY (?) AND id = ?",
+                this::read, getFamilies(), id);
 
         // An unknown number has no scoreboard to load.
         return game == null ? null : withPlayers(game);
@@ -70,10 +70,10 @@ public final class WebGameDao {
         List<WebGameRow> games = new ArrayList<>();
 
         for (WebGameRow game : sql.queryAll("""
-                SELECT id, ended_at, map, mode, duration_seconds FROM games g WHERE family LIKE ?
+                SELECT id, family, ended_at, map, mode, duration_seconds FROM games g WHERE family = ANY (?)
                 AND EXISTS (SELECT 1 FROM game_players p WHERE p.game_id = g.id AND p.account_id = ?)
                 ORDER BY ended_at DESC, id LIMIT ? OFFSET ?
-                """, this::read, familyPattern, accountId, limit, offset)) games.add(withPlayers(game));
+                """, this::read, getFamilies(), accountId, limit, offset)) games.add(withPlayers(game));
 
         return games;
     }
@@ -89,7 +89,15 @@ public final class WebGameDao {
                 """, row -> new WebGamePlayerRow(row.getLong(1), row.getInt(2), row.getInt(3), row.getInt(4), row.getInt(5), row.getBoolean(6)),
                 Long.parseLong(game.id()));
 
-        return new WebGameRow(game.id(), game.ended(), game.map(), game.mode(), game.duration(), players);
+        return new WebGameRow(game.id(), game.game(), game.ended(), game.map(), game.mode(), game.duration(), players);
+    }
+
+    /**
+     * @return The families of every online game.
+     */
+
+    private static String[] getFamilies() {
+        return Arrays.stream(OnlineGame.values()).flatMap(game -> game.getFamilies().stream()).toArray(String[]::new);
     }
 
     /**
@@ -99,7 +107,7 @@ public final class WebGameDao {
      */
 
     private WebGameRow read(ResultSet row) throws SQLException {
-        return new WebGameRow(row.getString("id"), row.getTimestamp("ended_at").getTime(), row.getInt("map"), row.getInt("mode"),
+        return new WebGameRow(row.getString("id"), OnlineGame.get(row.getString("family")), row.getTimestamp("ended_at").getTime(), row.getInt("map"), row.getInt("mode"),
                 row.getInt("duration_seconds"), List.of());
     }
 }

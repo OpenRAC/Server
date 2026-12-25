@@ -15,9 +15,10 @@ import java.util.List;
  * @param reason What ended it.
  * @param blue Blue's points.
  * @param red Red's points.
+ * @param teams Every team's points, those two first.
  * @param hosts Who hosted, in order.
  * @param roster The scoreboard.
  */
 
 public record SignedDetailResponse(int schema, String signature, int rules, boolean individual, int limit, int reason, int blue, int red,
-                                   List<HostElection> hosts, List<RosterEntry> roster) {}
+                                   List<Integer> teams, List<HostElection> hosts, List<RosterEntry> roster) {}

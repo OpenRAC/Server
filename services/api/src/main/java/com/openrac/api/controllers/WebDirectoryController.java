@@ -11,6 +11,8 @@ import com.openrac.api.net.http.RouteTable;
 import com.openrac.api.service.web.Leaderboard;
 import com.openrac.api.service.web.WebServiceRegistry;
 import com.openrac.api.service.web.WebViewer;
+import com.openrac.api.utils.FilterUtils;
+import com.openrac.common.model.games.OnlineGame;
 
 import java.util.Set;
 
@@ -42,7 +44,7 @@ public final class WebDirectoryController implements Controller {
         routes.add(Route.of(HttpMethod.GET, "/v1/web/players/{name:name}", Access.WEBSITE_VISITOR, "WEB_PROFILE").handle(this::handleProfile));
         routes.add(Route.of(HttpMethod.GET, "/v1/web/clans/{tag:name}", Access.WEBSITE_VISITOR, "WEB_CLAN").handle(this::handleClan));
         routes.add(Route.of(HttpMethod.GET, "/v1/web/matches/{match}", Access.WEBSITE_VISITOR, "WEB_MATCH").handle(this::handleMatch));
-        routes.add(Route.of(HttpMethod.GET, "/v1/web/leaderboards/{board}", Access.WEBSITE_VISITOR, "WEB_LEADERBOARD").filters("season", "search")
+        routes.add(Route.of(HttpMethod.GET, "/v1/web/leaderboards/{board}", Access.WEBSITE_VISITOR, "WEB_LEADERBOARD").filters("season", "search", "game")
                 .handle(this::handleLeaderboard));
         routes.add(Route.of(HttpMethod.GET, "/v1/web/me/stats", Access.WEBSITE_PLAYER, "WEB_STATS").handle(this::handleOwnStats));
         routes.add(Route.of(HttpMethod.GET, "/v1/web/me/matches", Access.WEBSITE_PLAYER, "WEB_MATCHES").handle(this::handleOwnMatches));
@@ -92,8 +94,9 @@ public final class WebDirectoryController implements Controller {
 
     private MessageResponse handleLeaderboard(ApiContext context) {
         context.getFilters().getChoice("season", seasons);
-        Leaderboard board = Leaderboard.parse(context.getRequest().getParameter("board"));
-        return context.getPage().cut(services.getLeaderboards().getStandings(open(context), board, context.getFilters().get("search")));
+        OnlineGame game = FilterUtils.readGame(context.getFilters());
+        Leaderboard board = Leaderboard.parse(context.getRequest().getParameter("board"), game);
+        return context.getPage().cut(services.getLeaderboards().getStandings(open(context), game, board, context.getFilters().get("search")));
     }
 
     /**

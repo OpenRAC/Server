@@ -3,6 +3,7 @@ package com.openrac.api.service.web;
 import com.openrac.common.database.web.WebGamePlayerRow;
 import com.openrac.common.database.web.WebGameRow;
 import com.openrac.common.database.web.WebScoreRow;
+import com.openrac.common.model.games.OnlineGame;
 import com.openrac.common.model.results.Match;
 import com.openrac.common.model.results.RosterEntry;
 import com.openrac.common.ranking.Rankings;
@@ -32,14 +33,16 @@ final class SignedGameSource extends ListedGameSource {
     }
 
     /**
+     * @param game The game to count.
      * @param mode The mode to count, or -1 for every mode.
      * @return Each player's totals by account.
      */
 
     @Override
-    public Map<Long, WebScoreRow> findScores(int mode) {
+    public Map<Long, WebScoreRow> findScores(OnlineGame game, int mode) {
         Map<Long, WebScoreRow> scores = new HashMap<>();
-        Rankings rankings = Rankings.rebuild(matches, match -> weights.get(match.id()), mode);
+        List<Match> played = matches.stream().filter(match -> match.game() == game).toList();
+        Rankings rankings = Rankings.rebuild(played, match -> weights.get(match.id()), mode);
 
         rankings.getRanks().forEach((account, rank) ->
                 scores.put(account, new WebScoreRow(rank.games(), rank.wins(), rank.kills(), rank.deaths(), rank.points())));
@@ -52,7 +55,7 @@ final class SignedGameSource extends ListedGameSource {
 
     @Override
     protected List<WebGameRow> getGames() {
-        return matches.stream().map(match -> new WebGameRow(match.id().toString(), match.end(), match.map(), match.mode(),
+        return matches.stream().map(match -> new WebGameRow(match.id().toString(), match.game(), match.end(), match.map(), match.mode(),
                 (int) Duration.ofMillis(match.end() - match.start()).toSeconds(),
                 match.roster().stream().map(row -> toPlayer(match, row)).toList())).toList();
     }

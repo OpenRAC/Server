@@ -8,7 +8,6 @@ import com.openrac.api.utils.TimeUtils;
 import com.openrac.common.database.web.WebGamePlayerRow;
 import com.openrac.common.database.web.WebGameRow;
 import com.openrac.common.database.web.WebPlayerRow;
-import com.openrac.common.model.results.SignedResult;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -67,7 +66,9 @@ public final class WebMatchService {
             if (player != null && viewer.canSeeProfile(player) && viewer.canSeeMatches(player)) players.add(WebMatchPlayerResponse.of(player, line));
         }
 
-        return new WebMatchResponse(game.id(), TimeUtils.toIso(game.ended()), game.map(), GameNames.getMapName(SignedResult.FAMILY, game.map()), game.mode(),
-                GameNames.getModeName(SignedResult.FAMILY, game.map(), game.mode()), game.duration(), players);
+        String family = game.game().getFamily();
+
+        return new WebMatchResponse(game.id(), game.game().getKey(), TimeUtils.toIso(game.ended()), game.map(), GameNames.getMapName(family, game.map()), game.mode(),
+                GameNames.getModeName(family, game.map(), game.mode()), game.duration(), players);
     }
 }

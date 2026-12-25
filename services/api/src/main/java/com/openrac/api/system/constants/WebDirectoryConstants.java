@@ -5,8 +5,8 @@ package com.openrac.api.system.constants;
  */
 
 public final class WebDirectoryConstants {
-    public static final String FAMILY_PREFIX = "rac3-"; // Every disc region of the game with online play.
     public static final int EVERY_MODE = -1; // A board that counts every rule set.
+    public static final int NO_MODE = -2; // A board the game does not have.
     public static final int MAX_ROSTER = 32; // Named players per listed server.
     public static final int ROSTER_BATCH = 512; // Accounts read by one query.
     public static final int PROFILE_MATCHES = 10;

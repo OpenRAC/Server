@@ -7,6 +7,7 @@ import java.util.List;
 /**
  * A finished game and the players the reader may see.
  * @param id The game.
+ * @param game Which game was played, such as "rac4".
  * @param endedAt When it ended.
  * @param map The map's number.
  * @param mapName The map's name.
@@ -16,5 +17,5 @@ import java.util.List;
  * @param players The visible lines of its scoreboard.
  */
 
-public record WebMatchResponse(String id, String endedAt, int map, String mapName, int mode, String modeName, int duration,
+public record WebMatchResponse(String id, String game, String endedAt, int map, String mapName, int mode, String modeName, int duration,
                                List<WebMatchPlayerResponse> players) implements MessageResponse {}

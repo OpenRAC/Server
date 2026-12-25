@@ -1,10 +1,13 @@
 package com.openrac.common.database.web;
 
+import com.openrac.common.model.games.OnlineGame;
+
 import java.util.List;
 
 /**
  * A finished game, without signatures or server addresses.
  * @param id The hub's number, or the UUID of a signed result.
+ * @param game Which game was played.
  * @param ended When it ended, in milliseconds.
  * @param map The map, as the game numbers its levels.
  * @param mode The mode, as the game numbers its rule sets.
@@ -12,7 +15,7 @@ import java.util.List;
  * @param players The scoreboard, in slot order.
  */
 
-public record WebGameRow(String id, long ended, int map, int mode, int duration, List<WebGamePlayerRow> players) {
+public record WebGameRow(String id, OnlineGame game, long ended, int map, int mode, int duration, List<WebGamePlayerRow> players) {
 
     /**
      * @param accountId An account.

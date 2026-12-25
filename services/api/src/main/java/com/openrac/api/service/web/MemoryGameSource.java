@@ -5,6 +5,7 @@ import com.openrac.common.database.stats.GameRow;
 import com.openrac.common.database.web.WebGamePlayerRow;
 import com.openrac.common.database.web.WebGameRow;
 import com.openrac.common.database.web.WebScoreRow;
+import com.openrac.common.model.games.OnlineGame;
 import com.openrac.common.net.packets.model.party.GameResult;
 
 import java.util.HashMap;
@@ -23,8 +24,7 @@ final class MemoryGameSource extends ListedGameSource {
      */
 
     MemoryGameSource(List<GameRow> played) {
-        games = played.stream().filter(game -> game.result().family().startsWith(WebDirectoryConstants.FAMILY_PREFIX))
-                .map(MemoryGameSource::toGame).toList();
+        games = played.stream().filter(game -> OnlineGame.get(game.result().family()) != null).map(MemoryGameSource::toGame).toList();
     }
 
     /**
@@ -34,25 +34,26 @@ final class MemoryGameSource extends ListedGameSource {
 
     private static WebGameRow toGame(GameRow played) {
         GameResult result = played.result();
-        return new WebGameRow(Long.toString(played.id()), played.ended(), result.map(), result.mode(), result.duration(), result.players().stream()
+        return new WebGameRow(Long.toString(played.id()), OnlineGame.get(result.family()), played.ended(), result.map(), result.mode(), result.duration(), result.players().stream()
                 .map(player -> new WebGamePlayerRow(player.accountId(), player.team(), player.kills(), player.deaths(), player.score(), player.won()))
                 .toList());
     }
 
     /**
+     * @param game The game to count.
      * @param mode The mode to count, or -1 for every mode.
      * @return Each player's totals by account.
      */
 
     @Override
-    public Map<Long, WebScoreRow> findScores(int mode) {
+    public Map<Long, WebScoreRow> findScores(OnlineGame game, int mode) {
         Map<Long, WebScoreRow> scores = new HashMap<>();
 
-        for (WebGameRow game : games) {
+        for (WebGameRow row : games) {
             // A mode board leaves the other modes out.
-            if (mode != WebDirectoryConstants.EVERY_MODE && game.mode() != mode) continue;
+            if (row.game() != game || mode != WebDirectoryConstants.EVERY_MODE && row.mode() != mode) continue;
 
-            for (WebGamePlayerRow player : game.players()) scores.merge(player.accountId(), WebScoreRow.of(player), WebScoreRow::add);
+            for (WebGamePlayerRow player : row.players()) scores.merge(player.accountId(), WebScoreRow.of(player), WebScoreRow::add);
         }
 
         return scores;
