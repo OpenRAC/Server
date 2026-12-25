@@ -146,7 +146,9 @@ final class LoadBot implements AutoCloseable {
 
     void start(int count) throws IOException {
         if (width > 8) {
-            ByteBuffer wide = ByteBuffer.allocate(745).put((byte) 4).putInt(1).putInt(741, 3).order(ByteOrder.LITTLE_ENDIAN);
+            // A room past sixteen ends the half with eight more bytes, before the revision.
+            int end = width > 16 ? 749 : 741;
+            ByteBuffer wide = ByteBuffer.allocate(end + 4).put((byte) 4).putInt(1).putInt(end, 3).order(ByteOrder.LITTLE_ENDIAN);
             for (int slot = 8; slot < 24; slot++) wide.putShort(453 + 2 * (slot - 8), (short) (slot < count ? slot : -1));
 
             send(new RelayPacket(NetworkConstants.BROADCAST, wide.array()));
