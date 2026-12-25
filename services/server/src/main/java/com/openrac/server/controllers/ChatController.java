@@ -76,10 +76,12 @@ public class ChatController {
             return;
         }
 
-        // One moderation decision covers legacy, quick and extended chat.
-        if (isMuted(sender, message)) {
+        // One moderation decision covers legacy, quick and extended chat, and the answer names it.
+        ChatRefusal refusal = getRefusal(sender, message.format(), message.text());
+
+        if (refusal != null) {
             sender.getRelay().getStats().reject(sender, "CHAT", "MUTED");
-            refuse(sender, message);
+            refuse(sender, message, refusal);
             return;
         }
 
@@ -167,27 +169,20 @@ public class ChatController {
      * the unknown channel.
      * @param sender The session that wrote the line.
      * @param message The line.
+     * @param reason Why it went nowhere.
      */
 
-    private static void refuse(Session sender, ChatMessage message) {
+    private static void refuse(Session sender, ChatMessage message, ChatRefusal reason) {
+        // A legacy line has no id, and a client without a card reads no CHAT2.
         if (message.id() == 0 || sender.getCard() == null) return;
 
         OutgoingPacket refusal = new OutgoingPacket(Packets.CHAT2.ordinal());
 
         refusal.writeInt(sender.getId());
         refusal.writeUnsignedByte(ChatConstants.REFUSED_CHANNEL);
-        refusal.writeUnsignedByte(getRefusal(sender).ordinal());
+        refusal.writeUnsignedByte(reason.ordinal());
         refusal.writeInt(message.id());
         sender.send(refusal);
-    }
-
-    /**
-     * @param sender A session whose line was refused.
-     * @return Why: a mute, or too few finished games for typed text.
-     */
-
-    private static ChatRefusal getRefusal(Session sender) {
-        return sender.getAccess().isChatMuted() ? ChatRefusal.MUTED : ChatRefusal.QUICK_ONLY;
     }
 
     /**
@@ -214,7 +209,7 @@ public class ChatController {
         // Both have to be known by their cards.
         if (sender.isAway() || sender.getCard() == null || peer.getCard() == null) return false;
 
-        return !isMuted(sender, ChatFormat.TEXT, null) && !Social.isBlocked(sender, peer) && AdmissionRules.isAdmitted(sender) && AdmissionRules.isAdmitted(peer);
+        return getRefusal(sender, ChatFormat.TEXT, null) == null && !Social.isBlocked(sender, peer) && AdmissionRules.isAdmitted(sender) && AdmissionRules.isAdmitted(peer);
     }
 
     /**
@@ -229,27 +224,20 @@ public class ChatController {
     }
 
     /**
-     * @param sender A session.
-     * @param message Its line.
-     * @return Whether it may not say that.
-     */
-
-    private static boolean isMuted(Session sender, ChatMessage message) {
-        return isMuted(sender, message.format(), message.text());
-    }
-
-    /**
+     * Reads the mute once, since it can end at any moment.
      * @param sender A session.
      * @param format How its line is written.
      * @param text The typed text, or null.
-     * @return Whether it may not say that: muted players say nothing, new keys only quick messages.
+     * @return Why it may not say that, or null when it may: muted players say nothing, new keys only quick messages.
      */
 
-    private static boolean isMuted(Session sender, ChatFormat format, String text) {
-        if (sender.getAccess().isChatMuted()) return true;
+    private static ChatRefusal getRefusal(Session sender, ChatFormat format, String text) {
+        if (sender.getAccess().isChatMuted()) return ChatRefusal.MUTED;
 
         // Presets the client sends as text count as quick messages.
-        return format == ChatFormat.TEXT && (text == null || !ChatConstants.QUICK_TEXTS.contains(text)) && ServerModeration.local.getTrust().isQuickOnly(sender.getPlayerKey());
+        boolean typed = format == ChatFormat.TEXT && (text == null || !ChatConstants.QUICK_TEXTS.contains(text));
+
+        return typed && ServerModeration.local.getTrust().isQuickOnly(sender.getPlayerKey()) ? ChatRefusal.QUICK_ONLY : null;
     }
 
     /**

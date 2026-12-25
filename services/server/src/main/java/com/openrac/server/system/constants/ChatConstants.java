@@ -33,6 +33,13 @@ public class ChatConstants {
     public static final int HANGUL_FILLER = 0x3164;
     public static final int HALFWIDTH_HANGUL_FILLER = 0xFFA0;
 
+    // Ranges Unicode keeps for invisible code points (Default_Ignorable_Code_Point). An unassigned one draws nothing.
+    public static final int RESERVED_INVISIBLE = 0x2065;
+    public static final int FIRST_RESERVED_SPECIAL = 0xFFF0;
+    public static final int LAST_RESERVED_SPECIAL = 0xFFF8;
+    public static final int FIRST_RESERVED_TAG = 0xE0000;
+    public static final int LAST_RESERVED_TAG = 0xE0FFF;
+
     public static final int MAX_CARD_LABEL = 16;
     public static final int MAX_CARD_VERSION = 32; // Also for the build.
     public static final int MAX_CARD_MODS = 512;

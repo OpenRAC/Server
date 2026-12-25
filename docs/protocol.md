@@ -663,19 +663,22 @@ is one byte, localized by the recipient. IDs 0 to 7 mean Good game, Help, Attack
 Defend the base, Thanks, Sorry, Follow me and On my way. The game client sends its newer
 presets (Good luck, have fun; Ready; One more?; I have the flag!; They have our flag!; Take the
 nodes; Nice shot!; Get in!) as format 0 with exactly that text. A new key limited to quick
-messages may send those lines too. Message ids are nonzero and scoped
+messages may send those exact lines too, with the same case and spaces. Message ids are nonzero and scoped
 to the sending session. Zero denotes a legacy CHAT translated to a party line. Party text
 alone also translates back to packet 2 for older recipients. Both encodings share a bucket
 of five sends and one refill per second. Lobby rooms keep at most twenty lines for two minutes in memory.
 Operational logs exclude message bodies.
 
-Format 0 also needs one drawn character and at most four accents in a row. Code points newer
-than the server's Java count as drawn. A line that breaks these rules closes the connection.
+Format 0 also needs one drawn character, and no letter may carry more than four nonspacing or
+enclosing marks. The count starts again at a spacing mark (such as a Burmese vowel), a space or
+another letter. Code points newer than the server's Java count as drawn, except those Unicode keeps
+for invisible use (U+2065, U+FFF0 to U+FFF8 and U+E0000 to U+E0FFF), which the game skips. A line
+that breaks these rules closes the connection.
 
 A line the sender may not send goes nowhere. If it had a nonzero id and the sender has a card,
 the server answers with CHAT2 channel 3: the sender's own session, channel 3, reason u8 (0 muted,
-1 quick messages only until enough finished games), the line's id and no body. Clients that do
-not know channel 3 drop it.
+1 quick messages only until enough finished games), the line's id and no body. A mute comes
+first and covers phrases too. Clients that do not know channel 3 drop it.
 
 Card fields in order are platform u8 (Windows 0, Linux 1, macOS 2, Android 3, other 4),
 other-platform string (1 to 16 printable ASCII bytes for other, empty otherwise), input u8

@@ -36,6 +36,15 @@ class IncomingChatPacketTests extends ChatTestCase {
         return new InputBuffer(HexFormat.of().parseHex(hex));
     }
 
+    /**
+     * @param text A typed line.
+     * @return The line as the server reads it, or null when it is refused.
+     */
+
+    private static ChatMessage readText(String text) {
+        return IncomingChatPacket.readText(new InputBuffer(text.getBytes(StandardCharsets.UTF_8)), 1);
+    }
+
     @Test
     @DisplayName("Older lines, typed lines and phrases are read to their last byte")
     void testSamples() {
@@ -77,11 +86,23 @@ class IncomingChatPacketTests extends ChatTestCase {
     }
 
     @Test
-    @DisplayName("Letters newer than this Java count as text, piled accents do not")
-    void testShapes() {
-        Assertions.assertNotNull(IncomingChatPacket.readText(new InputBuffer("\u0378".getBytes(StandardCharsets.UTF_8)), 1));
-        Assertions.assertNotNull(IncomingChatPacket.readText(new InputBuffer(("a" + "\u0301".repeat(4)).getBytes(StandardCharsets.UTF_8)), 1));
-        Assertions.assertNull(IncomingChatPacket.readText(new InputBuffer(("a" + "\u0301".repeat(5)).getBytes(StandardCharsets.UTF_8)), 1));
+    @DisplayName("Letters newer than this Java count as text, code points kept invisible do not")
+    void testNewLetters() {
+        // Both are unassigned in Java 25; the second is in the emoji block.
+        for (String line : List.of("\u0378", Character.toString(0x1FAEA))) Assertions.assertNotNull(readText(line), line);
+
+        for (int hidden : new int[]{0x2065, 0xFFF0, 0xFFF8, 0xE0000, 0xE0002, 0xE0080, 0xE01F0, 0xE0FFF})
+            Assertions.assertNull(readText(Character.toString(hidden)), Integer.toHexString(hidden));
+    }
+
+    @Test
+    @DisplayName("A letter carries up to four accents; a spacing mark, a space or a letter ends the count")
+    void testMarks() {
+        String four = "\u0301".repeat(4);
+        for (String line : List.of("a" + four, "လျှော့", "a" + four + " " + four, "a" + four + "b" + four)) Assertions.assertNotNull(readText(line), line);
+
+        // Five on one letter, also with a hidden code point between them.
+        for (String line : List.of("a" + four + "\u0301", "a" + four + "\u2065\u0301")) Assertions.assertNull(readText(line), line);
     }
 
     @Test

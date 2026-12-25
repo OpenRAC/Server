@@ -13,9 +13,11 @@ import com.openrac.common.net.packets.out.PartyPacket;
 import com.openrac.common.net.packets.values.ChatRefusal;
 import com.openrac.common.utils.Clock;
 import com.openrac.server.Client;
+import com.openrac.server.game.session.Session;
 import com.openrac.server.system.constants.ChatConstants;
 
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 
 /**
  * Checks who hears a line or a whisper, and in which form.
@@ -36,18 +38,45 @@ class ChatControllerTests extends ChatTestCase {
         changeRoom(sender, 9);
         readRoster(receiver);
         sender.send(createChat(0, 0, "hi".getBytes(StandardCharsets.UTF_8)));
-        InputBuffer refusal = sender.receive(Packets.CHAT2);
-        Assertions.assertEquals(sender.id, refusal.readInt());
-        Assertions.assertEquals(ChatConstants.REFUSED_CHANNEL, refusal.readUnsignedByte());
-        Assertions.assertEquals(ChatRefusal.QUICK_ONLY.ordinal(), refusal.readUnsignedByte());
-        refusal.readInt();
-        Assertions.assertEquals(0, refusal.size());
+        assertRefused(sender, ChatRefusal.QUICK_ONLY);
         sender.send(createChat(0, 0, "Nice shot!".getBytes(StandardCharsets.UTF_8)));
         sender.receiveParty(Opcodes.Party.EVIDENCE);
         Assertions.assertEquals(sender.id, sender.receive(Packets.CHAT2).readInt());
         sender.send(createChat(0, 1, new byte[]{1}));
         sender.receiveParty(Opcodes.Party.EVIDENCE);
         Assertions.assertEquals(sender.id, sender.receive(Packets.CHAT2).readInt());
+    }
+
+    @Test
+    @DisplayName("A new key's preset has to match word for word")
+    void testNearPresets() {
+        Client sender = enterRoom();
+        SessionController.get(sender.id).identify("Player", "e".repeat(64), "d".repeat(64), 12);
+        for (String line : List.of("nice shot!", "Nice shot! ", "Nice\u00a0shot!")) {
+            sender.send(createChat(0, 0, line.getBytes(StandardCharsets.UTF_8)));
+            assertRefused(sender, ChatRefusal.QUICK_ONLY);
+        }
+    }
+
+    @Test
+    @DisplayName("A muted player is told why, except for a legacy line without an id")
+    void testMuted() {
+        Client host = joinLobby();
+        String code = host.create();
+        host.receive(Packets.ROSTER);
+        Client legacy = connect("Guest");
+        legacy.join(code, 2);
+        host.receiveParty(Opcodes.Party.JOINED);
+        host.receive(Packets.ROSTER);
+        Session muted = SessionController.get(host.id);
+        muted.getParty().getSanctions().mute(muted, false);
+        host.send(createChat(1, 0, "hi".getBytes(StandardCharsets.UTF_8)));
+        assertRefused(host, ChatRefusal.MUTED);
+        host.send(createChat(1, 1, new byte[]{1}));
+        assertRefused(host, ChatRefusal.MUTED);
+        host.send(new ChatPacket("hi"));
+        host.assertSilent();
+        legacy.assertSilent();
     }
 
     @Test
@@ -113,5 +142,21 @@ class ChatControllerTests extends ChatTestCase {
         host.receive(Packets.ROSTER);
         city.send(createChat(0, 0, body));
         Assertions.assertEquals(city.id, host.receive(Packets.CHAT2).readInt());
+    }
+
+    /**
+     * Reads the answer to a line from {@link #createChat} that reached nobody.
+     * @param sender The client that wrote it.
+     * @param reason Why the server says it went nowhere.
+     */
+
+    private static void assertRefused(Client sender, ChatRefusal reason) {
+        InputBuffer refusal = sender.receive(Packets.CHAT2);
+
+        Assertions.assertEquals(sender.id, refusal.readInt());
+        Assertions.assertEquals(ChatConstants.REFUSED_CHANNEL, refusal.readUnsignedByte());
+        Assertions.assertEquals(reason.ordinal(), refusal.readUnsignedByte());
+        Assertions.assertEquals(123, refusal.readInt());
+        Assertions.assertEquals(0, refusal.size());
     }
 }
