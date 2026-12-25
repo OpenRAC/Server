@@ -1,0 +1,159 @@
+package com.openrac.server.net;
+
+import com.openrac.common.system.constants.NetworkConstants;
+
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.util.Arrays;
+import java.util.BitSet;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * What one player heard of the others: it checks every byte against what they sent, and notes how
+ * late each tick and each event came.
+ */
+
+final class LoadHearing {
+    private final LoadStream owner;
+    private final LoadReport report;
+    private final Map<Integer, Heard> heard = new HashMap<>(); // By session.
+    private Map<Integer, LoadStream> room = Map.of(); // Everybody in it, by session.
+
+    /**
+     * @param owner The player who hears.
+     * @param report Where it counts.
+     */
+
+    LoadHearing(LoadStream owner, LoadReport report) {
+        this.owner = owner;
+        this.report = report;
+    }
+
+    /**
+     * Judges a sample of another player.
+     * @param sample The stamped sample.
+     * @throws IOException If that player never sent it.
+     */
+
+    void take(ByteBuffer sample) throws IOException {
+        int stamp = sample.getInt();
+        int sequence = sample.getInt();
+        int source = sample.getInt();
+        LoadStream from = getPlayer(source);
+        LoadStream.Sent original = from.getSent(sequence);
+
+        Heard last = heard.computeIfAbsent(source, key -> new Heard());
+
+        // Repeats are the usual case.
+        if (sequence <= last.sequence) {
+            report.noteRepeat();
+            return;
+        }
+
+        LoadBot.require(Arrays.equals(original.body(), NetworkConstants.STATE_HEADER, original.body().length, sample.array(),
+                sample.arrayOffset() + sample.position(), sample.arrayOffset() + sample.limit()), "Changed movement");
+
+        last.generation = stamp;
+        last.sequence = sequence;
+
+        // A copy counts like the event itself.
+        if (!original.step().isMovement()) {
+            see(from, last, original.event());
+            return;
+        }
+
+        int newest = original.tick() + original.step().ticks() - 1;
+        long now = System.nanoTime();
+
+        // Ticks between the last sample and this one are lost.
+        for (int tick = Math.max(last.tick + 1, original.tick()); tick <= newest; tick++)
+            if (report.isOpen(from.getTickTime(tick))) report.getTicks(owner.isBad() || from.isBad()).arrive(now - from.getTickTime(tick));
+
+        last.tick = Math.max(last.tick, newest);
+    }
+
+    /**
+     * Judges an event that came over TCP, which keeps their order.
+     * @param source The player's session.
+     * @throws IOException If nobody in the room has it.
+     */
+
+    void takeEvent(int source) throws IOException {
+        LoadStream from = getPlayer(source);
+        Heard last = heard.computeIfAbsent(source, key -> new Heard());
+
+        see(from, last, last.reliable++);
+    }
+
+    /**
+     * Judges an event of another player, which can come both ways.
+     * @param from The player.
+     * @param last What was heard of it.
+     * @param event The event's number.
+     */
+
+    private void see(LoadStream from, Heard last, int event) {
+        long time = from.getEventTime(event);
+
+        // The game takes the first of the two.
+        if (last.events.get(event)) return;
+
+        last.events.set(event);
+        // The warmup is not judged.
+        if (report.isOpen(time)) report.getEvents().arrive(System.nanoTime() - time);
+    }
+
+    /**
+     * @param source A session.
+     * @return The other player who has it.
+     * @throws IOException If nobody has.
+     */
+
+    private LoadStream getPlayer(int source) throws IOException {
+        LoadStream from = room.get(source);
+
+        LoadBot.require(from != null && from != owner, "Something from nobody in the room");
+
+        return from;
+    }
+
+    /**
+     * @return The newest sample of everybody whose movement came.
+     */
+
+    List<Ack> getAcks() {
+        // Some were only heard over TCP so far.
+        return heard.entrySet().stream().filter(entry -> entry.getValue().sequence > 0)
+                .map(entry -> new Ack(entry.getKey(), entry.getValue().generation, entry.getValue().sequence)).toList();
+    }
+
+    /**
+     * @param room Everybody in the room, by session.
+     */
+
+    void setRoom(Map<Integer, LoadStream> room) {
+        this.room = room;
+    }
+
+    /**
+     * What a player heard of another.
+     */
+
+    private static final class Heard {
+        private int generation;
+        private int sequence; // The newest sample, zero for none.
+        private int tick = -1; // The newest tick.
+        private int reliable; // Events that came over TCP.
+        private final BitSet events = new BitSet();
+    }
+
+    /**
+     * @param source The player's session.
+     * @param generation The sample's generation.
+     * @param sequence Its number.
+     */
+
+    record Ack(int source, int generation, int sequence) {}
+}

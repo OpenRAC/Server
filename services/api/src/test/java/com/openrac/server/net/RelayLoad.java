@@ -23,6 +23,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.lang.management.ManagementFactory;
 import java.lang.management.ThreadMXBean;
+import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.nio.channels.SelectionKey;
 import java.nio.channels.Selector;
@@ -55,15 +56,22 @@ public final class RelayLoad implements AutoCloseable {
 
     private RelayLoad(int port, Path directory) throws Exception {
         this.port = port;
+        tls = trust(directory.resolve("server/public/cert.pem"));
+    }
+
+    /** Trust one certificate and no other. */
+
+    static SSLContext trust(Path certificate) throws Exception {
         KeyStore pins = KeyStore.getInstance(KeyStore.getDefaultType());
         pins.load(null, null);
-        try (InputStream input = Files.newInputStream(directory.resolve("server/public/cert.pem"))) {
+        try (InputStream input = Files.newInputStream(certificate)) {
             pins.setCertificateEntry("test", CertificateFactory.getInstance("X.509").generateCertificate(input));
         }
         TrustManagerFactory trust = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
         trust.init(pins);
-        tls = SSLContext.getInstance("TLSv1.3");
+        SSLContext tls = SSLContext.getInstance("TLSv1.3");
         tls.init(null, trust.getTrustManagers(), null);
+        return tls;
     }
 
     /**
@@ -105,17 +113,28 @@ public final class RelayLoad implements AutoCloseable {
     /** The short loopback tests use the same isolated TLS and party configuration. */
 
     static int configure(Path directory) throws IOException {
-        int port;
-        try (ServerSocket free = new ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1"))) {
-            port = free.getLocalPort();
-        }
-        Environment.load(new String[]{"--mode", "standalone", "--port", Integer.toString(port), "--max-connections-per-address", "104",
-                "--max-games-per-ip", "13", "--lan-announce", "false",
-                "--keep-alive-idle-seconds", "60", "--family-party-sizes", "rac3-60-1:24", "--tls-directory", directory.toString(), "--tls-key", "", "--tls-cert", "",
-                "--database-url", "", "--result-file", directory.resolve("results.mv").toString(), "--names-index", directory.resolve("names.mv").toString(),
-                "--names-snapshot", "", "--names-hub-key", "", "--allow-plain", "false", "--server-locked", "false", "--server-password", ""});
+        int port = findPort();
+        Environment.load(getSettings(port, directory, 104, 13));
         Log.setLevel(Log.toLevel("warning"));
         return port;
+    }
+
+    /** Ask the system for a port nobody has. */
+
+    static int findPort() throws IOException {
+        try (ServerSocket free = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
+            return free.getLocalPort();
+        }
+    }
+
+    /** The settings of a server that knows nobody and takes many players from one address. */
+
+    static String[] getSettings(int port, Path directory, int connections, int rooms) {
+        return new String[]{"--mode", "standalone", "--port", Integer.toString(port), "--max-connections-per-address", Integer.toString(connections),
+                "--max-games-per-ip", Integer.toString(rooms), "--lan-announce", "false",
+                "--keep-alive-idle-seconds", "60", "--family-party-sizes", "rac3-60-1:24", "--tls-directory", directory.toString(), "--tls-key", "", "--tls-cert", "",
+                "--database-url", "", "--result-file", directory.resolve("results.mv").toString(), "--names-index", directory.resolve("names.mv").toString(),
+                "--names-snapshot", "", "--names-hub-key", "", "--allow-plain", "false", "--server-locked", "false", "--server-password", ""};
     }
 
     /** Send exactly the fixed voice boundary cases on one locally negotiated link. */

@@ -1,0 +1,110 @@
+package com.openrac.server.net;
+
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.UnknownHostException;
+import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * What one run of {@link MovementLoad} plays: the rooms, the line every player has and the server
+ * they play on.
+ * @param rooms How many rooms play at once.
+ * @param players Players in each room.
+ * @param width Slots of each room.
+ * @param speakers Players of each room who talk.
+ * @param warmup Seconds before that, for the server's compiler and the paths over UDP.
+ * @param seconds How long is measured.
+ * @param line Everybody's line.
+ * @param bad The line of the second player of each room, or null when it is like the others.
+ * @param seed Where the random numbers start.
+ * @param movement A recording to play, or null for made up movement.
+ * @param jar A server jar to start, or null for the one of this checkout.
+ * @param processors Processors the started server may use.
+ * @param server A running server on this network, or null to start one.
+ * @param certificate That server's certificate.
+ * @param first The number of the first bot, which keeps the names of two processes apart.
+ * @param output Where the results go as JSON, or null.
+ */
+
+record LoadPlan(int rooms, int players, int width, int speakers, int warmup, int seconds, LoadLine line, LoadLine bad, long seed, Path movement, Path jar,
+        int processors, InetSocketAddress server, Path certificate, int first, Path output) {
+    private static final Set<String> names = Set.of("rooms", "players", "width", "speakers", "warmup", "seconds", "line", "bad", "seed", "movement", "jar",
+            "processors", "server", "certificate", "first", "output");
+
+    /**
+     * Reads a plan from the command line.
+     * @param args Pairs of a name and a value, such as {@code players=24}.
+     * @return The plan.
+     * @throws UnknownHostException If the server's name has no address.
+     */
+
+    static LoadPlan parse(String[] args) throws UnknownHostException {
+        Map<String, String> values = new HashMap<>();
+
+        for (String arg : args) {
+            String[] pair = arg.split("=", 2);
+
+            // A misspelt name would run something else than was asked for.
+            if (pair.length != 2 || !names.contains(pair[0])) throw new IllegalArgumentException("Unknown option " + arg + ", known are " + names + ".");
+
+            values.put(pair[0], pair[1]);
+        }
+
+        int players = Integer.parseInt(values.getOrDefault("players", "24"));
+        // Retail's rooms end at eight.
+        int width = Integer.parseInt(values.getOrDefault("width", players > 8 ? "24" : "8"));
+
+        // The generator knows no other sizes.
+        if (players < 2 || players > width || width > 24) throw new IllegalArgumentException("Use 2 to 24 players in rooms no smaller than that.");
+
+        return new LoadPlan(Integer.parseInt(values.getOrDefault("rooms", "1")), players, width, Integer.parseInt(values.getOrDefault("speakers", "0")),
+                Integer.parseInt(values.getOrDefault("warmup", "5")), Integer.parseInt(values.getOrDefault("seconds", "20")), LoadLine.parse(values.getOrDefault("line", "0,0,0")),
+                values.containsKey("bad") ? LoadLine.parse(values.get("bad")) : null, Long.parseLong(values.getOrDefault("seed", "1")),
+                getPath(values, "movement"), getPath(values, "jar"), Integer.parseInt(values.getOrDefault("processors", "4")),
+                getServer(values.get("server")), getPath(values, "certificate"), Integer.parseInt(values.getOrDefault("first", "1")), getPath(values, "output"));
+    }
+
+    /**
+     * @param values The options given.
+     * @param name The option.
+     * @return The file it names, or null.
+     */
+
+    private static Path getPath(Map<String, String> values, String name) {
+        return values.containsKey(name) ? Path.of(values.get(name)) : null;
+    }
+
+    /**
+     * Reads the address of a running server. Only this machine's own networks are allowed, as a
+     * load test has no business on a server others play on.
+     * @param value A host and a port, or null.
+     * @return The address, or null.
+     * @throws UnknownHostException If the name has no address.
+     */
+
+    private static InetSocketAddress getServer(String value) throws UnknownHostException {
+        // Without one the run starts its own.
+        if (value == null) return null;
+
+        List<String> parts = List.of(value.split(":"));
+        InetAddress address = InetAddress.getByName(parts.getFirst());
+
+        // A public address could be a server with players on it.
+        if (!address.isLoopbackAddress() && !address.isSiteLocalAddress()) throw new IllegalArgumentException("Only a server on this network can be tested.");
+
+        return new InetSocketAddress(address, Integer.parseInt(parts.getLast()));
+    }
+
+    /**
+     * @param seat A player's place in its room.
+     * @return Its line.
+     */
+
+    LoadLine getLine(int seat) {
+        return bad != null && seat == 1 ? bad : line;
+    }
+}

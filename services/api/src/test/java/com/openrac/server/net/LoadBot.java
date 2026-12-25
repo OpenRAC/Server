@@ -38,6 +38,7 @@ import javax.net.ssl.SSLSocket;
 final class LoadBot implements AutoCloseable {
     private static final String FAMILY = "rac3-60-1";
     private static final int MASK = CapabilityConstants.EXT_SECURE_UDP | CapabilityConstants.EXT_VOICE | CapabilityConstants.EXT_RELAY_STATE;
+    private static final int[] WIDE_SETTINGS = {740, 748}; // Of older servers, and past sixteen players.
     // One 440 Hz mono tone, 40 ms at 24 kbit/s.
     private static final byte[] tone = Base64.getDecoder().decode("e0IBgaiwNgifwgHWbvff+toCWvP0lp7SiSoJleSHQvkGcEg9rXfH8KmnSRdXMf0IjEBxp7G5"
             + "3gmK4W3cBKcZBC8kCFDjQ0l/kDkgoz5fiZVjSe9GewDKMNzofKdrYFzNCNYB1ru4rZH7hcXvEUpV7xK3KYalLV4A");
@@ -48,6 +49,7 @@ final class LoadBot implements AutoCloseable {
     private final ByteBuffer buffer = ByteBuffer.allocate(NetworkConstants.MAX_DATAGRAM_LENGTH + 1);
     private final long[] sequence = new long[Datagram.values().length];
     private final int width;
+    private final int extensions;
     private SecretKeySpec sending;
     private SecretKeySpec receiving;
     private int link;
@@ -63,18 +65,23 @@ final class LoadBot implements AutoCloseable {
     int origin;
     int target;
     boolean speaker;
+    LoadStream stream; // Null unless the bot plays recorded movement.
 
     LoadBot(SSLContext tls, int port, Selector selector, int width) throws Exception {
+        this(tls, new InetSocketAddress("127.0.0.1", port), selector, width, MASK);
+    }
+
+    LoadBot(SSLContext tls, InetSocketAddress server, Selector selector, int width, int extensions) throws Exception {
         this.width = width;
-        tcp = (SSLSocket) tls.getSocketFactory().createSocket("127.0.0.1", port);
+        this.extensions = extensions;
+        tcp = (SSLSocket) tls.getSocketFactory().createSocket(server.getAddress(), server.getPort());
         tcp.setTcpNoDelay(true);
         tcp.setSoTimeout(8000);
         tcp.startHandshake();
         input = new DataInputStream(tcp.getInputStream());
         output = new DataOutputStream(tcp.getOutputStream());
         udp = DatagramChannel.open(java.net.StandardProtocolFamily.INET);
-        udp.bind(new InetSocketAddress("127.0.0.1", 0));
-        udp.connect(new InetSocketAddress("127.0.0.1", port));
+        udp.connect(server);
         udp.configureBlocking(false);
         udp.register(selector, SelectionKey.OP_READ, this);
     }
@@ -97,7 +104,7 @@ final class LoadBot implements AutoCloseable {
         HelloPacket hello = new HelloPacket("rac3-online-1", name, CapabilityConstants.CLIENT_KEYS | CapabilityConstants.CLIENT_CHAT | CapabilityConstants.CLIENT_KEEPS_ALIVE
                 | CapabilityConstants.CLIENT_EXTENDED | CapabilityConstants.CLIENT_SLOTS, 1, "local-load", DiscRegion.PAL, width);
         hello.writeString("none");
-        hello.writeInt(MASK);
+        hello.writeInt(extensions);
         send(hello);
         id = until(Packets.HELLO).readInt();
         until(Packets.UDP);
@@ -108,7 +115,7 @@ final class LoadBot implements AutoCloseable {
         send(guest);
         require(until(Packets.ACCOUNT).readUnsignedByte() == Opcodes.Account.LOGGED_IN.ordinal(), "Login failed");
         InputBuffer offer = until(Packets.SECURE_UDP);
-        require(offer.readUnsignedByte() == NetworkConstants.SECURE_DATAGRAM_VERSION && offer.readInt() == MASK && offer.readInt() == id
+        require(offer.readUnsignedByte() == NetworkConstants.SECURE_DATAGRAM_VERSION && offer.readInt() == extensions && offer.readInt() == id
                 && offer.readInt() == tcp.getPort() && offer.size() == 68, "Unexpected offer");
         link = offer.readInt();
         byte[] keys = offer.readRemainingBytes();
@@ -142,24 +149,39 @@ final class LoadBot implements AutoCloseable {
         return info.readStrictString(6);
     }
 
-    /** Publish valid base and wide settings before starting the movement generation. */
+    /** Publish valid settings before starting the movement generation. */
 
     void start(int count) throws IOException {
-        if (width > 8) {
-            // Past sixteen slots the half is eight bytes longer.
-            int end = width > 16 ? 749 : 741;
-            ByteBuffer wide = ByteBuffer.allocate(end + 4).put((byte) 4).putInt(1).putInt(end, 3).order(ByteOrder.LITTLE_ENDIAN);
-            for (int slot = 8; slot < 24; slot++) wide.putShort(453 + 2 * (slot - 8), (short) (slot < count ? slot : -1));
+        // A server drops the form it does not know, with the half that follows.
+        for (int length : WIDE_SETTINGS) {
+            // The game's own rooms of eight have no second half.
+            if (width > 8) sendWideSettings(count, length);
 
-            send(new RelayPacket(NetworkConstants.BROADCAST, wide.array()));
+            sendSettings(count, length);
         }
-        ByteBuffer base = ByteBuffer.allocate(441).put((byte) 2).putInt(1).putInt(1).putInt(-1).putInt(0).putInt(437, 3);
-        base.order(ByteOrder.LITTLE_ENDIAN).putShort(397, (short) 41);
-        for (int slot = 0; slot < 8; slot++) base.putShort(241 + 2 * slot, (short) (slot < count ? slot : -1));
-        send(new RelayPacket(NetworkConstants.BROADCAST, base.array()));
+
         PartyPacket state = new PartyPacket(Opcodes.Party.STATE);
         state.writeUnsignedByte(MatchState.STARTED.ordinal());
         send(state);
+    }
+
+    /** The slots past eight. The object's length tells the forms apart and serves as the revision. */
+
+    private void sendWideSettings(int count, int length) throws IOException {
+        ByteBuffer wide = ByteBuffer.allocate(1 + length + Integer.BYTES).put((byte) 4).putInt(1).putInt(1 + length, length).order(ByteOrder.LITTLE_ENDIAN);
+        for (int slot = 8; slot < 24; slot++) wide.putShort(453 + 2 * (slot - 8), (short) (slot < count ? slot : -1));
+
+        send(new RelayPacket(NetworkConstants.BROADCAST, wide.array()));
+    }
+
+    /** The game's own settings with the first eight slots. */
+
+    private void sendSettings(int count, int revision) throws IOException {
+        ByteBuffer base = ByteBuffer.allocate(441).put((byte) 2).putInt(1).putInt(1).putInt(-1).putInt(0).putInt(437, revision);
+        base.order(ByteOrder.LITTLE_ENDIAN).putShort(397, (short) 41);
+        for (int slot = 0; slot < 8; slot++) base.putShort(241 + 2 * slot, (short) (slot < count ? slot : -1));
+
+        send(new RelayPacket(NetworkConstants.BROADCAST, base.array()));
     }
 
     /** The last voice revision before STATE_GENERATION is the playing roster. */
@@ -171,7 +193,7 @@ final class LoadBot implements AutoCloseable {
 
     /** Send one length-prefixed frame on the authenticated game connection. */
 
-    void send(OutgoingPacket packet) throws IOException {
+    synchronized void send(OutgoingPacket packet) throws IOException {
         output.writeInt(packet.size());
         packet.writeTo(output);
         output.flush();
@@ -179,13 +201,20 @@ final class LoadBot implements AutoCloseable {
 
     /** Reject oversized or truncated frames before decoding their fields. */
 
+    InputBuffer next() throws IOException {
+        int size = input.readInt();
+        require(size > 0 && size <= NetworkConstants.MAX_FRAME_LENGTH - Integer.BYTES, "Bad length");
+        byte[] data = input.readNBytes(size);
+        require(data.length == size, "Short frame");
+
+        return new InputBuffer(data);
+    }
+
+    /** Skip everything before the expected packet. */
+
     InputBuffer until(Packets expected) throws IOException {
         for (int n = 0; n < 1024; n++) {
-            int size = input.readInt();
-            require(size > 0 && size <= NetworkConstants.MAX_FRAME_LENGTH - Integer.BYTES, "Bad length");
-            byte[] data = input.readNBytes(size);
-            require(data.length == size, "Short frame");
-            InputBuffer message = new InputBuffer(data);
+            InputBuffer message = next();
             int packet = message.readUnsignedByte();
             if (packet == expected.ordinal()) return message;
             if (packet == Packets.ERROR.ordinal()) throw new IOException("Server refused " + expected + " with " + Opcodes.Error.get(message.readUnsignedByte()));
@@ -228,7 +257,7 @@ final class LoadBot implements AutoCloseable {
 
     /** Encrypt a single negotiated datagram with its authenticated wire header. */
 
-    private int datagram(Datagram kind, byte[] body) throws Exception {
+    int datagram(Datagram kind, byte[] body) throws Exception {
         long serial = ++sequence[kind.ordinal()];
         ByteBuffer wire = ByteBuffer.allocate(NetworkConstants.SECURE_DATAGRAM_OVERHEAD + body.length).putInt(NetworkConstants.SECURE_DATAGRAM_MAGIC)
                 .put((byte) NetworkConstants.SECURE_DATAGRAM_VERSION).put((byte) kind.ordinal()).putInt(id).putInt(link).putLong(serial);
@@ -301,6 +330,8 @@ final class LoadBot implements AutoCloseable {
             }
             case STATE -> {
                 if (body.length == 8) echo = message.getInt(4);
+                // Recorded movement has its own checks.
+                else if (stream != null) stream.receive(body, size + 28);
                 else {
                     require(body.length == 48 && message.getInt() == generation && message.getInt(8) == origin, "Wrong movement generation");
                     if (message.getInt(4) > sample.skip) sample.arrival(id);
@@ -310,6 +341,12 @@ final class LoadBot implements AutoCloseable {
             case STATUS -> throw new IOException("Voice refused");
         }
         return true;
+    }
+
+    /** @return The generation of the movement it sends. */
+
+    int getGeneration() {
+        return generation;
     }
 
     /** Reject invalid observations even without JVM assertions. */

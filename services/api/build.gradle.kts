@@ -36,6 +36,24 @@ tasks.register<JavaExec>("relayLoad") {
     jvmArgs("-XX:ActiveProcessorCount=4", "-Dio.netty.eventLoopThreads=2", "-Dio.netty.bootstrap.extensions=serviceload")
 }
 
+// Whole matches over a line with loss and jitter, against a server in a process of its own.
+tasks.register<JavaExec>("movementLoad") {
+    group = "verification"
+    description = "Play matches with every player's movement and measure the server and the delay."
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("com.openrac.server.net.MovementLoad")
+    workingDir = rootProject.projectDir
+}
+
+// The players of movementLoad as a folder that runs on any machine with Java.
+tasks.register<Sync>("loadFiles") {
+    group = "verification"
+    description = "Collect what movementLoad needs in build/load."
+    from(configurations.testRuntimeClasspath)
+    into("classes") { from(sourceSets.test.get().output, sourceSets.main.get().output) }
+    into(layout.buildDirectory.dir("load"))
+}
+
 // A separate JVM can use this classpath inside an isolated Linux network namespace.
 tasks.register("loadClasspath") {
     group = "verification"
