@@ -1,5 +1,6 @@
 package com.openrac.common.model.results;
 
+import com.openrac.common.model.games.OnlineGame;
 import com.openrac.common.net.packets.values.Participation;
 import com.openrac.common.system.constants.IdentityConstants;
 import com.openrac.common.system.constants.ResultConstants;
@@ -23,7 +24,7 @@ import java.util.UUID;
  */
 
 public record SignedResult(Match match, String signature) {
-    public static final String FAMILY = "rac3-60-1"; // The one game family with signed results.
+    public static final String FAMILY = "rac3-60-1"; // Up Your Arsenal's, the first with signed results.
     public static final String GUEST = "0".repeat(64); // The player key of a guest.
 
     private static final byte[] DOMAIN = "OpenRAC/SIGNED_RESULT\0".getBytes(StandardCharsets.US_ASCII);
@@ -59,13 +60,18 @@ public record SignedResult(Match match, String signature) {
      */
 
     private static Match readMatch(ByteBuffer buffer) {
-        // The round trip checks the domain, the schema and the family.
-        buffer.get(new byte[DOMAIN.length + 1]);
+        // The round trip checks the domain and the family.
+        buffer.get(new byte[DOMAIN.length]);
+
+        OnlineGame game = OnlineGame.getBySchema(readByte(buffer));
+
+        // A newer server may sign another game's.
+        if (game == null) throw new IllegalArgumentException("schema");
 
         UUID id = new UUID(buffer.getLong(), buffer.getLong());
         String issuer = readHex(buffer, IdentityConstants.KEY_BYTES);
 
-        buffer.get(new byte[FAMILY.length()]);
+        buffer.get(new byte[game.getFamily().length()]);
 
         int map = readByte(buffer);
         int mode = readByte(buffer);
@@ -79,22 +85,25 @@ public record SignedResult(Match match, String signature) {
         for (int count = readByte(buffer); count > 0; count--) hosts.add(new HostElection(buffer.getInt(), readByte(buffer)));
 
         int reason = readByte(buffer);
-        int blue = Short.toUnsignedInt(buffer.getShort());
-        int red = Short.toUnsignedInt(buffer.getShort());
+        List<Integer> teams = new ArrayList<>();
+
+        for (int i = 0; i < game.getTeamScores(); i++) teams.add(Short.toUnsignedInt(buffer.getShort()));
+
         int winner = buffer.get();
         List<RosterEntry> roster = new ArrayList<>();
 
-        for (int count = readByte(buffer); count > 0; count--) roster.add(readPlayer(buffer));
+        for (int count = readByte(buffer); count > 0; count--) roster.add(readPlayer(buffer, game));
 
-        return new Match(id, issuer, map, mode, rules, individual, limit, start, end, hosts, reason, blue, red, winner, roster);
+        return new Match(game, id, issuer, map, mode, rules, individual, limit, start, end, hosts, reason, teams, winner, roster);
     }
 
     /**
      * @param buffer The envelope, at a player.
+     * @param game The game.
      * @return The player.
      */
 
-    private static RosterEntry readPlayer(ByteBuffer buffer) {
+    private static RosterEntry readPlayer(ByteBuffer buffer, OnlineGame game) {
         Seat seat = new Seat(readByte(buffer), readByte(buffer), readByte(buffer), buffer.get(), buffer.getLong(),
                 readHex(buffer, IdentityConstants.KEY_BYTES));
         int played = buffer.getInt();
@@ -103,7 +112,7 @@ public record SignedResult(Match match, String signature) {
         // A newer server may know another one.
         if (state == null) throw new IllegalArgumentException("state");
 
-        return new RosterEntry(seat, played, state, Score.read(buffer));
+        return new RosterEntry(seat, played, state, Score.read(buffer, game));
     }
 
     /**
@@ -137,9 +146,9 @@ public record SignedResult(Match match, String signature) {
     public static byte[] createBody(Match match) {
         ByteBuffer buffer = ByteBuffer.allocate(ResultConstants.RESULT_LIMIT - ResultConstants.SIGNATURE_BYTES);
 
-        buffer.put(DOMAIN).put((byte) ResultConstants.RESULT_SCHEMA);
+        buffer.put(DOMAIN).put((byte) match.game().getSchema());
         buffer.putLong(match.id().getMostSignificantBits()).putLong(match.id().getLeastSignificantBits());
-        buffer.put(HexFormat.of().parseHex(match.issuer())).put(FAMILY.getBytes(StandardCharsets.US_ASCII));
+        buffer.put(HexFormat.of().parseHex(match.issuer())).put(match.game().getFamily().getBytes(StandardCharsets.US_ASCII));
         buffer.put((byte) match.map()).put((byte) match.mode()).putInt(match.rules());
         buffer.put((byte) (match.individual() ? 1 : 0)).put((byte) match.limit()).putLong(match.start()).putLong(match.end());
 
@@ -147,10 +156,13 @@ public record SignedResult(Match match, String signature) {
 
         for (HostElection host : match.hosts()) buffer.putInt(host.epoch()).put((byte) host.client());
 
-        buffer.put((byte) match.reason()).putShort((short) match.blue()).putShort((short) match.red()).put((byte) match.winner());
-        buffer.put((byte) match.roster().size());
+        buffer.put((byte) match.reason());
 
-        for (RosterEntry player : match.roster()) writePlayer(player, buffer);
+        for (int score : match.teams()) buffer.putShort((short) score);
+
+        buffer.put((byte) match.winner()).put((byte) match.roster().size());
+
+        for (RosterEntry player : match.roster()) writePlayer(player, buffer, match.game());
 
         return Arrays.copyOf(buffer.array(), buffer.position());
     }
@@ -158,14 +170,15 @@ public record SignedResult(Match match, String signature) {
     /**
      * @param player A player.
      * @param buffer Where to write it.
+     * @param game The game.
      */
 
-    private static void writePlayer(RosterEntry player, ByteBuffer buffer) {
+    private static void writePlayer(RosterEntry player, ByteBuffer buffer, OnlineGame game) {
         Seat seat = player.seat();
 
         buffer.put((byte) seat.slot()).put((byte) seat.client()).put((byte) seat.local()).put((byte) seat.team());
         buffer.putLong(seat.account()).put(HexFormat.of().parseHex(seat.root())).putInt(player.played()).put((byte) player.state().ordinal());
-        player.score().write(buffer);
+        player.score().write(buffer, game);
     }
 
     /**

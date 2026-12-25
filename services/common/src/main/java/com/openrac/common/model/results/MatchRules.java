@@ -1,12 +1,9 @@
 package com.openrac.common.model.results;
 
 import com.openrac.common.net.packets.model.rac3.GameMode;
-import com.openrac.common.net.packets.values.Participation;
 import com.openrac.common.system.constants.ResultConstants;
 
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 
 /**
  * How Up Your Arsenal ends a match and names its winner, as its own code does.
@@ -37,40 +34,39 @@ public final class MatchRules {
             // Nobody destroyed the other base in time.
             case SIEGE -> ResultConstants.NOBODY;
             case CAPTURE_THE_FLAG -> blue == red ? ResultConstants.NOBODY : blue > red ? 0 : 1;
-            case null, default -> findLeader(roster);
+            case null, default -> SideTally.of(roster, false).findLeader();
         };
     }
 
     /**
-     * @param roster Everybody who started a deathmatch.
-     * @return The side with the most points, then the fewest deaths, or NOBODY for a tie.
+     * Tells whether a match can have ended as it says. func_L39_00670438 uses separate end conditions
+     * for the three game modes.
+     * @param match A complete match.
+     * @return Whether its winner reached what the reason names.
      */
 
-    private static int findLeader(List<RosterEntry> roster) {
-        Map<Integer, Integer> points = new HashMap<>();
-        Map<Integer, Integer> deaths = new HashMap<>();
-        int leader = ResultConstants.NOBODY;
-        boolean tied = false;
+    static boolean isOutcomePlausible(Match match) {
+        GameMode mode = GameMode.get(match.mode());
 
-        for (RosterEntry player : roster) {
-            // Only players who stayed count for their side.
-            if (player.state() != Participation.PRESENT) continue;
+        return switch (match.reason()) {
+            case ResultConstants.FRAG_LIMIT -> mode == GameMode.DEATHMATCH && match.limit() > 0 && match.winner() >= 0
+                    && SideTally.of(match.roster(), false).getPoints(match.winner()) >= match.limit();
+            case ResultConstants.BASE_DESTROYED -> mode == GameMode.SIEGE && match.winner() >= 0;
+            case ResultConstants.CAPTURE_LIMIT -> mode == GameMode.CAPTURE_THE_FLAG && match.limit() > 0 && match.winner() >= 0
+                    && match.winner() == findCaptureWinner(match);
+            default -> match.winner() == decideWinner(match.mode(), match.reason(), match.blue(), match.red(), match.winner(), match.roster());
+        };
+    }
 
-            points.merge(player.seat().getSide(), player.score().getPoints(), Integer::sum);
-            deaths.merge(player.seat().getSide(), player.score().deaths(), Integer::sum);
-        }
+    /**
+     * @param match A match of capture the flag.
+     * @return The team that reached the capture limit, or NOBODY.
+     */
 
-        for (int side : points.keySet()) {
-            int order = leader == ResultConstants.NOBODY ? 1 : Integer.compare(points.get(side), points.get(leader));
+    private static int findCaptureWinner(Match match) {
+        // The game checks the blue team first.
+        if (match.blue() >= match.limit()) return 0;
 
-            // Fewer deaths decide between equal points.
-            if (order == 0) order = Integer.compare(deaths.get(leader), deaths.get(side));
-
-            // A tie lasts until somebody beats both.
-            if (order > 0) leader = side;
-            if (order >= 0) tied = order == 0;
-        }
-
-        return tied ? ResultConstants.NOBODY : leader;
+        return match.red() >= match.limit() ? 1 : ResultConstants.NOBODY;
     }
 }

@@ -1,11 +1,11 @@
 package com.openrac.common.model.fairplay;
 
-import com.openrac.common.net.packets.model.rac3.GameMode;
+import com.openrac.common.model.games.OnlineGame;
 import com.openrac.common.system.constants.EvidenceConstants;
-import com.openrac.common.system.constants.ResultConstants;
 
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
 
@@ -55,7 +55,7 @@ public record Evidence(int generation, int slot, int map, int mode, long reporte
 
     private boolean isPlausible() {
         return generation != 0 && slot >= EvidenceConstants.NO_SLOT && slot <= EvidenceConstants.LAST_SLOT
-                && map >= ResultConstants.FIRST_MAP && map <= ResultConstants.LAST_MAP && GameMode.get(mode) != null
+                && Arrays.stream(OnlineGame.values()).anyMatch(game -> game.isMap(map) && game.isMode(mode))
                 && samples != null && samples.length() <= 4 * ((EvidenceConstants.MAX_ROWS * EvidenceConstants.ROW_BYTES + 2) / 3);
     }
 

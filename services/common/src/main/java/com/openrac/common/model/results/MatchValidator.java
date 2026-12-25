@@ -1,5 +1,6 @@
 package com.openrac.common.model.results;
 
+import com.openrac.common.model.games.OnlineGame;
 import com.openrac.common.net.packets.model.rac3.GameMode;
 import com.openrac.common.net.packets.values.Participation;
 import com.openrac.common.system.constants.ResultConstants;
@@ -17,7 +18,6 @@ import java.util.Set;
 
 final class MatchValidator {
     private final Match match;
-    private final GameMode mode; // Null for a number the game does not have.
 
     // Filled from the roster, for the checks after it.
     private final Set<Integer> clients = new HashSet<>();
@@ -30,7 +30,6 @@ final class MatchValidator {
 
     MatchValidator(Match match) {
         this.match = match;
-        mode = GameMode.get(match.mode());
     }
 
     /**
@@ -50,17 +49,16 @@ final class MatchValidator {
     private boolean hasPlausibleHeader(long now) {
         boolean identified = PlayerKeys.isValid(match.issuer()) && !match.issuer().equals(SignedResult.GUEST)
                 && match.id().version() == 4 && match.id().variant() == 2;
-        boolean playable = match.map() >= ResultConstants.FIRST_MAP && match.map() <= ResultConstants.LAST_MAP
-                && mode != null
-                && (!match.individual() || mode == GameMode.DEATHMATCH)
+        boolean playable = match.game().isMap(match.map()) && match.game().isMode(match.mode())
+                && (!match.individual() || !isTeamMode())
                 && match.limit() >= 0 && match.limit() <= ResultConstants.MAX_LIMIT;
         boolean timed = match.start() > 0 && match.end() > match.start() && match.end() <= now + ResultConstants.CLOCK_SKEW_MS
                 && match.getDuration() <= ResultConstants.MAX_DURATION_MS;
         boolean attended = match.roster().size() >= ResultConstants.MIN_PLAYERS && match.roster().size() <= ResultConstants.MAX_PLAYERS
                 && !match.hosts().isEmpty() && match.hosts().size() <= ResultConstants.MAX_PLAYERS;
 
-        return identified && playable && timed && attended && match.reason() >= ResultConstants.UNFINISHED && match.reason() <= ResultConstants.LAST_REASON
-                && isTeamScorePlausible(match.blue()) && isTeamScorePlausible(match.red());
+        return identified && playable && timed && attended && match.reason() >= ResultConstants.UNFINISHED && match.reason() <= match.game().getLastReason()
+                && match.teams().size() == match.game().getTeamScores() && match.teams().stream().allMatch(this::isTeamScorePlausible);
     }
 
     /**
@@ -69,7 +67,7 @@ final class MatchValidator {
      */
 
     private boolean isTeamScorePlausible(int score) {
-        return score >= 0 && score <= ResultConstants.MAX_TEAM_SCORE && (mode != GameMode.CAPTURE_THE_FLAG
+        return score >= 0 && score <= ResultConstants.MAX_TEAM_SCORE && (match.mode() != GameMode.CAPTURE_THE_FLAG.ordinal()
                 || score <= ResultConstants.FREE_COUNTS + match.getDuration() / ResultConstants.MS_PER_CAPTURE);
     }
 
@@ -111,7 +109,7 @@ final class MatchValidator {
      */
 
     private boolean isSeatPlausible(Seat seat) {
-        int teams = mode == GameMode.DEATHMATCH ? ResultConstants.DEATHMATCH_TEAMS : ResultConstants.TEAMS;
+        int teams = getTeams();
         boolean sided = match.individual() ? seat.team() == -1 : seat.team() >= 0 && seat.team() < teams;
 
         return seat.slot() < ResultConstants.MAX_PLAYERS && seat.client() >= 0 && seat.client() < ResultConstants.MAX_PLAYERS
@@ -120,12 +118,32 @@ final class MatchValidator {
     }
 
     /**
+     * @return Whether the mode is played only in teams: the first two of either game, siege or
+     * Conquest and capture the flag.
+     */
+
+    private boolean isTeamMode() {
+        return match.mode() <= GameMode.CAPTURE_THE_FLAG.ordinal();
+    }
+
+    /**
+     * @return How many teams the mode can have.
+     */
+
+    private int getTeams() {
+        // Deadlocked has as many as players in its own rooms.
+        if (match.game() == OnlineGame.DEADLOCKED) return ResultConstants.DEADLOCKED_TEAMS;
+
+        return isTeamMode() ? ResultConstants.TEAMS : ResultConstants.DEATHMATCH_TEAMS;
+    }
+
+    /**
      * @param player One player.
      * @return Whether its stay fits the match and its score fits its stay.
      */
 
     private boolean isPlayPlausible(RosterEntry player) {
-        return player.played() >= 0 && player.played() <= match.getDuration() && player.score().isPlausible(player.played());
+        return player.played() >= 0 && player.played() <= match.getDuration() && player.score().isPlausible(player.played(), match.game());
     }
 
     /**
@@ -162,41 +180,13 @@ final class MatchValidator {
 
     private boolean hasPlausibleOutcome() {
         // A partial match claims nothing.
-        if (!match.isComplete()) return match.winner() == ResultConstants.NOBODY && match.blue() == 0 && match.red() == 0;
+        if (!match.isComplete()) return match.winner() == ResultConstants.NOBODY && match.teams().stream().allMatch(score -> score == 0);
 
         // Its last host saw the final.
         if (consoles.get(match.hosts().getLast().client()).state() != Participation.PRESENT
                 || match.winner() != ResultConstants.NOBODY && !sides.contains(match.winner())) return false;
 
-        // func_L39_00670438 uses separate end conditions for the three game modes.
-        return switch (match.reason()) {
-            case ResultConstants.FRAG_LIMIT -> mode == GameMode.DEATHMATCH && match.limit() > 0 && match.winner() >= 0
-                    && getPoints(match.winner()) >= match.limit();
-            case ResultConstants.BASE_DESTROYED -> mode == GameMode.SIEGE && match.winner() >= 0;
-            case ResultConstants.CAPTURE_LIMIT -> mode == GameMode.CAPTURE_THE_FLAG && match.limit() > 0 && match.winner() >= 0
-                    && match.winner() == findCaptureWinner();
-            default -> match.winner() == MatchRules.decideWinner(match.mode(), match.reason(), match.blue(), match.red(), match.winner(), match.roster());
-        };
-    }
-
-    /**
-     * @return The team that reached the capture limit, or NOBODY.
-     */
-
-    private int findCaptureWinner() {
-        // The game checks the blue team first.
-        if (match.blue() >= match.limit()) return 0;
-
-        return match.red() >= match.limit() ? 1 : ResultConstants.NOBODY;
-    }
-
-    /**
-     * @param side A side of a deathmatch.
-     * @return The points of its players who stayed.
-     */
-
-    private int getPoints(int side) {
-        return match.roster().stream().filter(player -> player.state() == Participation.PRESENT && player.seat().getSide() == side)
-                .mapToInt(player -> player.score().getPoints()).sum();
+        // Each game has its own ways to end a match.
+        return match.game() == OnlineGame.DEADLOCKED ? DeadlockedRules.isOutcomePlausible(match) : MatchRules.isOutcomePlausible(match);
     }
 }

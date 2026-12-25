@@ -6,7 +6,7 @@ package com.openrac.common.system.constants;
  */
 
 public class ResultConstants {
-    public static final int RESULT_SCHEMA = 1; // The layout every peer signs and reads.
+    public static final int RESULT_SCHEMA = 1; // The layout of Up Your Arsenal, which every peer signs and reads.
     public static final int RESULT_LIMIT = 2048; // Longest signed result.
     public static final int SIGNATURE_BYTES = 64; // The end of every envelope, which its receipt repeats.
 
@@ -17,11 +17,26 @@ public class ResultConstants {
     public static final int BASE_DESTROYED = 3;
     public static final int CAPTURE_LIMIT = 4;
     public static final int LAST_REASON = 5; // Decided by score too.
+
+    // How else Deadlocked ends one. The first two reasons are the same.
+    public static final int POINT_LIMIT = 4;
+    public static final int FLAG_LIMIT = 5;
+    public static final int NODE_LIMIT = 6;
+    public static final int HILL_LIMIT = 7;
+    public static final int LAST_ALIVE = 8;
+    public static final int LAST_PRESENT = 9; // Everybody else left.
+    public static final int TIME_OVER = 10;
+
+    // Deadlocked's rules in a result: what decides who wins.
+    public static final int RULE_TEAMS = 1;
+    public static final int RULE_SURVIVOR = 2; // The last one alive wins.
+    public static final int RULE_NODES = 4; // Conquest ends with most nodes held.
+    public static final int CONQUEST_STEP = 10; // Points one step of its limit is worth.
+    public static final int HILL_STEP = 30; // Seconds.
+
     public static final int NOBODY = -1; // The winner of a draw, or of a match without a final.
 
     // One match.
-    public static final int FIRST_MAP = 40;
-    public static final int LAST_MAP = 55;
     public static final int MAX_LIMIT = 255; // The score that ends it.
     public static final int MAX_TEAM_SCORE = 65_535;
     public static final int MAX_DURATION_MS = 21_600_000; // Six hours.
@@ -33,6 +48,11 @@ public class ResultConstants {
     public static final int MAX_CONSOLE_PLAYERS = 2; // Split screen.
     public static final int TEAMS = 2;
     public static final int DEATHMATCH_TEAMS = 8;
+    public static final int DEADLOCKED_TEAMS = 10;
+
+    // One player's counters: three shorts, then the mode's three columns.
+    public static final int ARSENAL_SCORE_BYTES = 9;
+    public static final int DEADLOCKED_SCORE_BYTES = 10;
 
     // How fast anybody can score: a start, then one more per interval.
     public static final int MAX_COUNTER = 32_767;
