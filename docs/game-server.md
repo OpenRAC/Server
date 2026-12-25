@@ -18,8 +18,8 @@ Session ids start at 1. A player can then prove a hub login with `ACCOUNT TOKEN`
 ## Parties
 
 A session belongs to one party at a time. Parties hold `MAX_PARTY_SIZE` (4) players, the host
-included, or what `FAMILY_PARTY_SIZES` gives their family, up to 24 (Up Your Arsenal's: 24, what
-OpenRAC's game holds; the disc's own limit was 8). A host may ask `CREATE` for fewer, never more, and never more than its own
+included, or what `FAMILY_PARTY_SIZES` gives their family, up to 24 (Up Your Arsenal's and
+Deadlocked's: 24, what OpenRAC's games hold; the discs' own limits were 8 and 10). A host may ask `CREATE` for fewer, never more, and never more than its own
 game's width. Players are game slots: a console with two local players says so in its `CREATE`,
 `JOIN` or `FIND` and fills two, so a full room is counted in players, not connections.
 
@@ -79,7 +79,8 @@ room's size that is not retired, and the host starts at 0.
 
 Each party belongs to its host's game family: the game's `openrac_api.world_family`, such as
 `rac1-60-1` (Ratchet & Clank 1, PAL and NTSC alike), `rac3-60-1` (Up Your Arsenal, PAL and NTSC-U
-alike; its games from before that name ask for `rac3-pal-1` or `rac3-ntsc-1`) or `rac2-pal-1` (each
+alike; its games from before that name ask for `rac3-pal-1` or `rac3-ntsc-1`), `rac4-60-1`
+(Deadlocked, both discs alike) or `rac2-pal-1` (each
 Going Commando disc is its own for now). `CREATE`, `FIND`, `LIST` and `JOIN` end with the asker's family, after their other
 fields, so shipped clients, which stop before it, still work: a request without one counts as
 `rac1-60-1` (`DEFAULT_FAMILY`), since every client from before families is a Ratchet & Clank 1 game.
@@ -96,10 +97,10 @@ other reason.
 - **`DATA`**: from a member, the server sends it to the host and ignores the target. From the host,
   target 0 sends it to every other member, and a session id sends it to that member only.
 - **`RELAY`**: any member may send to any other. Target 0 sends it to every other member, a session
-  id to that member only. It is for games whose players all talk to each other (Up Your Arsenal's
-  game rooms) and uses [TCP delivery](#relay-delivery).
+  id to that member only. It is for games whose players all talk to each other (the game
+  rooms of Up Your Arsenal and Deadlocked) and uses [TCP delivery](#relay-delivery).
 - **`RELAY_STATE`** uses the same peers, target, sender validation and relay limits.
-  Only negotiated RAC3 channel 9 movement can take this path. Each leg switches
+  Only negotiated channel 9 movement can take this path. Each leg switches
   independently between authenticated UDP and the TCP relay queue.
 - **`CHAT` and `CHAT2`** use the connection's session id. Party text reaches legacy
   clients through CHAT. The [chat extension](protocol.md#text-chat-and-player-cards)
@@ -111,8 +112,8 @@ other reason.
 ## Relay delivery
 
 The server stamps each relayed frame with its sender's id, keeps one sender's reliable frames in order to
-each receiver and never sends them outside the party. Up Your Arsenal validates
-[relay payloads](protocol.md#relay-payloads) against membership and ownership before
+each receiver and never sends them outside the party. Up Your Arsenal and Deadlocked
+validate relay payloads ([one](protocol.md#relay-payloads), [the other](deadlocked.md#relay-payloads)) against membership and ownership before
 delivery. Movement may be replaced. Other messages are reliable.
 
 - **Rates.** Only replaceable frames are dropped over the sender's relay rate. Reliable ones are
@@ -125,7 +126,7 @@ delivery. Movement may be replaced. Other messages are reliable.
   in the order it came. A receiver that lets `RELAY_BACKLOG_BYTES` pile up is closed.
 - **Authority.** Kinds only a host sends (room state, the wide settings and match end) are counted
   and logged when a member sends them, or dropped with `RELAY_AUTHORITY=enforce`.
-  Up Your Arsenal also enforces publisher authority at the party regardless of that setting.
+  Up Your Arsenal and Deadlocked also enforce publisher authority at the party regardless of that setting.
 
 ## Compatibility
 
@@ -133,9 +134,10 @@ A client that ends `HELLO` with [its details](protocol.md#hello-client-details) 
 the host of the party it asks for: a different relay protocol, or a room with more slots than its
 game shows, is refused with `INCOMPATIBLE` and what differs. A client that says nothing is protocol
 0, so older clients keep playing with each other, and not with newer builds that relay differently.
-Up Your Arsenal's PAL and NTSC-U discs share one family and both say width 24. An older build that
-says 8 or 16 makes rooms of that size and is kept out of wider ones, and one that says nothing counts
-as 8, the disc's own. Each party's family, size and the protocol, disc and build
+The PAL and NTSC-U discs of Up Your Arsenal share one family, as those of Deadlocked do, and say how
+many players the build holds. An older build that says 8 or 16 makes rooms of that size and is kept
+out of wider ones, and one that says nothing counts as the disc's own 8 or 10. Each party's family,
+size and the protocol, disc and build
 of each member are logged at create and join.
 
 ## Statistics
@@ -204,7 +206,7 @@ of the host's last `HOST_CHANGED` list who is there hosts, everyone is told with
 epoch grows by one at each change), and the old host stays as a member whose slot waits out the
 rest of its time: if it comes back, `INFO` tells it the host and epoch of the party it finds. A host
 that leaves on purpose is followed at once. When nobody on the host's list can follow, a party of
-a family in `HOST_ELECTION_FAMILIES` (Up Your Arsenal's, whose games can host again) goes to the
+a family in `HOST_ELECTION_FAMILIES` (the online games', which can host again) goes to the
 member in the lowest slot that is connected, not declining and not joining, the same choice on
 every console. A party of another family whose host named nobody, or with nobody left to follow,
 ends with `END`.

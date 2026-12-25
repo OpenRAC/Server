@@ -76,7 +76,7 @@ probe per 100 ms on a bound endpoint.
 - **Size**: a room packet may carry 0x600 bytes after its kind, any other frame
   `MAX_RELAY_LENGTH` (2,048) bytes. A larger one is dropped, never struck.
 - **Host kinds** from a member are counted and logged (`RELAY_AUTHORITY=log`), dropped with
-  `enforce`, or skipped by the generic check with `off`. Up Your Arsenal independently checks
+  `enforce`, or skipped by the generic check with `off`. The two online games independently check
   [all relay kinds](protocol.md#relay-payloads) before delivery.
 - **Slow receivers**: a connection whose outbound buffer passes `WRITE_HIGH_WATER` (256 KiB) gets
   only the last 16 movement samples per local player, and 256 of all together, until it is under `WRITE_LOW_WATER` (64 KiB) again; past

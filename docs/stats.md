@@ -1,6 +1,8 @@
-# RAC3 results and rankings
+# Results and rankings of the online games
 
-PAL and NTSC-U use `rac3-60-1`. The hub indexes signed matches from trusted
+Up Your Arsenal uses `rac3-60-1` and Deadlocked `rac4-60-1`, PAL and NTSC-U alike. Each has a ladder
+of its own under the policy below. What Deadlocked's results have of their own, and the rules its
+matches end by, is in [deadlocked.md](deadlocked.md#results). The hub indexes signed matches from trusted
 game servers. A direct or catalog login reads that server's local standings.
 [Packet 25](protocol.md#signed-rac3-results) defines the exact bytes, version
 negotiation, receipts and Medius layout. A signature identifies the issuing
@@ -26,7 +28,7 @@ player's console. A dishonest host can send false scores on both paths.
   claimed match time cannot prove when a compromised key signed it.
 - Use PostgreSQL for durable hub history. Flyway migration V20 creates
   `signed_results`, `verified_rankings`, `result_tombstones` and
-  `result_deletions`. The hub supports one writer. With no database the hub
+  `result_deletions`, and V72 gives the rankings their game. The hub supports one writer. With no database the hub
   keeps the same projection in memory for the process lifetime. Acknowledged
   history on an in-memory hub does not survive restart.
 - For read access use `Ingest.current().results()`, `rank`, `position` or
@@ -68,7 +70,7 @@ reliable channel 5 broadcast, including the wide-room companion.
   finish. Returning to staging, losing the party or ending on integrity
   failure preserves a checkpoint as a partial with no winner. Without a
   checkpoint or accepted final there is no signed record.
-- Reasons 1 and 5 use the retail timeout comparison. Deathmatch compares
+- In Up Your Arsenal reasons 1 and 5 use the retail timeout comparison. Deathmatch compares
   kills minus suicides, then fewer deaths, by present side. Capture the flag
   compares captures. A tie or siege timeout is a draw. Reasons 2, 3 and 4
   require the corresponding frag target, siege victory or capture target.
@@ -80,7 +82,7 @@ reliable channel 5 broadcast, including the wide-room companion.
 
 ## Ranking policy
 
-Replay in ascending end time, then Java UUID order. A late upload triggers
+Each game is ranked from its own matches alone. Replay in ascending end time, then Java UUID order. A late upload triggers
 a sorted rebuild. The hub also rechecks signatures and policy on rebuild.
 Each account with at least ten seconds of play contributes its measured time
 and recorded kills, deaths and suicides. It earns a completed game only on a

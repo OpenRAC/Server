@@ -162,7 +162,8 @@ services/api/        :api, com.openrac.api
 services/server/     :server, com.openrac.server
   controllers/         parties, sessions, chat, moderation, menus and the link to the hub
   game/                one package per subject: party, session, chat, voice, relay, match, integrity,
-                       moderation, modset, fairplay, ui, and rac3 for Up Your Arsenal's own packets
+                       moderation, modset, fairplay, ui, room for what the online
+                       games' relays share, and rac3 and rac4 for each game's own packets
   net/packets/         PacketRouter, game/in/ (players') and hub/in/ (the hub's)
   net/                 the listeners: game TCP and UDP, the mod store, discovery
   resources/ui/        the built-in menu descriptions

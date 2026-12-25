@@ -1,6 +1,6 @@
 # Lobby screens
 
-A game server decides what Up Your Arsenal's online menus say and offer on it: the message of the
+A game server decides what the online menus of Up Your Arsenal and Deadlocked say and offer on it: the message of the
 day, the announcements, the largest room, **pages of its own**, and which commands the online menu
 leaves out. The game draws the pages in its own look. The host writes them as JSON, or has a program
 of their own answer players ([below](#your-own-program)).
@@ -10,7 +10,7 @@ The packets are in [protocol.md](protocol.md#ui-opcodes). A description is at mo
 
 ## A page in five minutes
 
-Put this in `ui/rac3.json` (`UI_DIRECTORY`) and restart the server:
+Put this in `ui/rac3.json`, or `ui/rac4.json` for Deadlocked (`UI_DIRECTORY`), and restart the server:
 
 ```json
 {
@@ -54,7 +54,7 @@ what is wrong with one it refuses and where: `page vote: item 2: invalid or repe
 - `text.motd` comes first, then each of `text.announcements` (at most 8 of 512 bytes).
 - A game from before the pages gets the name, the limits and the texts of a schema 3 file alone.
 
-The built-in description (`services/server/src/main/resources/ui/rac3.json`) only has
+The built-in description (`rac3.json` and `rac4.json` in `services/server/src/main/resources/ui/`) only has
 announcements.
 
 ## Where a description comes from

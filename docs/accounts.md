@@ -75,7 +75,8 @@ players whose profile or matches the viewer cannot see. A hidden match with no
 visible players returns 404. Only listed public players contribute to player
 and clan boards. Ranks are computed before filtering by name or tag.
 The only season is `all`. Boards use verified results when present, otherwise
-the hub's RAC3 scoreboards. Memory mode retains up to 1,000 such games.
+the hub's own scoreboards. Each online game has
+[boards of its own](deadlocked.md#ladders). Memory mode retains up to 1,000 such games.
 Website friendship changes are local home operations. They create no portable
 device signatures. Social actions and installation listings need a bound key.
 

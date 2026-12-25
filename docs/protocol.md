@@ -461,7 +461,7 @@ launch shows their names locally and sends no HELLO.
 
 ### Game data check
 
-Only members advertising client bit 4 (16) in family `rac3-60-1` receive packet 15 challenges.
+Only members advertising client bit 4 (16) in family `rac3-60-1` or `rac4-60-1` receive packet 15 challenges.
 The server starts a match generation on the transition to STARTED, clears it on
 STAGING and sends an initial challenge while the map loads. The game replies on
 the game link when the map and heroes are ready. The first check holds the map
@@ -552,8 +552,9 @@ the same match. Neither the server nor the game applies a penalty for a flag.
 
 ## Relay payloads
 
-For `rac3-60-1`, `rac3-pal-1` and `rac3-ntsc-1` the server checks the whole
-message against its party before forwarding. Older envelopes remain valid. Other families
+This is Up Your Arsenal's side (`rac3-60-1`, `rac3-pal-1` and `rac3-ntsc-1`). Deadlocked's messages
+are in [deadlocked.md](deadlocked.md#relay-payloads). The server checks the whole message against its
+party before forwarding. Older envelopes remain valid. Other families
 keep their own opaque bodies. The first byte is the relay kind.
 
 | Kind | Name | Delivery |
@@ -1126,7 +1127,8 @@ follow the opcode, without padding.
 | 4 ACK | player or hub → sender | receipt u8, exact trailing signature of the delivered envelope (64 bytes) |
 | 5 INDEX | hub or game server → client | schema u8 (1), verified ladder reads available |
 
-An observation holds width u8, reason u8, objective winner i32, blue and red
+[Deadlocked's observations and envelopes](deadlocked.md#results) differ. In Up Your Arsenal's an
+observation holds width u8, reason u8, objective winner i32, blue and red
 captures u16 each, then exactly one score per game slot in ascending order.
 A score is kills, deaths and suicides as three u16 values followed by three
 mode-specific u8 values. Width is at least eight, including empty slots.
@@ -1197,7 +1199,7 @@ fails closed if the connection lacks either negotiation or TLS.
 
 All fields below follow the PARTY opcode. Integers are big-endian. Strings have
 a signed 16-bit UTF-8 byte length, with -1 for empty. `schema` is u8 1. `game`
-means schema, family string `rac3-60-1`, local player count u8 (1 or 2).
+means schema, family string (`rac3-60-1` or `rac4-60-1`, that of the client's own game), local player count u8 (1 or 2).
 `keys` means u8 count up to 64, followed by that many distinct 64-character
 lowercase public key strings. Passwords are strings of up to 32 bytes.
 Private lists and passwords travel directly to the region over TLS. Neither

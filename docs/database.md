@@ -106,6 +106,10 @@ V70 adds `result_weights`. Each new signed match can have one mask of
 young opponents. Deleting the match deletes the mask. Older results keep
 their [original scoring rules](stats.md).
 
+V72 gives `verified_rankings` a `family`, part of its key, so that each online
+game has a ladder. The migration drops the rows, which the hub writes again from
+`signed_results` when it starts.
+
 ### Upgrading from either V69
 
 The sequence after V68 is `V69__idle_reservations.sql`, then

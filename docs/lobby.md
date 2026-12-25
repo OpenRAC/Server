@@ -2,9 +2,11 @@
 
 ## Configuration and privacy
 
-`LOBBY_ROOMS` sets the comma-separated names in order. The default is Cities, Siege, CTF,
-Deathmatch, New players, Clans, Trading, English, Deutsch, Español, Français, Italiano,
-Polski and Late night. Blank, duplicate and invalid names are skipped. Each name fits
+Each online game has rooms of its own, as its players cannot join the other game's parties.
+`LOBBY_ROOMS` sets the comma-separated names of Up Your Arsenal's in order. The default is Cities,
+Siege, CTF, Deathmatch, New players, Clans, Trading, English, Deutsch, Español, Français, Italiano,
+Polski and Late night. `DEADLOCKED_LOBBY_ROOMS` sets [Deadlocked's](deadlocked.md): DreadZone,
+Conquest, CTF, Deathmatch, King of the Hill, Juggernaut, then the same ones from New players on. Blank, duplicate and invalid names are skipped. Each name fits
 48 UTF-8 bytes. The fallback is Cities. Each room holds 64 players. When all are full,
 the server opens a numbered lobby up to a total of 32 rooms.
 

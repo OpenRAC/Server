@@ -1,0 +1,127 @@
+# Deadlocked
+
+Ratchet: Deadlocked plays online the way Up Your Arsenal does: the same logins, parties, relay,
+chat, voice, friends, clans and signed results. This file has what is different. Its PAL and NTSC-U
+discs share the family `rac4-60-1`, and its games call themselves `rac4-online-1`.
+
+## What the games share and what they keep apart
+
+| Both games together | Each game by itself |
+|---|---|
+| accounts, player keys, names and staff | parties, the party list, Quick Match and reservations |
+| friends, blocks, clans and their inboxes | lobby rooms and their chat (`LOBBY_ROOMS`, `DEADLOCKED_LOBBY_ROOMS`) |
+| sanctions, reports and trust | invitations inside the game, and the players it lists |
+| relay limits, movement over UDP, voice, resuming | menus (`rac3.json`, `rac4.json`) |
+| the store of signed results | the verified ladder, the website's boards and totals |
+
+The server knows a client's game by the version in its HELLO, up to the first dash. A version that
+names neither game counts as Up Your Arsenal's, as before.
+
+[Custom maps](custom-maps.md) are offered to Up Your Arsenal alone: a map file names the disc's map
+it stands on by that game's numbers.
+
+## Maps and modes
+
+| Map | Name | Map | Name |
+|---:|---|---:|---|
+| 41 | Battledome Tower | 48 | Mining Facility |
+| 42 | Catacrom Graveyard | 50 | Torval Ruins |
+| 44 | Sarathos Swamp | 51 | Tempus Station |
+| 45 | Dark Cathedral | 53 | Maraxus Prison |
+| 46 | Temple of Shaar | 54 | Ghost Station |
+| 47 | Valix Lighthouse | | |
+
+The split-screen program of a map is its number plus 20. The modes are Conquest 0, Capture the Flag
+1, Deathmatch 2, King of the Hill 3 and Juggernaut 4. The first two always have teams, Juggernaut
+never has, and the other two have them when the host's rules say so.
+
+## Players of a room
+
+A party holds up to 24 (`FAMILY_PARTY_SIZES`). A game says in its HELLO how many it can hold and is
+refused by wider rooms, so builds that hold the disc's ten play among themselves.
+
+The game's own tables have ten rows. In a room of more than ten the host sends the others ahead of
+them: relay kind 4 for the settings and kind 5 for the match's scores, each half right before its
+own. A room of ten or fewer uses neither.
+
+## Relay payloads
+
+The kinds and envelopes are [Up Your Arsenal's](protocol.md#relay-payloads), but for kinds 6 and 7,
+which Deadlocked does not use. Sizes below exclude the class and the channel. Offsets are the
+game's, from its first byte. Everything in a message is little-endian.
+
+| Channel | Bytes | Checks |
+|---|---|---|
+| 0, 10 | 28, 32 | the sender holds the slot in byte 0 |
+| 1 | 28 | every id names a player of the room; a mine's (kind 14) also its owner |
+| 2 | 3 | |
+| 3 | 24, or 18 with bit 2 of byte 0 | a vehicle's id |
+| 4 | 24 | weapon, text and line exist, and the sender holds the victim in byte 2 |
+| 5 | 1256 | host only |
+| 9 | 24 + 8 + packed pad, 17 more with the extension | the sender holds the local player |
+| 11 | 8 | |
+| 12 | 12 + the count in bits 4 to 9 of its first word | the object's creator can be in the room |
+| 13 | 52 | shooter and target hold their slots; sent to the target's console only |
+| 14, 15 | 40, 16 | the sender holds the shooter; the pushed player is in the room |
+| 16, 17 | 1 | a player or 255; 17 is the host's |
+| 19 | 88 | to the host only, for as many players as the sender registered |
+| 20 | 32 | slot and state in range; a member speaks for its own slot, the host for all |
+| 21 | 248 | host only, answers 1 to 7 |
+| 22 | 4 | 0 or 1 |
+| 23 | 88 | host only, the rules of the match |
+| other | | refused |
+
+Channels 0 to 18 are refused until the settings name a map, except 5.
+
+Net objects are kind 2 with four 32-bit words (id, type, owner, creator) and the record: 192 bytes
+for a player, with the slot at +0x54, and 452 for the settings. An id's high half is its creator's
+client number plus one. A new host takes the settings over with their old id and creator.
+
+Kind 4 is the settings' id and 14 rows, a column at a time: names of 16 bytes, clans of 8, then
+skin, team, client and state of one byte each and the two rank floats. Kind 5 is the room's width,
+then every score table of channel 5 for the players past the tenth.
+
+Rooms are listed with an advert of 126 bytes that holds the rules at +38. The rules on channel 23
+replace the advert's from then on.
+
+## Results
+
+START, CHECKPOINT and FINAL are the [same packets](protocol.md#signed-rac3-results) with another
+observation. Its numbers are big-endian like the rest of the packet:
+
+| Field | Type |
+|---|---|
+| width | u8, as START gave it: at least 10 |
+| reason | u8, 0 in a checkpoint |
+| winner | i32: the broadcast's winning team (+0x2C), or its winning player (+0x30) when everybody plays alone; −1 in a checkpoint |
+| team scores | ten u16 |
+| for each slot | kills, deaths and suicides u16, captures and saves u8, objective u16 |
+
+The objective is Conquest's points, or the whole seconds on the hill or as the Juggernaut. The
+fraction is cut off. The server compares every row with the host's own broadcast on channel 5 whose
+event byte (+0x0C) is 0x82, and the team scores where the broadcast has them, in Conquest.
+
+| Reason | The match ended because |
+|---:|---|
+| 1, 10 | the time was up; the higher score wins and a tie has no winner |
+| 2 | somebody reached the frag limit |
+| 4, 6 | a team reached Conquest's points, or its nodes |
+| 5 | a team reached the capture limit |
+| 7 | somebody held the hill long enough |
+| 8 | one side was left alive |
+| 9 | one side was left in the match |
+
+A signed Deadlocked match has schema 2. It is [schema 1](protocol.md#signed_result-schema-1) with
+the family `rac4-60-1`, ten team scores of u16 instead of two, and rows of 10 bytes as above. Schema
+1 is unchanged, byte for byte. The hub still announces schema 1, which older servers compare
+exactly.
+
+Update the hub before the game servers. An older hub cannot read schema 2, and Deadlocked's matches
+wait on their game servers until it can.
+
+## Ladders
+
+The hub keeps one [verified ladder](stats.md#ranking-policy) per game under the same policy. A
+client's STATS requests name their family and get that game's ladder. The website reads Deadlocked's
+boards with `?game=rac4`: `overall`, `ctf`, `deathmatch`, `conquest`, `king_of_the_hill`,
+`juggernaut` and `clans`. Without `game` it means Up Your Arsenal, as before.

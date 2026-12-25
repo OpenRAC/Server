@@ -50,7 +50,8 @@ The hub and game server each log their certificate and Ed25519 public key finger
 | `REGION` | `LOCAL` | game server | The region's code, from the [list below](#region-codes). An unknown code stops the server with an error. Clients turn it into a name ("United States") |
 | `SERVER_DESCRIPTION` | empty | game server | Public description, up to 192 printable UTF-8 bytes |
 | `SERVER_MODES` | `7` | game server | Advertised modes, add Siege 1, CTF 2 and Deathmatch 4 |
-| `LOBBY_ROOMS` | [14 names](lobby.md) | game server | Comma-separated public room names, up to 32 rooms of 64 players |
+| `LOBBY_ROOMS` | [14 names](lobby.md) | game server | Comma-separated public room names for Up Your Arsenal, up to 32 rooms of 64 players |
+| `DEADLOCKED_LOBBY_ROOMS` | [16 names](lobby.md) | game server | The same for Deadlocked, whose players have rooms of their own |
 | `SERVER_NAME` | empty | game server | The name clients show with the region, such as `Thyrannosis USA`: up to 32 printable ASCII characters (spaces allowed). Empty: clients show the region alone. Anything else stops the server with an error |
 | `REGION_NAME` | unset | game server | Deprecated, read for this release only: while `REGION` is `LOCAL`, a `REGION_NAME` holding a code stands in for it, with a warning. A free-text name (`Europe`) stops the server; set `REGION` instead |
 | `REGION_HOST` | empty | game server | The address players reach this server on. Empty: see [hub.md](hub.md#addresses) |
@@ -138,11 +139,11 @@ Logging is coloured and levelled.
 | Setting | Default | Read by | Meaning |
 |---|---|---|---|
 | `MAX_PARTY_SIZE` | `4` | game server | Players per party, the host included |
-| `FAMILY_PARTY_SIZES` | `rac3-60-1:24,rac3-pal-1:24,rac3-ntsc-1:24` | game server | Families whose games hold another number of players: `family:size`, comma separated, up to 24. Up Your Arsenal's 24 is what OpenRAC's game holds; an older build that holds fewer makes smaller rooms and is refused by larger ones |
+| `FAMILY_PARTY_SIZES` | `rac3-60-1:24,rac3-pal-1:24,rac3-ntsc-1:24,rac4-60-1:24` | game server | Families whose games hold another number of players: `family:size`, comma separated, up to 24. 24 is what OpenRAC's games hold; an older build that holds fewer makes smaller rooms and is refused by larger ones |
 | `MAX_DESCRIPTION_LENGTH` | `48` | game server | Characters in a party description |
 | `MAX_LISTED_PARTIES` | `32` | game server | Parties one `LIST` or `LIST2` answer carries, capped at 32 |
 | `MAX_ADVERT_LENGTH` | `512` | game server | Bytes of the advert a host may list its party with |
-| `HOST_ELECTION_FAMILIES` | `rac3-60-1,rac3-pal-1,rac3-ntsc-1` | game server | Families whose parties go on when the host leaves without naming a successor: the member in the lowest slot hosts. Others end with `END` |
+| `HOST_ELECTION_FAMILIES` | `rac3-60-1,rac3-pal-1,rac3-ntsc-1,rac4-60-1` | game server | Families whose parties go on when the host leaves without naming a successor: the member in the lowest slot hosts. Others end with `END` |
 
 ## Lobby screens
 
@@ -189,7 +190,7 @@ What these limits do is in [limits.md](limits.md).
 | `STATE_REPEATS` | `true` | game server | Repeat movement over UDP until it is [confirmed](protocol.md#repeated-movement), for clients that can |
 | `STATE_COMPACT` | `true` | game server | Offer [short movement](protocol.md#short-movement), where each player names the ones that matter to it |
 | `FAIRPLAY_AFK` | `false` | game server | Record an idle flag after two minutes of uninterrupted neutral summaries and accepted movement. No automatic removal. |
-| `RELAY_AUTHORITY` | `log` | game server | Generic host-kind policy, `log`, `enforce` or `off`. Up Your Arsenal always validates authority |
+| `RELAY_AUTHORITY` | `log` | game server | Generic host-kind policy, `log`, `enforce` or `off`. Up Your Arsenal and Deadlocked always validate authority |
 | `WRITE_LOW_WATER`, `WRITE_HIGH_WATER` | `65536`, `262144` | game server | A connection's outbound buffer: past high, it only gets the latest movement until under low |
 | `RELAY_BACKLOG_BYTES` | `8388608` | game server | Relay bytes queued for a connection that does not read, past which it is closed |
 | `DROP_LOG_SECONDS` | `5` | game server | Seconds between drop lines per session |

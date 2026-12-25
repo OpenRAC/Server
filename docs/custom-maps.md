@@ -1,6 +1,6 @@
 # Custom maps
 
-A game server can offer maps that players made for Up Your Arsenal's online mode. Players pick one
+A game server can offer maps that players made for Up Your Arsenal's online mode. Deadlocked has none yet. Players pick one
 when they create a game, and everybody else downloads it in the room.
 
 ## How to turn them on

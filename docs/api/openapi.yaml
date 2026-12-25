@@ -2272,6 +2272,15 @@ paths:
         required: true
         schema:
           $ref: '#/components/schemas/PositiveId'
+      - name: game
+        in: query
+        required: false
+        description: The online game. Without it, Up Your Arsenal.
+        schema:
+          type: string
+          enum:
+          - rac3
+          - rac4
       responses:
         '200':
           description: Successful request
@@ -3343,7 +3352,7 @@ paths:
       operationId: webBoard
       tags:
       - Website
-      summary: Paged standings by points. All-time only. Search name or tag.
+      summary: Paged standings by points. All-time only. Search name or tag. A board the game does not have is INVALID_INPUT.
       security: []
       parameters:
       - name: board
@@ -3356,6 +3365,9 @@ paths:
           - siege
           - ctf
           - deathmatch
+          - conquest
+          - king_of_the_hill
+          - juggernaut
           - clans
       - $ref: '#/components/parameters/Cursor'
       - $ref: '#/components/parameters/Limit'
@@ -3372,6 +3384,15 @@ paths:
           type: string
           enum:
           - all
+      - name: game
+        in: query
+        required: false
+        description: The online game. Without it, Up Your Arsenal.
+        schema:
+          type: string
+          enum:
+          - rac3
+          - rac4
       responses:
         '200':
           description: Successful request
@@ -3723,7 +3744,7 @@ components:
         endedAt: {type: string, format: date-time}
         verified: {type: boolean}
         complete: {type: boolean}
-        game: {type: string, enum: [rac3-60-1]}
+        game: {type: string, enum: [rac3-60-1, rac4-60-1]}
         startedAt: {type: string, format: date-time}
         map: {type: integer}
         mode: {type: integer}
@@ -3740,13 +3761,13 @@ components:
         endedAt: {type: string, format: date-time}
         verified: {type: boolean}
         complete: {type: boolean}
-        game: {type: string, enum: [rac3-60-1]}
+        game: {type: string, enum: [rac3-60-1, rac4-60-1]}
         startedAt: {type: string, format: date-time}
         map: {type: integer}
         mode: {type: integer}
         winner: {type: integer}
         players: {type: integer, minimum: 0}
-        schema: {type: integer, enum: [1]}
+        schema: {type: integer, enum: [1, 2]}
         signature: {type: string, pattern: '^[a-f0-9]{128}$'}
         rules: {type: integer}
         individual: {type: boolean}
@@ -3754,6 +3775,7 @@ components:
         reason: {type: integer}
         blue: {type: integer}
         red: {type: integer}
+        teams: {type: array, items: {type: integer, minimum: 0}, description: "Every team's score, blue and red first."}
         hosts: {type: array, items: {$ref: '#/components/schemas/ResultHost'}}
         roster: {type: array, items: {$ref: '#/components/schemas/ResultRow'}}
         receipts: {$ref: '#/components/schemas/ResultReceiptPage'}
@@ -6477,11 +6499,37 @@ components:
           $ref: '#/components/schemas/WebScore'
         deathmatch:
           $ref: '#/components/schemas/WebScore'
+        deadlocked:
+          $ref: '#/components/schemas/WebDeadlockedStats'
       required:
       - overall
       - siege
       - ctf
       - deathmatch
+      - deadlocked
+    WebDeadlockedStats:
+      type: object
+      additionalProperties: false
+      properties:
+        overall:
+          $ref: '#/components/schemas/WebScore'
+        conquest:
+          $ref: '#/components/schemas/WebScore'
+        ctf:
+          $ref: '#/components/schemas/WebScore'
+        deathmatch:
+          $ref: '#/components/schemas/WebScore'
+        kingOfTheHill:
+          $ref: '#/components/schemas/WebScore'
+        juggernaut:
+          $ref: '#/components/schemas/WebScore'
+      required:
+      - overall
+      - conquest
+      - ctf
+      - deathmatch
+      - kingOfTheHill
+      - juggernaut
     WebParticipant:
       type: object
       additionalProperties: false
@@ -6523,6 +6571,11 @@ components:
       properties:
         id:
           type: string
+        game:
+          type: string
+          enum:
+          - rac3
+          - rac4
         endedAt:
           type: string
           format: date-time
@@ -6545,6 +6598,7 @@ components:
             $ref: '#/components/schemas/WebParticipant'
       required:
       - id
+      - game
       - endedAt
       - map
       - mapName

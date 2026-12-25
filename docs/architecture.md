@@ -17,8 +17,8 @@ A network consists of clients (the games), a hub, game servers and, for the webs
   (`OPENRAC_SERVER`, host and port), by default `hub.openrac.dev:7177`.
 
 This follows the online games' own split: an authentication server with a list of lobby servers,
-then the lobby and the games of the one chosen. Up Your Arsenal's login maps onto the hub's
-accounts, and its city select onto the list (one city per listed server, named by its region).
+then the lobby and the games of the one chosen. The login of Up Your Arsenal and
+Deadlocked maps onto the hub's accounts, and their city select onto the list (one city per listed server, named by its region).
 
 ```mermaid
 flowchart LR
