@@ -12,8 +12,10 @@ import com.openrac.common.utils.Clock;
 import com.openrac.server.SessionTestCase;
 import com.openrac.server.controllers.PartyController;
 import com.openrac.server.controllers.ReservationController;
+import com.openrac.server.game.maps.MapFiles;
 import com.openrac.server.game.session.Session;
 
+import java.util.Arrays;
 import java.util.UUID;
 
 /**
@@ -45,6 +47,30 @@ class PartyListingTests extends SessionTestCase {
             changed++;
         }
         Assertions.assertEquals(1, changed);
+    }
+
+    @Test
+    @DisplayName("Only a viewer with an offer reads the room's map at the end of the row")
+    void testCustomMap() {
+        Session host = open(), viewer = open(), old = open();
+        PartyController.create(host, "game", FAMILY, 1, 8);
+        Party party = host.getParty();
+        byte[] before = PartyListing.serialize(party, viewer, 1, 0).toByteArray();
+
+        // The bit alone changes nothing on a server without the option.
+        viewer.getClient().setExtensions(CapabilityConstants.EXT_FILTERS | CapabilityConstants.EXT_MAPS);
+        Assertions.assertArrayEquals(before, PartyListing.serialize(party, viewer, 1, 0).toByteArray());
+
+        viewer.getClient().getMaps().open();
+        byte[] disc = PartyListing.serialize(party, viewer, 1, 0).toByteArray();
+        Assertions.assertArrayEquals(Arrays.copyOf(before, before.length + 2), disc);
+
+        party.getSettings().getMap().setMap(MapFiles.createMap(0x1234, 41, "Docks", 16));
+        byte[] custom = PartyListing.serialize(party, viewer, 1, 0).toByteArray();
+        Assertions.assertEquals(disc.length, custom.length);
+        Assertions.assertEquals(0x12, custom[custom.length - 2]);
+        Assertions.assertEquals(0x34, custom[custom.length - 1]);
+        Assertions.assertArrayEquals(before, PartyListing.serialize(party, old, 1, 0).toByteArray());
     }
 
     @Test

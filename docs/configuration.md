@@ -165,6 +165,14 @@ Logging is coloured and levelled.
 | `MODSET_GETS_PER_MINUTE` | `60` | game server | Fetches per address |
 | `HTTP_TIMEOUT_SECONDS` | `10` | game server | Seconds a request has to arrive whole |
 
+## Custom maps
+
+How to turn them on is in [custom-maps.md](custom-maps.md).
+
+| Setting | Default | Read by | Meaning |
+|---|---|---|---|
+| `CUSTOM_MAPS` | `false` | game server | `true` offers maps that players made. `false` changes nothing for any game |
+
 ## Limits
 
 What these limits do is in [limits.md](limits.md).

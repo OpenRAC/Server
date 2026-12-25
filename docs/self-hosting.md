@@ -118,6 +118,8 @@ and mounts the hub's public certificate read-only in the game server. Leave the 
 `TLS_DIRECTORY` with these mounts. To use your own pair, bind-mount the certificate directory
 read-only in both services and set `TLS_CERT` and `TLS_KEY` to their container paths.
 
+Custom maps go into the folder `maps` beside `docker-compose.yml`, see [custom maps](custom-maps.md).
+
 ### One container per service
 
 Without Compose, the default command runs `server.jar`:

@@ -36,6 +36,7 @@ Each connection has a rate per packet kind: a short burst, then a steady rate.
 | Relayed movement (`RELAY`, [replaceable](protocol.md#relay-payloads)) | 600 | 300 | `RELAY_BURST`, `RELAY_PER_SECOND` |
 | Clock requests (`TIME`) | 5 | 2 | `TIME_BURST`, `TIME_PER_SECOND` |
 | Lobby screen requests (`UI`) | 5 | 1 | `UI_BURST`, `UI_PER_SECOND` |
+| Custom maps (`MAPS`) | 10 | 3 | Room map and progress |
 
 [Room switches, invitations and probes](lobby.md) have additional session limits.
 All join paths share a 750 ms interval for a verified identity. A lobby holds
@@ -79,6 +80,23 @@ UDP never closes a session.
 The hub and game close connections that have not said hello within
 `HELLO_TIMEOUT_SECONDS` (10). [Password lockouts](game-moderation.md#authority-and-admission)
 apply across room and server joins, including reconnects.
+
+### Map downloads
+
+[Custom maps](custom-maps.md) are downloaded over connections of their own, which count toward
+`MAX_CONNECTIONS_PER_ADDRESS`.
+
+- **At once**: 8 in all, 4 per address (an IPv6 /64 is one), 1 per player. Over it a download
+  is told to come back later. A player's new download ends its old one.
+- **Rate**: all downloads share 4 MiB per second, in turns of 32 KiB.
+- **Per player**: 96 MiB, then 32 MiB more every 10 minutes.
+- **Slow players**: the server queues at most `WRITE_HIGH_WATER` for one download. One that takes less
+  than about 10 KiB a second for 30 to 40 seconds, or runs for 10 minutes, is closed. The game goes on
+  from where it was.
+- **Files**: 64 maps of up to 32 MiB each. Together they take at most 256 MiB of
+  memory, or a quarter of what Java may use if that is less.
+- **From openrac.dev/mods**: a look every 10 minutes, 16 MiB for the list, 2 minutes for one file, and
+  at most half of the memory above.
 
 ## The hub
 

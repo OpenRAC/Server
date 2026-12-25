@@ -316,6 +316,30 @@ public final class Opcodes {
     }
 
     /**
+     * Opcodes of the MAPS packet: a server's custom maps and how players get them.
+     */
+
+    public enum Maps {
+        OFFER, // Server lists its maps and gives the ticket to download them.
+        ROOM_MAP, // Host picks the room's map; members hear which it is.
+        PROGRESS, // Client says how far it is with the room's map.
+        MEMBER, // Server passes that on to the other members.
+        GET, // First and only frame of a download's own connection.
+        DATA, // A piece of the file.
+        REFUSED; // Why there is no download, before the server closes.
+
+        /**
+         * Resolves a maps opcode from its byte.
+         * @param id The opcode byte read from the wire.
+         * @return The matching opcode, or null if the byte is out of range.
+         */
+
+        public static Maps get(int id) {
+            return EnumUtils.get(values(), id);
+        }
+    }
+
+    /**
      * What a client asks in an INVITE packet.
      */
 

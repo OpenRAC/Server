@@ -32,7 +32,7 @@ class PacketRouterTests {
     private static final Set<Packets> FROM_PLAYERS = EnumSet.of(Packets.HELLO, Packets.PARTY, Packets.CHAT, Packets.DATA, Packets.RELAY,
             Packets.ACCOUNT, Packets.TIME, Packets.UI, Packets.INTEGRITY, Packets.STATUS, Packets.CHAT2, Packets.CARD, Packets.RELAY_STATE,
             Packets.PING, Packets.RESULTS, Packets.STATS, Packets.ROOMS, Packets.WHISPER, Packets.GAME_ADMIN,
-            Packets.INVITE, Packets.REPORT);
+            Packets.INVITE, Packets.REPORT, Packets.MAPS);
     private static final Set<Packets> FROM_HUB = EnumSet.of(Packets.HUB, Packets.ERROR, Packets.ADMIN, Packets.RESULTS);
 
     @Nested
@@ -55,10 +55,10 @@ class PacketRouterTests {
     @DisplayName("Strict Tests")
     class StrictTests {
         @Test
-        @DisplayName("Only the greeting and discovery are taken before login")
+        @DisplayName("Only the greeting, discovery and map downloads are taken before login")
         void testStrict() {
             for (Packets packet : FROM_PLAYERS)
-                Assertions.assertEquals(packet != Packets.HELLO && packet != Packets.STATUS, PacketRouter.getGame(packet).isStrict(), packet.name());
+                Assertions.assertEquals(packet != Packets.HELLO && packet != Packets.STATUS && packet != Packets.MAPS, PacketRouter.getGame(packet).isStrict(), packet.name());
         }
 
         @Test

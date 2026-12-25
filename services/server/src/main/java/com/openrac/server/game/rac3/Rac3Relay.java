@@ -229,6 +229,8 @@ public final class Rac3Relay {
     private boolean applySettings(Rac3Message message, WideHalves waiting, int target) {
         // The revision never moves back, or an old copy would win.
         if (!settings.canFollow(message)) return false;
+        // A custom map plays in the place of its base map.
+        if (!party.getSettings().getMap().fits(GameSettings.readMap(message))) return false;
         // A settings id may not reuse a player's id.
         if (seats.hasPlayer(message.getNetworkInt(0))) return false;
         // A wide party sends its second half first.

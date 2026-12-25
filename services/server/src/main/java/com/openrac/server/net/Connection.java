@@ -9,9 +9,11 @@ import com.openrac.common.system.constants.AccountConstants;
 import com.openrac.common.utils.logger.Log;
 import com.openrac.common.utils.logger.LogThrottle;
 import com.openrac.server.controllers.SessionController;
+import com.openrac.server.game.maps.MapDownload;
 import com.openrac.server.game.session.Session;
 import com.openrac.server.system.constants.ChatConstants;
 import com.openrac.server.system.constants.ConnectionConstants;
+import com.openrac.server.system.constants.MapConstants;
 import com.openrac.server.system.constants.MarkerConstants;
 import com.openrac.server.system.constants.PartyConstants;
 import com.openrac.server.system.constants.RelayConstants;
@@ -37,6 +39,7 @@ public class Connection {
     private final RateLimit dataLimit = new RateLimit(RelayConstants.DATA_BURST, RelayConstants.DATA_PER_SECOND);
     private final RateLimit timeLimit = new RateLimit(ConnectionConstants.TIME_BURST, ConnectionConstants.TIME_PER_SECOND);
     private final RateLimit statsLimit = new RateLimit(AccountConstants.ACCOUNT_REQUEST_BURST, AccountConstants.ACCOUNT_REQUEST_PER_SECOND);
+    private final RateLimit mapLimit = new RateLimit(MapConstants.REQUEST_BURST, MapConstants.REQUESTS_PER_SECOND);
     private final RateLimit uiLimit = new RateLimit(UiConstants.UI_BURST, UiConstants.UI_PER_SECOND);
 
     private final RateLimit strikeLimit = new RateLimit(ConnectionConstants.STRIKE_BURST, ConnectionConstants.STRIKES_FORGIVEN_PER_SECOND);
@@ -44,6 +47,7 @@ public class Connection {
 
     private Session session; // Null until the client says hello.
     private InetAddress address; // Set while the connection counts against its address.
+    private MapDownload download; // Null on every connection that sends no map file.
 
     /**
      * Wraps a connection.
@@ -205,6 +209,22 @@ public class Connection {
     }
 
     /**
+     * @return The bucket for a room's map and the progress with it.
+     */
+
+    public RateLimit getMapLimit() {
+        return mapLimit;
+    }
+
+    /**
+     * @return The map file going out on this connection, or null.
+     */
+
+    public MapDownload getDownload() {
+        return download;
+    }
+
+    /**
      * @param session The session this connection now speaks for.
      */
 
@@ -218,5 +238,13 @@ public class Connection {
 
     public void setAddress(InetAddress address) {
         this.address = address;
+    }
+
+    /**
+     * @param download The map file going out on this connection.
+     */
+
+    public void setDownload(MapDownload download) {
+        this.download = download;
     }
 }

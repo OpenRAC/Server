@@ -27,11 +27,13 @@ import com.openrac.common.net.packets.out.DataPacket;
 import com.openrac.common.net.packets.out.ErrorPacket;
 import com.openrac.common.net.packets.out.HelloPacket;
 import com.openrac.common.net.packets.out.HubPacket;
+import com.openrac.common.net.packets.out.MapsPacket;
 import com.openrac.common.net.packets.out.PartyPacket;
 import com.openrac.common.net.packets.out.RegisterPacket;
 import com.openrac.common.net.packets.out.ServersPacket;
 import com.openrac.common.net.packets.out.TimePacket;
 import com.openrac.common.net.packets.out.UdpPacket;
+import com.openrac.common.net.packets.values.MapRefusal;
 import com.openrac.common.system.constants.CapabilityConstants;
 import com.openrac.common.system.constants.MenuConstants;
 import com.openrac.common.system.constants.NetworkConstants;
@@ -39,6 +41,7 @@ import com.openrac.common.system.constants.ResultConstants;
 import com.openrac.common.system.constants.RoomConstants;
 
 import java.nio.ByteBuffer;
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -146,6 +149,24 @@ public class PacketCodecTests {
             Assertions.assertEquals("[GET, DESCRIPTION, ACTION, NOTICE]", java.util.Arrays.toString(Opcodes.Ui.values()));
             Assertions.assertEquals("[KICK, MUTE_CHAT, MUTE_VOICE, BAN_KEY, BAN_DEVICE, BAN_PREFIX, REPORT, GRANT, REVOKE, LOCAL_AUDIT]",
                     java.util.Arrays.toString(GameOperation.values()));
+        }
+
+        @Test
+        @DisplayName("Custom maps keep their packet id, extension bit, opcodes and reasons")
+        public void testMapsTables() {
+            Assertions.assertEquals(Packets.MAPS, Packets.getFromByte(32));
+            Assertions.assertEquals(65536, CapabilityConstants.EXT_MAPS);
+            Assertions.assertEquals("[OFFER, ROOM_MAP, PROGRESS, MEMBER, GET, DATA, REFUSED]", Arrays.toString(Opcodes.Maps.values()));
+            Assertions.assertEquals("[NONE, TICKET, NO_SUCH_MAP, BUSY, TOO_FAST]", Arrays.toString(MapRefusal.values()));
+        }
+
+        @Test
+        @DisplayName("Maps packets put their fields in the order of the protocol")
+        public void testMapsFields() {
+            Assertions.assertArrayEquals(new byte[] {32, 1, 0, 0, 0, 5, 1, 2}, new MapsPacket(5, 258).toByteArray());
+            Assertions.assertArrayEquals(new byte[] {32, 3, 0, 0, 0, 6, (byte) 200}, MapsPacket.createMember(6, 200).toByteArray());
+            Assertions.assertArrayEquals(new byte[] {32, 5, 0, 0, 0, 1, 8, 9}, MapsPacket.createData(new byte[] {7, 8, 9, 10}, 1, 2).toByteArray());
+            Assertions.assertArrayEquals(new byte[] {32, 6, 3}, new MapsPacket(MapRefusal.BUSY).toByteArray());
         }
 
         @Test

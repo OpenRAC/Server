@@ -24,7 +24,8 @@ public class SessionConstants {
     // Extensions that work on a server without key login.
     public static final int KEYLESS_EXTENSIONS = CapabilityConstants.EXT_PING | CapabilityConstants.EXT_ROOMS | CapabilityConstants.EXT_INVITES
             | CapabilityConstants.EXT_FILTERS | CapabilityConstants.EXT_ADMIN | CapabilityConstants.EXT_MODERATOR | CapabilityConstants.EXT_FAIRPLAY
-            | CapabilityConstants.EXT_NOTICES | CapabilityConstants.EXT_SCORE_PING | CapabilityConstants.EXT_VOICE_MUTE | CapabilityConstants.EXT_QUICK_MATCH;
+            | CapabilityConstants.EXT_NOTICES | CapabilityConstants.EXT_SCORE_PING | CapabilityConstants.EXT_VOICE_MUTE | CapabilityConstants.EXT_QUICK_MATCH
+            | CapabilityConstants.EXT_MAPS;
 
     /* A dropped player keeps its slot this long; a client that has not been heard from for the
        idle time is taken for dropped, as a machine that dies closes nothing. */

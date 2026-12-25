@@ -232,6 +232,9 @@ public final class Flags {
      */
 
     private static void emit(Party party, Session target, String source, String reason, Evidence evidence) {
+        // The checks are tuned to the disc's maps.
+        if (party.getSettings().getMap().isCustom()) return;
+
         ServerModeration.local.getTrust().flag(target.getPlayerKey());
         TelemetryController.logFlag(target, party, source, reason, evidence);
 

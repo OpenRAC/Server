@@ -39,7 +39,8 @@ public enum Packets {
     GAME_ADMIN,
     SANCTION,
     INVITE,
-    REPORT;
+    REPORT,
+    MAPS;
 
     // The hub and game links use separate routers.
     public static final Packets ROOMS = ADMIN;

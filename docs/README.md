@@ -18,6 +18,7 @@ One topic per file. Each fact lives in one file, and the others link to it.
 - [Database](database.md): PostgreSQL, migrations, the schema and the in-memory mode.
 - [Game server](game-server.md): parties, game families, routing, resuming, host handover and UDP.
 - [Lobby screens](lobby-screens.md): server-described multiplayer menus.
+- [Custom maps](custom-maps.md): offering maps that players made.
 - [Mod sets](mod-sets.md): the launcher's mod set codes over HTTP.
 - [Limits](limits.md): rates, strikes and connection limits.
 

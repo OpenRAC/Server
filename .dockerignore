@@ -10,5 +10,6 @@ out
 services/*/out
 .env
 data
+/maps
 *.iml
 .DS_Store

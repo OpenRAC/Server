@@ -86,6 +86,7 @@ messages 1 to 128 encoded bytes.
 | 29 | `SANCTION` | server → client | [Decision and appeal information](#game-administration) |
 | 30 | `INVITE` | game links only | [Game invitations and directory](lobby.md) |
 | 31 | `REPORT` | client → server | [Case, sample or relay complaint](#game-administration) |
+| 32 | `MAPS` | both | [Custom maps](#custom-maps) |
 
 `DATA`, `RELAY`, `TIME` and `CHAT` routing is in [game-server.md](game-server.md#routing).
 
@@ -258,7 +259,7 @@ closes the connection.
 | 12 | `TRY_LATER` | too many wrong passwords from the address, the hub unreachable, its database down, or a request over the hub's rate |
 | 13 | `NOT_LOGGED_IN` | a stats write on a hub connection with no account login |
 | 14 | `MATCH_STARTED` | the party's match is running and its host takes no newcomers |
-| 15 | `INCOMPATIBLE` | the client cannot play in that party; a string follows: `protocol N` (the party plays relay protocol N), `width N` (the room has N slots, more than the client's game shows), or, answering `HELLO`, `update N` (the server takes relay protocol N or later; the connection closes) |
+| 15 | `INCOMPATIBLE` | the client cannot play in that party; a string follows: `protocol N` (the party plays relay protocol N), `width N` (the room has N slots, more than the client's game shows), `custom maps` (the room plays a [custom map](#custom-maps)), or, answering `HELLO`, `update N` (the server takes relay protocol N or later; the connection closes) |
 | 16 | `ALREADY_PLAYING` | another game on this server needs consent to close. Retry with a fresh challenge and signed replacement consent |
 | 17 | `MODS` | Turn off mods to play online. The message string follows, then the connection closes |
 | 18 | `GAME_DATA` | Data mismatch or required check, followed by a message string |
@@ -359,6 +360,7 @@ hexadecimal. Packet IDs, relay kinds and datagram kinds are ordinal values.
 | TCP | 29 | SANCTION | Decision, duration, author, reason and appeal |
 | TCP | 30 | INVITE | Game invitations and directory |
 | TCP | 31 | REPORT | Manual case and supporting observations |
+| TCP | 32 | MAPS | [Custom maps](#custom-maps), offers, room maps and downloads |
 | HELLO u8 | 1 | CLIENT_RESUMES | Request session retention on a game link |
 | HELLO u8 | 2 | CLIENT_SLOTS | Stable client indices |
 | HELLO u8 | 4 | CLIENT_KEEPS_ALIVE | Periodic TIME |
@@ -382,6 +384,7 @@ hexadecimal. Packet IDs, relay kinds and datagram kinds are ordinal values.
 | HELLO u32 | 4096 | EXT_MODERATOR | Accept role byte 5 in TLS EXT_ADMIN rosters |
 | HELLO u32 | 8192 | EXT_VOICE_MUTE | Receive voice mute updates on GAME_ADMIN 11 with EXT_ADMIN |
 | HELLO u32 | 16384 | EXT_QUICK_MATCH | Request a [Quick Match preference](#quick-match-preference) with EXT_FILTERS |
+| HELLO u32 | 65536 | EXT_MAPS | Ask for [custom maps](#custom-maps) |
 | TCP 6 features u8 | 1 | FEATURE_KICK | Host kick |
 | TCP 6 features u8 | 2 | FEATURE_RESUME | Server supports session return |
 | TCP 6 features u8 | 4 | FEATURE_ADVERT | Party adverts |
@@ -1154,6 +1157,7 @@ the base policy formats. These fields apply only when negotiated.
   CREATE2 bytes follow, then a denial u8. Values 1–5 mean trust, platform,
   input, pending latency and excessive latency. Values 6 and 7 indicate a relay
   protocol or width mismatch. Zero allows admission subject to final checks.
+  Sessions with [custom maps](#custom-maps) get one more u16 behind it.
 * ROLES appends a role u8 to each member, then one issuer string and a creator
   mute flag u8 after the entire list. Role codes are player 0, host 1,
   creator 2, admin 3, owner 4 and moderator 5. A moderator ranks above a
@@ -1240,3 +1244,75 @@ server marks similar hosts. Other viewers can take any eligible game.
 Only Quick Match prefers the marked rows. It refreshes every two seconds
 and uses the best available fallback after eight seconds. Older servers
 keep the immediate selection. Scores and account age stay on the server.
+
+## Custom maps
+
+A server with `CUSTOM_MAPS=true` offers [maps that players made](custom-maps.md). Without the option
+it sends nothing of this section. A game asks with HELLO extension 65536 and then sends no packet 32
+before the server's OFFER. The server closes a connection that does.
+
+Packet 32 starts with an opcode u8. Numbers are big endian. A *map number* is a u16 that the server
+gives a file while it runs, from 1 up. 0 means a map of the disc.
+
+| Opcode | Direction | Body |
+|---|---|---|
+| 0 OFFER | S→C | ticket 16 bytes, count u8, then for each map: number u16, SHA-256 32 bytes, size u32, base map u8 (40 to 49), name string, maker string |
+| 1 ROOM_MAP | C→S | number u16 |
+| 1 ROOM_MAP | S→C | party id i32, number u16 |
+| 2 PROGRESS | C→S | number u16, state u8 |
+| 3 MEMBER | S→C | session i32, state u8 |
+| 4 GET | C→S | ticket 16 bytes, SHA-256 32 bytes, offset u32 |
+| 5 DATA | S→C | offset u32, then 1 to 32768 bytes up to the end of the frame |
+| 6 REFUSED | S→C | reason u8: 1 ticket, 2 no such map, 3 busy, 4 too fast |
+
+*State*: 0 to 100 is the percent downloaded, 200 has the map, 201 failed. Any other value closes the
+connection.
+
+### The offer
+
+The OFFER comes after the login, after the greeting where there is no login, and after CHANNEL2 on a
+server with a password. It comes with count 0 too. A new one replaces it when the folder changes, and
+after RESUME. It holds at most 64 maps, and always the one of the player's room, even when its file is
+gone. The ticket is random and stays the same until the session ends. RESUME gives the old session's
+ticket back.
+
+### A room's map
+
+The host sends ROOM_MAP in the lobby of its room, before settings with that map. The server takes it
+when all of this is true:
+
+- the number is on offer, and the room has no custom map yet;
+- the match has not started;
+- every member had an OFFER;
+- the room's settings, if there are any, name the base map.
+
+Then every member gets ROOM_MAP, the host too, and the room's revision changes. Otherwise the host
+alone gets ROOM_MAP with the number the room already has, 0 for a map of the disc. Somebody who is not
+the host gets ERROR `NOT_HOST`. The party id is one the server counts up, and nothing else uses it.
+
+The room keeps the map until it ends, also after a change of host. The server drops settings with
+another map than the base map.
+
+A joiner and a returning player get ROOM_MAP right after INFO, with 0 too. In a room with a custom map
+one MEMBER for each other member follows, then SLOTS. The creator gets none after its own INFO.
+
+A game without the extension is refused with `INCOMPATIBLE` and the text `custom maps`. FIND and JOIN2
+route 1 pass these rooms by. Rows of LIST2 and INVITE 4 end with one more u16, the room's map number,
+for sessions that got an OFFER. Matches on a custom map are not ranked and raise no fair play flags.
+
+### Progress
+
+The server passes PROGRESS on as MEMBER to the other members when the state is new. It ignores
+another map's number. Send one a second at most: [more is dropped](limits.md#the-game-server), and
+counts as a strike.
+
+### The download
+
+GET is the first and only frame of a second TLS connection to the same port, without a HELLO. The
+answer is DATA from the offset to the end of the file, and then the server closes the connection.
+Nothing at all comes when the offset is the file's size. REFUSED closes the connection too. The server
+ignores every frame after GET, and closes a GET without TLS.
+
+A connection can close early, see the [limits](limits.md#map-downloads). The game then asks again from
+the bytes it has. The download also ends when the session does or loses its connection. Any map of the
+last OFFER can be downloaded, not only the room's.

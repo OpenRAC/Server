@@ -14,6 +14,8 @@ public final class ClientProfile {
     private final boolean readsSlots; // This client understands SLOTS.
     private final boolean keepsAlive; // This client sends TIME every few seconds.
 
+    private final SessionMaps maps = new SessionMaps();
+
     private int extensions;
     private boolean checksData;
     private boolean chat;
@@ -146,6 +148,22 @@ public final class ClientProfile {
 
     public boolean hasRooms() {
         return hasExtension(CapabilityConstants.EXT_ROOMS);
+    }
+
+    /**
+     * @return Whether the client reads custom maps and was offered this server's.
+     */
+
+    public boolean hasMaps() {
+        return hasExtension(CapabilityConstants.EXT_MAPS) && maps.isOpen();
+    }
+
+    /**
+     * @return The player's ticket, offer and download of custom maps.
+     */
+
+    public SessionMaps getMaps() {
+        return maps;
     }
 
     /**

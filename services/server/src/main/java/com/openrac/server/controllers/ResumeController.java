@@ -116,6 +116,7 @@ public class ResumeController {
         GreetingController.greet(held);
         held.send(SessionOffers.createReconnect(held));
         SecureLink.offer(held);
+        MapController.welcome(held);
 
         // It goes back to where it was.
         if (party == null) LobbyController.enter(held);
@@ -164,6 +165,8 @@ public class ResumeController {
         // Datagrams resume only for the same player on the same install.
         if (chats && fresh.getPlayerKey().equals(held.getPlayerKey()) && fresh.getInstallId().equals(held.getInstallId())) SecureLink.offer(held);
 
+        // Its own ticket replaces that of the new connection's login.
+        MapController.welcome(held);
         rejoin(held, party);
 
         Log.info(SessionController.describe(held) + " came back to party " + party.getCode() + ".");
@@ -224,6 +227,7 @@ public class ResumeController {
 
     private static void rejoin(Session held, Party party) {
         held.send(new PartyPacket(Opcodes.Party.INFO, PartySerializer.serializeInfo(party)));
+        MapController.describe(held, party);
         MembershipController.sendSlots(party, null);
         party.resume(held);
         party.publishRoster();

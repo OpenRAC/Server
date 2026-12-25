@@ -62,6 +62,9 @@ public final class PartyListing {
         // A game that cannot play along is told so before any rule.
         if (viewer.getClient().getProtocol() != party.getHost().getClient().getProtocol()) return Denial.PROTOCOL;
 
+        // So is one that knows no custom maps.
+        if (party.getSettings().getMap().isCustom() && !viewer.getClient().hasMaps()) return Denial.PROTOCOL;
+
         // As is one that shows too few players.
         if (viewer.getClient().getWidth() < party.getSize()) return Denial.WIDTH;
 
@@ -79,8 +82,8 @@ public final class PartyListing {
         PartyPolicy policy = party.getSettings().getPolicy();
         int flags = policy.flags();
 
-        // Only menus with a quick match mark games that suit the player.
-        if (viewer.getClient().getQuickMatchOffer() != 0 && suits(party.getHost(), viewer)) flags |= RoomConstants.LIST_SUITS;
+        // Only menus with a quick match mark games, never custom maps.
+        if (viewer.getClient().getQuickMatchOffer() != 0 && !party.getSettings().getMap().isCustom() && suits(party.getHost(), viewer)) flags |= RoomConstants.LIST_SUITS;
 
         // The password itself is never part of a list.
         if (policy.password() != null) flags |= RoomConstants.LIST_LOCKED;
@@ -122,6 +125,9 @@ public final class PartyListing {
 
         // Older menus stop at the host's key.
         if (viewer.hasAdminProtocol()) appendRules(row, party, viewer, now);
+
+        // Only links that had an offer know what the number means.
+        if (viewer.getClient().hasMaps()) row.writeShort((short) party.getSettings().getMap().getNumber());
 
         return row;
     }

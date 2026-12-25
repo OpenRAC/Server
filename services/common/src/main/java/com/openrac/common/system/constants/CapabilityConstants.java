@@ -42,6 +42,7 @@ public class CapabilityConstants {
     public static final int EXT_MODERATOR = 0x1000; // Accepts the moderator role byte in rosters.
     public static final int EXT_VOICE_MUTE = 0x2000; // Receives voice mute updates.
     public static final int EXT_QUICK_MATCH = 0x4000; // Asks for a personal Quick Match preference.
+    public static final int EXT_MAPS = 0x10000; // Custom maps. 0x8000 is taken by another change.
 
     // The game offer's final byte, present only for CLIENT_CHAT.
     public static final int OFFER_CHAT = 1; // Chat, cards and rosters.

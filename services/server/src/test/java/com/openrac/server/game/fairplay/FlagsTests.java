@@ -16,6 +16,7 @@ import com.openrac.common.system.constants.CapabilityConstants;
 import com.openrac.common.system.constants.EvidenceConstants;
 import com.openrac.common.utils.Clock;
 import com.openrac.server.controllers.TelemetryController;
+import com.openrac.server.game.maps.MapFiles;
 import com.openrac.server.game.party.Party;
 import com.openrac.server.game.relay.RelayFrame;
 import com.openrac.server.game.session.Session;
@@ -119,6 +120,16 @@ class FlagsTests {
         party.setState(MatchState.STAGING, false);
         Assertions.assertEquals(0, host.generation);
         party.getConduct().observe(host, 5, claim(gen, a, 1, 4));
+        Assertions.assertTrue(TelemetryController.createReport().flags().isEmpty());
+    }
+
+    @Test
+    @DisplayName("Rooms with a custom map raise no flags")
+    void testCustomMap() {
+        party.getSettings().getMap().setMap(MapFiles.createMap(1, 41, "Docks", 16));
+        start();
+        party.getConduct().observe(a, 5, claim(host.generation, host, 0, 3));
+        party.getConduct().observe(b, 5, claim(host.generation, host, 0, 16));
         Assertions.assertTrue(TelemetryController.createReport().flags().isEmpty());
     }
 

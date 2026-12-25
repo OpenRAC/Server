@@ -88,6 +88,9 @@ public final class PartyMatch {
         // Only a host that negotiated results of a rated game reports one.
         if (outbox == null || !SignedResult.FAMILY.equals(party.getFamily()) || !party.getHost().getClient().hasExtension(CapabilityConstants.EXT_RESULTS)) return;
 
+        // Ranked results only compare matches on the disc's maps.
+        if (party.getSettings().getMap().isCustom()) return;
+
         List<Session> starting = List.copyOf(party.getMembers());
         Rac3Relay rules = party.getRelay().getRules();
 

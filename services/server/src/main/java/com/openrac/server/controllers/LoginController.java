@@ -75,6 +75,7 @@ public final class LoginController {
         session.send(new AccountPacket(profile.id(), profile.getDisplayName(), "", false));
         enableDatagrams(session);
         connectResults(session, profile);
+        MapController.welcome(session);
     }
 
     /**
@@ -118,6 +119,7 @@ public final class LoginController {
         Log.info("Login accepted session=" + session.getId() + " account=0 method=guest");
         session.send(new AccountPacket(0, session.getName(), "", false));
         enableDatagrams(session);
+        MapController.welcome(session);
     }
 
     /**

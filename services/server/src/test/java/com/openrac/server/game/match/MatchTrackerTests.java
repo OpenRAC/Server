@@ -21,6 +21,7 @@ import com.openrac.common.utils.auth.TestKeys;
 import com.openrac.hub.directory.NameLog;
 import com.openrac.server.database.RankingStore;
 import com.openrac.server.game.integrity.IntegrityRound;
+import com.openrac.server.game.maps.MapFiles;
 import com.openrac.server.game.party.Party;
 import com.openrac.server.game.relay.RelayFrame;
 import com.openrac.server.game.session.Session;
@@ -206,6 +207,19 @@ class MatchTrackerTests {
             Assertions.assertTrue(store.getResult(id).isVerified());
             Assertions.assertEquals(2, store.getResult(id).match().winner());
             Assertions.assertEquals(1, store.getWaiting(0, "", 10).size());
+        }
+    }
+
+    @Test
+    @DisplayName("A match on a custom map is not ranked")
+    void testCustomMap(@TempDir Path folder) {
+        try (NameLog names = new NameLog(key.publicKey(), Set.of(), null);
+             ResultOutbox service = ResultOutbox.open(key, folder.resolve("test.mv"), names)) {
+            Assertions.assertNotNull(service);
+            party.getSettings().getMap().setMap(MapFiles.createMap(1, 41, "Docks", 16));
+            party.setState(MatchState.STARTED, false);
+            Assertions.assertNull(party.getMatch().getTracker());
+            party.setState(MatchState.STAGING, false);
         }
     }
 

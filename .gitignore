@@ -19,5 +19,8 @@ build/
 /names.mv
 /names.mv.*
 
+# The owner's custom maps.
+/maps/
+
 # macOS
 .DS_Store

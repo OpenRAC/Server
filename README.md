@@ -82,6 +82,7 @@ the website, certificates, roles, Compose and metrics.
 | [Accounts](docs/accounts.md) | Logins, session tokens, proving a login to a game server, login limits |
 | [Stats](docs/stats.md) | Game results, totals, the game's own ladders and career bytes |
 | [Lobby screens](docs/lobby-screens.md) | UI descriptions: how a host customises a game's multiplayer menus |
+| [Custom maps](docs/custom-maps.md) | How to turn them on, what the log says, who can play |
 | [Mod sets](docs/mod-sets.md) | The HTTP side-port that stores the launcher's mod sets behind short codes |
 | [Limits](docs/limits.md) | Rates, strikes and connection limits on the game server and the hub |
 | [Database](docs/database.md) | PostgreSQL, Flyway migrations, the schema, the in-memory mode |

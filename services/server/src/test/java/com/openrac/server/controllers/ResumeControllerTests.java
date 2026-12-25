@@ -17,8 +17,12 @@ import com.openrac.server.Client;
 import com.openrac.server.ClientTestCase;
 import com.openrac.server.PartyRequests;
 import com.openrac.server.game.chat.PlayerCard;
+import com.openrac.server.game.maps.CustomMap;
+import com.openrac.server.game.maps.MapFiles;
 import com.openrac.server.game.session.Session;
 import com.openrac.server.system.constants.SessionConstants;
+
+import java.util.List;
 
 /**
  * Checks how a dropped member takes its place back on a new connection, and when it cannot.
@@ -102,6 +106,59 @@ class ResumeControllerTests extends ClientTestCase {
     }
 
     @Test
+    @DisplayName("A verified player gets its own ticket back with RESUME, after the datagram keys")
+    void testMaps() throws Exception {
+        CustomMap map = MapFiles.createMap(1, 41, "Docks", 100);
+        ServerKeys.install(TestKeys.create());
+        MapController.publish(List.of(map));
+        try {
+            Client original = connectSecure(0x10fff);
+            // Nobody hears of maps before the login.
+            original.assertSilent();
+            Session owner = SessionController.get(original.id);
+            owner.identify("Player", "a".repeat(64), "b".repeat(64), 23);
+            owner.setCard(new PlayerCard(1, "", 0, "1", "abc", false, "none", true));
+            MapController.welcome(owner);
+            byte[] ticket = readTicket(original);
+            PartyController.create(owner, "Room", "rac3-60-1", 1, 8);
+            owner.getParty().getSettings().getMap().setMap(map);
+            String room = owner.getParty().getCode();
+            original.channel.close();
+
+            Client fresh = connectSecure(0x10fff);
+            fresh.send(PartyRequests.resume(room, original.id, original.resumeToken));
+            fresh.readGreeting();
+            fresh.receive(Packets.SECURE_UDP);
+            Assertions.assertArrayEquals(ticket, readTicket(fresh));
+            fresh.receiveParty(Opcodes.Party.INFO);
+            InputBuffer notice = fresh.receive(Packets.MAPS);
+            Assertions.assertEquals(Opcodes.Maps.ROOM_MAP.ordinal(), notice.readUnsignedByte());
+            notice.readInt();
+            Assertions.assertEquals(1, notice.readUnsignedShort());
+            fresh.receiveParty(Opcodes.Party.SLOTS);
+            MembershipController.leave(owner);
+        } finally {
+            MapController.close();
+            ServerKeys.install(null);
+        }
+    }
+
+    /**
+     * @param client A client that was just sent an offer.
+     * @return Its ticket.
+     */
+
+    private static byte[] readTicket(Client client) {
+        InputBuffer offer = client.receive(Packets.MAPS);
+        byte[] ticket = new byte[16];
+
+        Assertions.assertEquals(Opcodes.Maps.OFFER.ordinal(), offer.readUnsignedByte());
+        offer.buffer().get(ticket);
+
+        return ticket;
+    }
+
+    @Test
     @DisplayName("A wrong token takes nothing")
     void testWrongToken() {
         Client host = connectResuming("Ratchet");
@@ -181,12 +238,16 @@ class ResumeControllerTests extends ClientTestCase {
     }
 
     private Client connectSecure() {
+        return connectSecure(0xfff);
+    }
+
+    private Client connectSecure(int extensions) {
         Client client = new Client();
         clients.add(client);
         HelloPacket greeting = new HelloPacket("1", "Guest", 255, 1, "abc",
                 DiscRegion.PAL, 8);
         greeting.writeString("none");
-        greeting.writeInt(0xfff);
+        greeting.writeInt(extensions);
         client.send(greeting);
         InputBuffer offer = client.readGreeting();
         Assertions.assertTrue(SessionController.get(client.id).hasAdminProtocol());

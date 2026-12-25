@@ -72,6 +72,9 @@ public final class AdmissionRules {
         if (width < party.getSize() && (width != 0 || party.getSettings().isVersioned()))
             return new ErrorPacket(Opcodes.Error.INCOMPATIBLE, "width " + party.getSize());
 
+        // An older game would load the disc's map instead.
+        if (party.getSettings().getMap().isCustom() && !session.getClient().hasMaps()) return new ErrorPacket(Opcodes.Error.INCOMPATIBLE, "custom maps");
+
         return null;
     }
 

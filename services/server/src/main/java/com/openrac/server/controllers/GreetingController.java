@@ -59,6 +59,9 @@ public class GreetingController {
 
         // Most servers have no message of the day.
         if (!message.isEmpty()) session.send(new UiPacket(Opcodes.Ui.NOTICE, message));
+
+        // Without a login to wait for, the greeting is all there is.
+        if (keyFeature == 0) MapController.welcome(session);
     }
 
     /**

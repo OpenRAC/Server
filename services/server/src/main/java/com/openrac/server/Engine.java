@@ -22,10 +22,12 @@ import com.openrac.server.system.constants.ConnectionConstants;
 import com.openrac.server.system.constants.Constants;
 import com.openrac.server.system.constants.DiscoveryConstants;
 import com.openrac.server.system.constants.HttpConstants;
+import com.openrac.server.system.constants.MapConstants;
 import com.openrac.server.system.constants.MatchConstants;
 import com.openrac.server.system.constants.RegionConstants;
 import com.openrac.server.system.constants.UiConstants;
 import com.openrac.server.worker.BanListWorker;
+import com.openrac.server.worker.MapWorker;
 import com.openrac.server.worker.PartyWorker;
 import com.openrac.server.worker.StorageWorker;
 
@@ -44,6 +46,7 @@ public class Engine {
     private final PartyWorker partyWorker = new PartyWorker();
     private final StorageWorker storageWorker = new StorageWorker();
     private final BanListWorker banListWorker = new BanListWorker();
+    private final MapWorker mapWorker = new MapWorker();
 
     private final ModSetStore modSets = new ModSetStore();
     private final EmbeddedServices services = new EmbeddedServices(); // Idle in every mode but "all".
@@ -124,6 +127,7 @@ public class Engine {
         if (Constants.OFFICIAL) NameReplica.requireOfficial();
 
         banListWorker.start();
+        mapWorker.start(MapConstants.CUSTOM_MAPS);
         results = ResultOutbox.open(ServerKeys.resolve(tls.getIdentity()), Path.of(MatchConstants.RESULT_FILE), NameReplica.getLog());
 
         // Only registered modes need hub TLS settings.
@@ -170,6 +174,7 @@ public class Engine {
 
         lan.close();
         server.unbind();
+        mapWorker.close();
         banListWorker.close();
         partyWorker.close();
         storageWorker.close();

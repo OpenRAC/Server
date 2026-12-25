@@ -41,6 +41,7 @@ public class SessionController {
 
     public static void remove(Session session) {
         session.getDatagrams().setSecure(null);
+        session.getClient().getMaps().replace(null);
         sessions.remove(session.getId());
     }
 

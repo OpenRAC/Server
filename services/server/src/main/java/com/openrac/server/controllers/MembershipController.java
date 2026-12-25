@@ -83,6 +83,9 @@ public class MembershipController {
                 // Only a party of the finder's own game can take it.
                 if (!party.getFamily().equals(family)) continue;
 
+                // Nobody waits for a download it did not ask for.
+                if (party.getSettings().getMap().isCustom()) continue;
+
                 // Waiting for its host, running, built differently or full.
                 if (AdmissionRules.check(party, session, players, AdmissionStage.ASKING) != null) continue;
 
@@ -112,7 +115,10 @@ public class MembershipController {
         LobbyController.leave(session);
         session.setParty(party);
 
+        // The room's map must be on offer before the room names it.
+        MapController.refresh(session);
         session.send(new PartyPacket(Opcodes.Party.INFO, PartySerializer.serializeInfo(party)));
+        MapController.describe(session, party);
 
         // Shipped clients close on an unknown opcode.
         if (session.getClient().canReadSlots()) session.send(new PartyPacket(Opcodes.Party.SLOTS, PartySerializer.serializeSlots(party)));
@@ -178,6 +184,7 @@ public class MembershipController {
 
         party.remove(session, reason);
         party.getCreator().forget(session);
+        party.getSettings().getMap().forget(session);
         session.setParty(null);
         LobbyController.enter(session);
 

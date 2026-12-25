@@ -90,6 +90,8 @@ services:
     volumes:
       - modsets:/app/data
       - hub-public:/app/hub-public:ro
+      # Optional: your own custom maps (docs/custom-maps.md). The server only reads here.
+      - ./maps:/app/maps:ro
 
 volumes:
   # Only the public certificate crosses service boundaries.

@@ -33,7 +33,7 @@ import java.util.concurrent.TimeUnit;
 
 public class GamePacketHandler extends PacketHandler {
     private Connection connection;
-    private boolean discovery; // Set once a status request has arrived.
+    private boolean answered; // Set once a status or download request has arrived.
 
     /**
      * Wraps the connection as soon as the handler joins its pipeline, which can be after it is
@@ -56,6 +56,9 @@ public class GamePacketHandler extends PacketHandler {
     @Override
     public void channelWritabilityChanged(ChannelHandlerContext ctx) {
         Session session = connection.getSession();
+
+        // A map file goes on once the player took the last pieces.
+        if (connection.getDownload() != null) connection.getDownload().pump();
 
         // Only a session still on this connection has state held for it.
         if (session != null && session.isOn(ctx.channel()) && ctx.channel().isWritable()) session.getRelay().drain();
@@ -85,8 +88,8 @@ public class GamePacketHandler extends PacketHandler {
 
         // A connection that never says hello would hold a socket for nothing.
         ctx.executor().schedule(() -> {
-            // Its session or its departure settles it.
-            if (connection.getSession() == null && ctx.channel().isActive()) reject(ctx, "did not say hello in time");
+            // Its session, its departure or a download's own deadline settles it.
+            if (connection.getSession() == null && connection.getDownload() == null && ctx.channel().isActive()) reject(ctx, "did not say hello in time");
         }, ConnectionConstants.HELLO_TIMEOUT_SECONDS, TimeUnit.SECONDS);
 
         ctx.fireChannelActive();
@@ -130,10 +133,10 @@ public class GamePacketHandler extends PacketHandler {
 
     @Override
     protected void route(ChannelHandlerContext ctx, Packets packet, InputBuffer payload) {
-        // Ignore pipelined frames while the single status response drains.
-        if (discovery) return;
+        // Ignore pipelined frames while the single answer drains.
+        if (answered) return;
 
-        discovery = packet == Packets.STATUS;
+        answered = packet == Packets.STATUS || packet == Packets.MAPS && connection.getSession() == null;
 
         IncomingPacket incoming = PacketRouter.getGame(packet);
 

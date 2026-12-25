@@ -90,16 +90,24 @@ public class SocketClient implements AutoCloseable {
      */
 
     public InputBuffer receive(Packets expected) {
+        InputBuffer payload = receiveAny();
+
+        Assertions.assertEquals(expected, Packets.getFromByte(payload.readUnsignedByte()));
+
+        return payload;
+    }
+
+    /**
+     * @return The next packet, whatever it is, with its id.
+     */
+
+    public InputBuffer receiveAny() {
         try {
             byte[] bytes = new byte[input.readInt()];
 
             input.readFully(bytes);
 
-            InputBuffer payload = new InputBuffer(bytes);
-
-            Assertions.assertEquals(expected, Packets.getFromByte(payload.readUnsignedByte()));
-
-            return payload;
+            return new InputBuffer(bytes);
         } catch (IOException exception) {
             throw new UncheckedIOException(exception);
         }

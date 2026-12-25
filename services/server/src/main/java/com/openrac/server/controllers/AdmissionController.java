@@ -119,6 +119,9 @@ public class AdmissionController {
             reply.writeUnsignedByte(refusal == null ? 0 : refusal.ordinal() + 1);
             session.send(reply);
 
+            // A locked server showed the player no maps until now.
+            if (refusal == null && !session.getClient().hasMaps()) MapController.welcome(session);
+
             Log.info("Channel session=" + session.getId() + " result=" + (refusal == null ? "OK" : refusal));
         }
     }

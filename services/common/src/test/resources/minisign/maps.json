@@ -1,0 +1,49 @@
+{
+ "format": 1,
+ "serial": 1798196685,
+ "generated": "2026-12-25T11:04:45Z",
+ "expires": "2027-01-01T11:04:45Z",
+ "source": "https://git.openrac.dev/OpenRAC/openrac-mods",
+ "media": "https://git.openrac.dev/OpenRAC/openrac-mods/releases/download/index/",
+ "ports": {
+  "stable": {
+   "launcher": "1.2.0",
+   "api": "1.42"
+  },
+  "dev": {
+   "launcher": "1.2.1-dev.1040688",
+   "api": "1.43"
+  }
+ },
+ "tags": [
+  "gameplay",
+  "controls",
+  "cosmetic",
+  "qol",
+  "speedrun",
+  "randomizer",
+  "multiplayer",
+  "accessibility",
+  "camera",
+  "audio",
+  "ui",
+  "tools"
+ ],
+ "mods": [],
+ "revoked": [
+  {
+   "id": "rac2-dead-aim",
+   "versions": [
+    "0.3.0"
+   ],
+   "reason": "The scan found something a maintainer did not clear."
+  },
+  {
+   "id": "space-voyages",
+   "versions": [
+    "0.9.0-preview.4"
+   ],
+   "reason": "By the author: Replaced the bundled Python distribution flagged in OpenRAC/openrac-mods#422. Install 0.9.0-preview.6 for automatic offline preparation."
+  }
+ ]
+}

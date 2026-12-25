@@ -19,6 +19,8 @@ public final class PartySettings {
     private final int size;
     private final boolean readsAdvert; // Whether the server knows how this game writes its advert.
 
+    private final PartyMap map = new PartyMap();
+
     private PartyPolicy policy = PartyPolicy.open;
     private boolean versioned;
     private boolean extended;
@@ -54,7 +56,7 @@ public final class PartySettings {
      * Marks everything clients read about the party as out of date.
      */
 
-    void revise() {
+    public void revise() {
         revision = revisions.incrementAndGet();
     }
 
@@ -105,6 +107,14 @@ public final class PartySettings {
 
     public int getRevision() {
         return revision;
+    }
+
+    /**
+     * @return The custom map the party plays, if any.
+     */
+
+    public PartyMap getMap() {
+        return map;
     }
 
     /**

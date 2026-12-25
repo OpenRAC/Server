@@ -165,8 +165,8 @@ public class ReservationController {
 
     private static Party find(Session session, String family, int players) {
         for (Party party : PartyController.getParties()) {
-            // Only a public party of the finder's own game can take it.
-            if (!party.getFamily().equals(family) || party.getSettings().getPolicy().isHidden()) continue;
+            // Only a public party on a map everybody has can take it.
+            if (!party.getFamily().equals(family) || party.getSettings().getPolicy().isHidden() || party.getSettings().getMap().isCustom()) continue;
 
             // The first one open to it wins.
             if (AdmissionRules.check(party, session, players, AdmissionStage.ASKING) == null) return party;
