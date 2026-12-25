@@ -105,6 +105,8 @@ shuffle datagrams. The server runs in a process of its own, so its CPU and memor
 | Option | Default | Meaning |
 |---|---|---|
 | `rooms`, `players`, `width` | 1, 24, 8 or 24 | rooms, players in each, slots of a room |
+| `compact` | false | movement in its [short form](protocol.md#short-movement) |
+| `near` | 23 | how many others each player wants at the full rate |
 | `speakers` | 0 | players who talk, in each room |
 | `warmup`, `seconds` | 5, 20 | before the measuring, and how long it lasts |
 | `line`, `bad` | `0,0,0`, none | loss in percent, delay and jitter in ms, each way; `bad` is the second player's alone |
@@ -154,6 +156,22 @@ In parties of more than eight, movement waits up to 4 ms for that of others to t
 | 2 | bad | 9.5 → 13.6 | 61.7 → 59.8 | 118.9 → 115.7 | 118.2 → 118.5 |
 | 8 | bad | 12.2 → 15.7 | 432.9 → 421.1 | 837.7 → 815.8 | 117.6 → 117.7 |
 | 24 | bad | 25.6 → 23.9 | 744.8 → 237.6 | 1,470.3 → 1,102.3 | 133.8 → 136.5 |
+
+### The short form of movement
+
+Left is the table above's right side. Right are the same players with `compact=true near=8`: each
+wants eight others at the full rate, 60 samples a second, and gets whole packets, 15 a second, from
+the rest. The delay is that of the wanted ones. Nothing is lost of the others.
+
+| Players | Line | Server CPU, % | Up, kbit/s | Down, datagrams/s | Down, kbit/s | Movement p95, ms |
+|---|---|---:|---:|---:|---:|---:|
+| 2 | good | 15.8 → 18.4 | 68.5 → 62.8 | 62.4 → 62.4 | 68.5 → 59.3 | 2.1 → 2.4 |
+| 8 | good | 31.3 → 27.5 | 105.0 → 69.2 | 438.5 → 438.5 | 485.9 → 420.3 | 2.1 → 1.3 |
+| 24 | good | 38.2 → 38.8 | 105.3 → 85.3 | 233.9 → 231.3 | 497.2 → 409.6 | 21.2 → 4.9 |
+| 4 rooms of 24 | good | 100.1 → 101.7 | 105.3 → 85.3 | 216.7 → 224.0 | 489.6 → 405.9 | 23.3 → 6.4 |
+| 2 | bad | 14.2 → 14.7 | 121.1 → 106.2 | 59.8 → 60.0 | 115.6 → 98.1 | 118.3 → 118.8 |
+| 8 | bad | 12.8 → 13.3 | 153.1 → 108.6 | 421.0 → 421.2 | 816.4 → 690.2 | 117.7 → 117.7 |
+| 24 | bad | 55.5 → 51.5 | 130.9 → 125.9 | 236.8 → 225.5 | 1,105.2 → 866.2 | 139.4 → 122.3 |
 
 ## Two-client movement comparison
 

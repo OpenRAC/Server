@@ -9,6 +9,7 @@ import com.openrac.common.net.packets.model.relay.RoomChannel;
 import com.openrac.common.utils.Clock;
 import com.openrac.common.utils.logger.Log;
 import com.openrac.server.game.rac3.Rac3Relay;
+import com.openrac.server.game.relay.CompactBundle;
 import com.openrac.server.game.relay.Downlink;
 import com.openrac.server.game.relay.DropReason;
 import com.openrac.server.game.relay.RelayFrame;
@@ -128,7 +129,7 @@ public final class MovementRelay {
 
             note(sender, target, frame, data);
 
-            RelayState.Delivery delivery = state.new Delivery(frame, data);
+            RelayState.Delivery delivery = state.new Delivery(frame, data, party.getSlot(sender));
             boolean paired = party.isHost(sender) && rules.hasPendingPair();
 
             relay.deliver(sender, target, member -> {
@@ -140,8 +141,8 @@ public final class MovementRelay {
                 // Others cannot tell copies and parts from the whole.
                 if ((delivery.isCopy() || frame.isPart()) && (link == null || !link.hasRepeats())) return;
 
-                // The next sample has a spare one's ticks too.
-                if (frame.isSpare() && !ledger.hasRoom(member, sender, delivery.getTime())) return;
+                // The whole packet follows and has a part's ticks too.
+                if (frame.isPart() && !ledger.isPartDue(member, sender, party.getSlot(sender), frame, state.now())) return;
 
                 // Older games confirm nothing and get each frame alone.
                 if (link != null && link.hasRepeats()) ledger.getDownlink(member).add(delivery);
@@ -164,6 +165,22 @@ public final class MovementRelay {
     public boolean claim(Session sender, RelayState state, boolean repeated) {
         synchronized (party) {
             return ledger.claim(sender, state.generation(), state.sequence(), repeated);
+        }
+    }
+
+    /**
+     * Takes what a short bundle says about its sender and writes its numbers out.
+     * @param sender The member that sent it.
+     * @param bundle The bundle.
+     * @param now The receive time in nanoseconds.
+     * @return The same bundle in the longer form.
+     */
+
+    public StateBundle expand(Session sender, CompactBundle bundle, long now) {
+        synchronized (party) {
+            ledger.getDownlink(sender).setWanted(bundle.wanted(), now);
+
+            return ledger.expand(sender, bundle, relay::getMember);
         }
     }
 

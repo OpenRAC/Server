@@ -4,7 +4,6 @@ import com.openrac.common.system.constants.NetworkConstants;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
-import java.util.Arrays;
 import java.util.BitSet;
 import java.util.HashMap;
 import java.util.List;
@@ -40,20 +39,53 @@ final class LoadHearing {
     void take(ByteBuffer sample) throws IOException {
         int stamp = sample.getInt();
         int sequence = sample.getInt();
-        int source = sample.getInt();
-        LoadStream from = getPlayer(source);
-        LoadStream.Sent original = from.getSent(sequence);
+        LoadStream from = getPlayer(sample.getInt());
 
-        Heard last = heard.computeIfAbsent(source, key -> new Heard());
+        judge(from, stamp, sequence, sample, NetworkConstants.STATE_HEADER);
+    }
+
+    /**
+     * Judges a sample in its short form.
+     * @param sample The sample, from its seat on.
+     * @param generation The match's movement generation.
+     * @throws IOException If that player never sent it.
+     */
+
+    void takeShort(ByteBuffer sample, int generation) throws IOException {
+        int seat = Byte.toUnsignedInt(sample.get());
+        LoadStream from = room.values().stream().filter(stream -> stream.getSlot() == seat && stream != owner).findFirst().orElse(null);
+
+        LoadBot.require(from != null, "Something from an empty seat");
+
+        int stamp = LoadUplink.resolve(generation, sample.get(), Byte.SIZE);
+        int sequence = LoadUplink.resolve(heard.computeIfAbsent(from.getSession(), key -> new Heard()).sequence, sample.getShort(), Short.SIZE);
+
+        LoadBot.require(sample.get() == from.getSent(sequence).body()[NetworkConstants.STATE_HEADER + 1], "Changed flags");
+        // The kind and the class are left out.
+        judge(from, stamp, sequence, sample, NetworkConstants.STATE_HEADER + 3);
+    }
+
+    /**
+     * Compares a sample with what was sent and notes how late it is.
+     * @param from Its player.
+     * @param stamp Its generation.
+     * @param sequence Its number.
+     * @param rest What it says.
+     * @param offset Where that begins in the sample as it was sent.
+     * @throws IOException If the server changed it.
+     */
+
+    private void judge(LoadStream from, int stamp, int sequence, ByteBuffer rest, int offset) throws IOException {
+        LoadStream.Sent original = from.getSent(sequence);
+        Heard last = heard.computeIfAbsent(from.getSession(), key -> new Heard());
+
+        LoadBot.require(rest.equals(ByteBuffer.wrap(original.body(), offset, original.body().length - offset)), "Changed movement");
 
         // Repeats are the usual case.
         if (sequence <= last.sequence) {
             report.noteRepeat();
             return;
         }
-
-        LoadBot.require(Arrays.equals(original.body(), NetworkConstants.STATE_HEADER, original.body().length, sample.array(),
-                sample.arrayOffset() + sample.position(), sample.arrayOffset() + sample.limit()), "Changed movement");
 
         last.generation = stamp;
         last.sequence = sequence;
@@ -69,7 +101,7 @@ final class LoadHearing {
 
         // Ticks between the last sample and this one are lost.
         for (int tick = Math.max(last.tick + 1, original.tick()); tick <= newest; tick++)
-            if (report.isOpen(from.getTickTime(tick))) report.getTicks(owner.isBad() || from.isBad()).arrive(now - from.getTickTime(tick));
+            if (report.isOpen(from.getTickTime(tick))) report.getTicks(owner.isBad() || from.isBad(), owner.isWanted(from)).arrive(now - from.getTickTime(tick));
 
         last.tick = Math.max(last.tick, newest);
     }

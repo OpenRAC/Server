@@ -44,7 +44,9 @@ public record RelayState(SecureLink link, int generation, int sequence, long now
     public final class Delivery {
         private final RelayFrame original;
         private final byte[] payload;
+        private final int seat;
         private final byte[] body; // The stamped envelope.
+        private byte[] compact; // The same in its short form.
         private RelayFrame fallback;
         private RelayFrame legacy;
 
@@ -52,9 +54,11 @@ public record RelayState(SecureLink link, int generation, int sequence, long now
          * Stamps the frame with its sender once for all recipients.
          * @param frame The validated frame.
          * @param data The frame's payload.
+         * @param seat The sender's seat, which names it in the short form.
          */
 
-        public Delivery(RelayFrame frame, byte[] data) {
+        public Delivery(RelayFrame frame, byte[] data, int seat) {
+            this.seat = seat;
             original = frame;
             payload = data;
             body = ByteBuffer.allocate(NetworkConstants.STATE_HEADER + data.length)
@@ -173,6 +177,23 @@ public record RelayState(SecureLink link, int generation, int sequence, long now
 
         int getSource() {
             return original.getSender().getId();
+        }
+
+        /**
+         * @return The envelope in its short form.
+         */
+
+        byte[] getCompact() {
+            // It is built for the first receiver that needs it.
+            if (compact == null) {
+                ByteBuffer buffer = ByteBuffer.allocate(NetworkConstants.COMPACT_STAMP + payload.length - 2);
+
+                buffer.put((byte) seat).put((byte) generation).putShort((short) sequence);
+                // The kind and the class are always the same.
+                compact = buffer.put(payload[1]).put(payload, 3, payload.length - 3).array();
+            }
+
+            return compact;
         }
 
         /**

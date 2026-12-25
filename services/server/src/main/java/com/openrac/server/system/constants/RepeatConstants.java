@@ -9,10 +9,12 @@ import com.openrac.common.system.Environment;
 
 public final class RepeatConstants {
     public static final boolean STATE_REPEATS = Environment.getBoolean("STATE_REPEATS", true);
+    public static final boolean STATE_COMPACT = Environment.getBoolean("STATE_COMPACT", true); // In the short form.
+    public static final long WANTED_NANOS = 1_000_000_000L; // Without a newer list everybody is wanted.
     public static final long REPEAT_NANOS = 500_000_000L; // Older input is no use to the game.
     public static final int MAX_REPEATS = 32; // The new sample included. Half a second of movement and events.
     public static final long UNANSWERED_NANOS = 250_000_000L; // This long without a newer ack: use TCP too.
-    public static final int SPARE_MEMBERS = 8; // In a larger party a sample per tick costs too much.
+    public static final int SPARE_PLAYERS = 8; // In a larger party a sample per tick costs too much.
 
     // A line whose answers all stay late fills up and gets less.
     public static final long CROWDED_NANOS = 100_000_000L; // This much later than the best answer is late.

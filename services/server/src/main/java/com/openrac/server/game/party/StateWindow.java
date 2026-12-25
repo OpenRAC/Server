@@ -104,4 +104,13 @@ final class StateWindow {
     StateBundle.Ack getReceipt() {
         return claimed ? new StateBundle.Ack(0, generation, handled) : null;
     }
+
+    /**
+     * @param generation A generation.
+     * @return The last sequence claimed in it, or zero.
+     */
+
+    int getHandled(int generation) {
+        return claimed && generation == this.generation ? handled : 0;
+    }
 }

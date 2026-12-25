@@ -221,7 +221,7 @@ public abstract class SecureTestCase {
             ByteBuffer packet = ByteBuffer.wrap(setup.toByteArray());
             Assertions.assertEquals(20, packet.get());
             Assertions.assertEquals(1, packet.get());
-            Assertions.assertEquals(session.getClient().getExtensions() & (7 | CapabilityConstants.EXT_STATE_REPEAT), packet.getInt());
+            Assertions.assertEquals(session.getClient().getExtensions() & (7 | CapabilityConstants.EXT_STATE_REPEAT | CapabilityConstants.EXT_STATE_COMPACT), packet.getInt());
             Assertions.assertEquals(id, packet.getInt());
             packet.getInt();
             generation = packet.getInt();

@@ -29,7 +29,6 @@ record LoadScript(List<LoadStep> steps, long length, int ticks) {
     private static final int PART = 0x08; // In its flags: only the first ticks are real.
     private static final int VIEW = 0x0C;
     private static final int STATE = 17; // Bytes of the angles and the place at the end.
-    private static final int SMALL_ROOM = 8; // The game sends every tick only up to here.
 
     /**
      * Reads a recording: a line for every message, with the milliseconds since the start, the
@@ -75,20 +74,20 @@ record LoadScript(List<LoadStep> steps, long length, int ticks) {
      * Makes up movement: a whole packet every four ticks and the parts between, with a state at the
      * end of each fourth packet, two shots a second and a hit now and then.
      * @param seconds How long it is.
-     * @param players Players in the room.
+     * @param full Whether every tick goes out, and not only every other.
      * @param random The random numbers.
      * @return The script.
      */
 
-    static LoadScript create(int seconds, int players, Random random) {
+    static LoadScript create(int seconds, boolean full, Random random) {
         List<LoadStep> steps = new ArrayList<>();
         int ticks = seconds * 60;
 
         for (int tick = 0; tick < ticks; tick++) {
             int filled = tick % PACKET_TICKS + 1;
 
-            // In a larger room the game leaves every other tick out.
-            if (filled % 2 == 0 || players <= SMALL_ROOM)
+            // The next sample has a spare tick too.
+            if (filled % 2 == 0 || full)
                 steps.add(new LoadStep(tick * TICK, RoomChannel.PLAYER_STATE_STREAM.ordinal(), move(tick, filled, random), tick + 1 - filled, filled));
 
             // About two shots a second.

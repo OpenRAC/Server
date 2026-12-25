@@ -1,14 +1,20 @@
 package com.openrac.server.game.party;
 
+import com.openrac.common.system.constants.NetworkConstants;
+import com.openrac.server.game.relay.CompactBundle;
 import com.openrac.server.game.relay.Downlink;
+import com.openrac.server.game.relay.RelayFrame;
 import com.openrac.server.game.relay.StateBundle;
 import com.openrac.server.game.session.Session;
 import com.openrac.server.net.datagrams.SecureLink;
 import com.openrac.server.system.constants.RepeatConstants;
 
+import java.nio.ByteBuffer;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.IntFunction;
 
 /**
  * What a match knows about each member's movement: what was handled of it, and what each recipient
@@ -22,6 +28,7 @@ final class MovementLedger {
     private final Map<Session, Integer> since = new HashMap<>(); // The first generation each member was told.
     private final Map<Session, Downlink> downlinks = new HashMap<>(); // By recipient.
     private int generation; // Zero while no match runs.
+    private int players; // Everybody told of it, second local players included.
 
     /**
      * Starts a new generation, or ends the match's movement.
@@ -39,6 +46,8 @@ final class MovementLedger {
             downlinks.clear();
         }
         else for (Session member : members) since.putIfAbsent(member, generation);
+
+        countPlayers();
     }
 
     /**
@@ -49,9 +58,18 @@ final class MovementLedger {
     void remove(Session session) {
         windows.remove(session);
         since.remove(session);
+        countPlayers();
         downlinks.remove(session);
 
         for (Downlink downlink : downlinks.values()) downlink.remove(session.getId());
+    }
+
+    /**
+     * Counts who plays, which decides how much each line is asked to carry.
+     */
+
+    private void countPlayers() {
+        players = since.keySet().stream().mapToInt(Session::getPlayers).sum();
     }
 
     /**
@@ -193,18 +211,73 @@ final class MovementLedger {
      */
 
     boolean isJoined() {
-        return since.size() > RepeatConstants.SPARE_MEMBERS;
+        return players > RepeatConstants.SPARE_PLAYERS;
     }
 
     /**
+     * Decides whether a part of a movement packet is worth sending, as the whole packet follows.
      * @param recipient A member whose link carries repeats.
      * @param source The member whose movement goes to it.
+     * @param seat That member's seat.
+     * @param frame The part.
      * @param now The time in nanoseconds.
-     * @return Whether the recipient's line has room for samples that only save a tick of waiting.
+     * @return Whether the recipient wants it and its line has room for it.
      */
 
-    boolean hasRoom(Session recipient, Session source, long now) {
-        return since.size() <= RepeatConstants.SPARE_MEMBERS && !getDownlink(recipient).isCrowded(source.getId(), now);
+    boolean isPartDue(Session recipient, Session source, int seat, RelayFrame frame, long now) {
+        Downlink downlink = getDownlink(recipient);
+
+        // Only games that say whom they want can do without the rest.
+        boolean wanted = downlink.getLink().isCompact() ? downlink.isWanted(seat, now) : !frame.isSpare() || players <= RepeatConstants.SPARE_PLAYERS;
+
+        // No other packet has the place some parts end with.
+        return frame.hasPlace() || wanted && !(frame.isSpare() && downlink.isCrowded(source.getId(), now));
+    }
+
+    /**
+     * Writes a short bundle's numbers out, which takes knowing what came before.
+     * @param sender The member that sent it.
+     * @param bundle The bundle.
+     * @param members Every member by its seat, null for an empty one.
+     * @return The same bundle in the longer form.
+     */
+
+    StateBundle expand(Session sender, CompactBundle bundle, IntFunction<Session> members) {
+        int current = CompactBundle.resolve(generation, bundle.generation(), Byte.SIZE);
+        List<StateBundle.Ack> acks = new ArrayList<>();
+        List<StateBundle.Sample> samples = new ArrayList<>();
+
+        for (CompactBundle.Ack ack : bundle.acks()) {
+            Session source = members.apply(ack.seat());
+
+            // A player who left has nothing to confirm.
+            if (source != null) acks.add(new StateBundle.Ack(source.getId(), current, resolve(source, current, ack.sequence())));
+        }
+
+        for (CompactBundle.Sample sample : bundle.samples()) {
+            int stamp = CompactBundle.resolve(generation, sample.generation(), Byte.SIZE);
+            Session target = sample.seat() == NetworkConstants.COMPACT_EVERYBODY ? null : members.apply(sample.seat());
+            // An empty seat is nobody, which is not the same as everybody.
+            int address = sample.seat() == NetworkConstants.COMPACT_EVERYBODY ? NetworkConstants.BROADCAST : target == null ? -1 : target.getId();
+
+            samples.add(new StateBundle.Sample(ByteBuffer.allocate(NetworkConstants.STATE_HEADER + sample.data().length).putInt(stamp)
+                    .putInt(resolve(sender, stamp, sample.sequence())).putInt(address).put(sample.data()).array()));
+        }
+
+        return new StateBundle(acks, samples);
+    }
+
+    /**
+     * @param source The member a sample came from.
+     * @param generation The sample's generation.
+     * @param low The low bits of its sequence.
+     * @return The sequence nearest to that member's last one.
+     */
+
+    private int resolve(Session source, int generation, int low) {
+        StateWindow window = windows.get(source);
+
+        return CompactBundle.resolve(window == null ? 0 : window.getHandled(generation), low, Short.SIZE);
     }
 
     /**

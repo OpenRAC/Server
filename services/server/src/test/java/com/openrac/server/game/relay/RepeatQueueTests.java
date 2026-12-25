@@ -38,7 +38,7 @@ class RepeatQueueTests extends SessionTestCase {
 
         // The newest comes even when no bundle can hold it.
         queue.add(createSample(source, 5, 1150, 0));
-        Assertions.assertEquals(1150 + 12, queue.take(ROOM).getFirst().getBody().length);
+        Assertions.assertEquals(1150 + 12, take(queue).getFirst().length);
     }
 
     @Test
@@ -252,7 +252,7 @@ class RepeatQueueTests extends SessionTestCase {
 
             queue.add(createSample(source, sequence, 48, now));
 
-            byte[] body = StateBundle.serialize(new StateBundle.Ack(0, 1, 1), queue.take(ROOM).stream().map(RelayState.Delivery::getBody).toList());
+            byte[] body = StateBundle.serialize(new StateBundle.Ack(0, 1, 1), take(queue));
 
             // The first three seconds spend the burst.
             if (step >= 90 * SOURCES) bytes += 28 + 38 + body.length;
@@ -263,11 +263,20 @@ class RepeatQueueTests extends SessionTestCase {
 
     /**
      * @param queue A queue.
+     * @return The samples of its next datagram.
+     */
+
+    private static List<byte[]> take(RepeatQueue queue) {
+        return queue.take(ROOM, RelayState.Delivery::getBody);
+    }
+
+    /**
+     * @param queue A queue.
      * @return The sequences its next datagram carries.
      */
 
     private static List<Integer> getSequences(RepeatQueue queue) {
-        return queue.take(ROOM).stream().map(sample -> ByteBuffer.wrap(sample.getBody()).getInt(4)).toList();
+        return take(queue).stream().map(sample -> ByteBuffer.wrap(sample).getInt(4)).toList();
     }
 
     /**
@@ -312,6 +321,6 @@ class RepeatQueueTests extends SessionTestCase {
         // Movement: typed, unreliable, class 2, channel 9.
         System.arraycopy(new byte[] {10, 0, 2, 9}, 0, data, 0, 4);
 
-        return new RelayState(null, 1, sequence, now, true).new Delivery(new RelayFrame(source, data), data);
+        return new RelayState(null, 1, sequence, now, true).new Delivery(new RelayFrame(source, data), data, 0);
     }
 }

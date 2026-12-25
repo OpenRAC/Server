@@ -386,6 +386,7 @@ hexadecimal. Packet IDs, relay kinds and datagram kinds are ordinal values.
 | HELLO u32 | 16384 | EXT_QUICK_MATCH | Request a [Quick Match preference](#quick-match-preference) with EXT_FILTERS |
 | HELLO u32 | 32768 | EXT_STATE_REPEAT | [Repeated movement](#repeated-movement). Requires EXT_RELAY_STATE. Packet 20 grants it. |
 | HELLO u32 | 65536 | EXT_MAPS | Ask for [custom maps](#custom-maps) |
+| HELLO u32 | 131072 | EXT_STATE_COMPACT | [Short movement](#short-movement). Requires EXT_STATE_REPEAT. Packet 20 grants it. |
 | TCP 6 features u8 | 1 | FEATURE_KICK | Host kick |
 | TCP 6 features u8 | 2 | FEATURE_RESUME | Server supports session return |
 | TCP 6 features u8 | 4 | FEATURE_ADVERT | Party adverts |
@@ -877,6 +878,37 @@ times as long, up to 10 minutes. Meanwhile packets older than 160 ms are not rep
 goes with the part of two ticks. The server decides that for each recipient. It sends parts only to
 games with repeats and takes them only as stamped movement: a part in packet 7 is refused. Fair play
 and reports count a part as movement, so one whose whole packet never follows hides nothing.
+
+### Short movement
+
+When packet 20 also grants EXT_STATE_COMPACT, a game may write its bundles in a short form, and the
+server writes its own that way. The rules above stay. Seats are the [party's](#party-opcodes) slots,
+one byte each, and numbers are cut to their low bits. The reader takes the number nearest to the
+newest it knows. A client's bundle:
+
+| Field | Type |
+|---|---|
+| zero | u32 |
+| 0x81 | u8 |
+| the generation the acks are for, low byte | u8 |
+| wanted: a bit for each seat | u32 |
+| acked: a bit for each seat, 24 at most | u32 |
+| for each acked seat, lowest first: the sequence, low half | u16 |
+| each sample, at least one: length, then the seat it is for (255 everybody), generation, sequence, flags and channel, then the message | u16, u8, u8, u16, u8, u8, bytes |
+
+The server's bundle:
+
+| Field | Type |
+|---|---|
+| zero | u32 |
+| 0x82 | u8 |
+| the ack for the client's own movement: generation, 1 or 0 for none, sequence | u8, u8, u16 |
+| each sample as above, with the seat it comes from | |
+
+**Wanted players.** A game names the players that matter to it now: near, in view, fighting it or
+carrying something. Their parts come as they are made, in parties of any size, and the others' only
+as whole packets, 15 a second, which hold every tick. A part that ends in a full state goes to
+everybody. A list counts for one second. After that everybody is wanted.
 
 **Sent again.** TCP loses what was on its way when it breaks. So both ends count the RELAY packets
 (7, not 22) they send and receive, over all connections of a session. [RESUME](#party-opcodes) and

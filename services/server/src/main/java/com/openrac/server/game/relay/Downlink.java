@@ -27,6 +27,9 @@ public final class Downlink {
     private final Map<Integer, RepeatQueue> queues = new HashMap<>(); // By the source's session id.
     private final List<RelayState.Delivery> fresh = new ArrayList<>(); // New since the last datagram.
 
+    private int wanted = -1; // A bit for each seat.
+    private long wantedAt; // When the recipient last said so.
+
     /**
      * @param recipient The member it leads to.
      * @param link Its secure link, whose client reads repeats.
@@ -121,24 +124,27 @@ public final class Downlink {
      */
 
     private List<byte[]> pack(Set<Integer> sources, StateBundle.Ack receipt) {
+        boolean compact = link.isCompact();
         List<byte[]> bodies = new ArrayList<>();
         List<byte[]> samples = new ArrayList<>();
-        int room = NetworkConstants.MAX_BUNDLE_BYTES - StateBundle.getOverhead(receipt != null);
+        // An older game knows only the longer form.
+        int room = NetworkConstants.MAX_BUNDLE_BYTES - (compact ? NetworkConstants.COMPACT_DOWN_HEADER : StateBundle.getOverhead(receipt != null));
         int left = room;
 
         for (int source : sources) {
-            List<byte[]> next = queues.get(source).take(room).stream().map(RelayState.Delivery::getBody).toList();
+            RepeatQueue queue = queues.get(source);
+            List<byte[]> next = queue.take(room, compact ? RelayState.Delivery::getCompact : RelayState.Delivery::getBody);
             int length = next.stream().mapToInt(sample -> Short.BYTES + sample.length).sum();
 
             // Every reader of bundles also reads a single sample.
             if (length > room) {
-                bodies.add(next.getFirst());
+                bodies.add(queue.getNewest().getBody());
                 continue;
             }
 
             // Splitting a source's samples would make the older ones useless.
             if (length > left) {
-                bodies.add(StateBundle.serialize(receipt, samples));
+                bodies.add(serialize(receipt, samples));
                 samples.clear();
                 left = room;
             }
@@ -148,9 +154,19 @@ public final class Downlink {
         }
 
         // The last one is seldom full.
-        if (!samples.isEmpty()) bodies.add(StateBundle.serialize(receipt, samples));
+        if (!samples.isEmpty()) bodies.add(serialize(receipt, samples));
 
         return bodies;
+    }
+
+    /**
+     * @param receipt The recipient's own ack, or null for none.
+     * @param samples The samples as the recipient reads them.
+     * @return The body of a datagram.
+     */
+
+    private byte[] serialize(StateBundle.Ack receipt, List<byte[]> samples) {
+        return link.isCompact() ? CompactBundle.serialize(receipt, samples) : StateBundle.serialize(receipt, samples);
     }
 
     /**
@@ -160,6 +176,17 @@ public final class Downlink {
 
     private RepeatQueue getQueue(int source) {
         return queues.computeIfAbsent(source, key -> new RepeatQueue(late));
+    }
+
+    /**
+     * @param seat Another player's seat.
+     * @param now The time in nanoseconds.
+     * @return Whether the recipient wants that player's movement at the full rate.
+     */
+
+    public boolean isWanted(int seat, long now) {
+        // A list that stopped coming says nothing about now.
+        return now - wantedAt >= RepeatConstants.WANTED_NANOS || (wanted & 1 << seat) != 0;
     }
 
     /**
@@ -194,5 +221,15 @@ public final class Downlink {
 
     public Session getRecipient() {
         return recipient;
+    }
+
+    /**
+     * @param wanted A bit for each seat whose movement is to come at the full rate.
+     * @param now The time in nanoseconds.
+     */
+
+    public void setWanted(int wanted, long now) {
+        this.wanted = wanted;
+        wantedAt = now;
     }
 }

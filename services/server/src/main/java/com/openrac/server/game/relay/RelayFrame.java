@@ -205,6 +205,14 @@ public final class RelayFrame {
     }
 
     /**
+     * @return Whether this movement ends with the player's place, which no other sample repeats.
+     */
+
+    public boolean hasPlace() {
+        return full;
+    }
+
+    /**
      * @param newer A later frame of the same sender.
      * @return Whether that one has all this one has: more ticks of the same movement packet.
      */

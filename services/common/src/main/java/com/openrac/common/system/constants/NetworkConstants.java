@@ -36,6 +36,14 @@ public class NetworkConstants {
     public static final int BUNDLE_HEADER = 5; // The zero and the number of acks.
     public static final int ACK_LENGTH = 12; // A source, a generation and a sequence.
 
+    // The short form of a bundle, told apart by its fifth byte.
+    public static final int COMPACT_UP = 0x81;
+    public static final int COMPACT_DOWN = 0x82;
+    public static final int COMPACT_UP_HEADER = 14; // Zero, that byte, a generation, wanted and acked seats.
+    public static final int COMPACT_DOWN_HEADER = 9; // Zero, that byte, then an ack's generation, presence and sequence.
+    public static final int COMPACT_STAMP = 4; // Seat, generation and sequence, ahead of flags and channel.
+    public static final int COMPACT_EVERYBODY = 0xFF; // The seat a sample for all others names.
+
     public static final int MAX_VOICE_DATAGRAM = 400; // Longest voice datagram, the sender's id included.
     public static final int VOICE_HEADER = 8; // Roster revision and frame number, ahead of the audio.
 

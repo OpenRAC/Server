@@ -24,6 +24,7 @@ public final class MovementLoad {
     private static final int EXTENSIONS = CapabilityConstants.EXT_SECURE_UDP | CapabilityConstants.EXT_VOICE | CapabilityConstants.EXT_RELAY_STATE
             | CapabilityConstants.EXT_STATE_REPEAT;
     private static final long SECOND = 1_000_000_000L;
+    private static final int SMALL_ROOM = 8; // Up to here every tick goes out in any form.
     private static final int MADE_UP = 30; // Seconds of movement to repeat.
 
     private final LoadPlan plan;
@@ -131,7 +132,7 @@ public final class MovementLoad {
         String code = "";
 
         for (int seat = 0; seat < plan.players(); seat++) {
-            LoadBot bot = new LoadBot(tls, address, lane.getSelector(), plan.width(), EXTENSIONS);
+            LoadBot bot = new LoadBot(tls, address, lane.getSelector(), plan.width(), EXTENSIONS | (plan.compact() ? CapabilityConstants.EXT_STATE_COMPACT : 0));
             Random random = new Random(plan.seed() * 1_000_003 + bots.size());
 
             bots.add(bot);
@@ -187,6 +188,6 @@ public final class MovementLoad {
      */
 
     private LoadScript getScript(Random random) throws IOException {
-        return plan.movement() == null ? LoadScript.create(MADE_UP, plan.players(), random) : LoadScript.read(plan.movement());
+        return plan.movement() == null ? LoadScript.create(MADE_UP, plan.compact() || plan.players() <= SMALL_ROOM, random) : LoadScript.read(plan.movement());
     }
 }

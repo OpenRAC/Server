@@ -29,6 +29,8 @@ ROWS = [
     ("movement delay p50, ms", lambda r: r["ticks"]["p50"], 1),
     ("movement delay p95, ms", lambda r: r["ticks"]["p95"], 1),
     ("movement delay p99, ms", lambda r: r["ticks"]["p99"], 1),
+    ("far players: movement that arrived, %", lambda r: share(r["farTicks"]), 3),
+    ("far players: movement delay p95, ms", lambda r: r["farTicks"]["p95"] if r["farTicks"]["expected"] else None, 1),
     ("bad line: movement that arrived, %", lambda r: share(r["badTicks"]), 3),
     ("bad line: movement delay p99, ms", lambda r: r["badTicks"]["p99"] if r["badTicks"]["expected"] else None, 1),
     ("events that arrived, %", lambda r: share(r["events"]), 3),
@@ -98,6 +100,7 @@ def main():
     parser.add_argument("--runs", type=int, default=3)
     parser.add_argument("--java", default="java")
     parser.add_argument("--json", type=Path, help="where every single run goes")
+    parser.add_argument("--after-options", default="", help="what only the newer jar can play, such as compact=true")
     parser.add_argument("scenario", nargs="+")
     args = parser.parse_args()
 
@@ -110,7 +113,7 @@ def main():
 
         for _ in range(args.runs):
             for index, jar in enumerate(jars):
-                result = play_fairly(args, jar, scenario)
+                result = play_fairly(args, jar, scenario + (args.after_options.split() if index else []))
 
                 if result:
                     results[index].append(result)

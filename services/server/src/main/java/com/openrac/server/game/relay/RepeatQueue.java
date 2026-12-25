@@ -6,6 +6,7 @@ import com.openrac.server.system.constants.RepeatConstants;
 import java.util.ArrayDeque;
 import java.util.Iterator;
 import java.util.List;
+import java.util.function.Function;
 
 /**
  * One source's movement that one recipient has not confirmed. Each new sample takes the older ones
@@ -159,28 +160,30 @@ public final class RepeatQueue {
     /**
      * Takes what is worth a place in the next datagram, giving up on the oldest until it fits.
      * @param room The bytes there are for samples and their lengths.
+     * @param form Writes a sample as its reader wants it.
      * @return The samples, oldest first. The newest always comes, even when it does not fit.
      */
 
-    List<RelayState.Delivery> take(int room) {
+    List<byte[]> take(int room, Function<RelayState.Delivery, byte[]> form) {
         int length = 0;
 
-        for (RelayState.Delivery sample : samples) length += Short.BYTES + sample.getBody().length;
+        for (RelayState.Delivery sample : samples) length += Short.BYTES + form.apply(sample).length;
 
         // The newest sample matters most.
-        while (length > room && samples.size() > 1) length -= Short.BYTES + removeOldest().getBody().length;
+        while (length > room && samples.size() > 1) length -= Short.BYTES + form.apply(removeOldest()).length;
 
-        return samples.stream().skip(samples.size() - countAffordable()).toList();
+        return samples.stream().skip(samples.size() - countAffordable(form)).map(form).toList();
     }
 
     /**
      * Counts the samples for the next datagram and pays for the late repeats among them. Its reader
      * takes every sample before the ones it gets for handled, so there must be no gaps: only the
      * oldest can stay out.
+     * @param form Writes a sample as its reader wants it.
      * @return How many of the newest go.
      */
 
-    private int countAffordable() {
+    private int countAffordable(Function<RelayState.Delivery, byte[]> form) {
         long now = samples.getLast().getTime();
         int count = 0;
 
@@ -191,7 +194,7 @@ public final class RepeatQueue {
             if (now - sample.getTime() < RepeatConstants.FREE_REPEAT_NANOS) continue;
 
             // By now it is confirmed, lost or on a long way.
-            if (isCrowded(now) || !late.take(Short.BYTES + sample.getBody().length, now)) break;
+            if (isCrowded(now) || !late.take(Short.BYTES + form.apply(sample).length, now)) break;
         }
 
         return count;
@@ -238,6 +241,14 @@ public final class RepeatQueue {
 
     boolean isUnanswered() {
         return samples.getLast().getTime() - answerTime >= RepeatConstants.UNANSWERED_NANOS;
+    }
+
+    /**
+     * @return The newest sample.
+     */
+
+    RelayState.Delivery getNewest() {
+        return samples.getLast();
     }
 
     /**

@@ -18,6 +18,8 @@ import java.util.Set;
  * @param speakers Players of each room who talk.
  * @param warmup Seconds before that, for the server's compiler and the paths over UDP.
  * @param seconds How long is measured.
+ * @param compact Whether movement travels in its short form.
+ * @param near How many others matter to a player, whose movement he wants at the full rate.
  * @param line Everybody's line.
  * @param bad The line of the second player of each room, or null when it is like the others.
  * @param seed Where the random numbers start.
@@ -30,9 +32,9 @@ import java.util.Set;
  * @param output Where the results go as JSON, or null.
  */
 
-record LoadPlan(int rooms, int players, int width, int speakers, int warmup, int seconds, LoadLine line, LoadLine bad, long seed, Path movement, Path jar,
+record LoadPlan(int rooms, int players, int width, int speakers, int warmup, int seconds, boolean compact, int near, LoadLine line, LoadLine bad, long seed, Path movement, Path jar,
         int processors, InetSocketAddress server, Path certificate, int first, Path output) {
-    private static final Set<String> names = Set.of("rooms", "players", "width", "speakers", "warmup", "seconds", "line", "bad", "seed", "movement", "jar",
+    private static final Set<String> names = Set.of("rooms", "players", "width", "speakers", "warmup", "seconds", "compact", "near", "line", "bad", "seed", "movement", "jar",
             "processors", "server", "certificate", "first", "output");
 
     /**
@@ -62,7 +64,8 @@ record LoadPlan(int rooms, int players, int width, int speakers, int warmup, int
         if (players < 2 || players > width || width > 24) throw new IllegalArgumentException("Use 2 to 24 players in rooms no smaller than that.");
 
         return new LoadPlan(Integer.parseInt(values.getOrDefault("rooms", "1")), players, width, Integer.parseInt(values.getOrDefault("speakers", "0")),
-                Integer.parseInt(values.getOrDefault("warmup", "5")), Integer.parseInt(values.getOrDefault("seconds", "20")), LoadLine.parse(values.getOrDefault("line", "0,0,0")),
+                Integer.parseInt(values.getOrDefault("warmup", "5")), Integer.parseInt(values.getOrDefault("seconds", "20")),
+                Boolean.parseBoolean(values.get("compact")), Integer.parseInt(values.getOrDefault("near", "23")), LoadLine.parse(values.getOrDefault("line", "0,0,0")),
                 values.containsKey("bad") ? LoadLine.parse(values.get("bad")) : null, Long.parseLong(values.getOrDefault("seed", "1")),
                 getPath(values, "movement"), getPath(values, "jar"), Integer.parseInt(values.getOrDefault("processors", "4")),
                 getServer(values.get("server")), getPath(values, "certificate"), Integer.parseInt(values.getOrDefault("first", "1")), getPath(values, "output"));

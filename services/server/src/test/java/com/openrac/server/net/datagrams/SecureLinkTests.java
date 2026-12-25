@@ -142,10 +142,23 @@ class SecureLinkTests extends SecureTestCase {
             SecurePeer peer = new SecurePeer(0x8005);
 
             Assertions.assertTrue(peer.session.getDatagrams().getSecure().hasRepeats());
-            Assertions.assertFalse(SecureLink.canRepeat(peer.session, false));
+            Assertions.assertEquals(5, LinkExtensions.negotiate(peer.session, false, true));
             Assertions.assertFalse(new SecurePeer(5).session.getDatagrams().getSecure().hasRepeats());
             peer.session.getClient().setExtensions(0x8001);
-            Assertions.assertFalse(SecureLink.canRepeat(peer.session, true));
+            Assertions.assertEquals(1, LinkExtensions.negotiate(peer.session, true, true));
+        }
+
+        @Test
+        @DisplayName("The short form needs repeats, the extension and the operator's leave")
+        void testCompact() {
+            SecurePeer peer = new SecurePeer(0x28005);
+
+            Assertions.assertTrue(peer.session.getDatagrams().getSecure().isCompact());
+            Assertions.assertFalse(new SecurePeer(0x8005).session.getDatagrams().getSecure().isCompact());
+            Assertions.assertEquals(0x8005, LinkExtensions.negotiate(peer.session, true, false));
+            Assertions.assertEquals(5, LinkExtensions.negotiate(peer.session, false, true));
+            peer.session.getClient().setExtensions(0x20005);
+            Assertions.assertEquals(5, LinkExtensions.negotiate(peer.session, true, true));
         }
 
         @Test

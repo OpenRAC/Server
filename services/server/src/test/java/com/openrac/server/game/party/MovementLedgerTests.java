@@ -14,6 +14,7 @@ import com.openrac.server.SecureTestCase;
 import com.openrac.common.net.packets.values.Participation;
 import com.openrac.server.controllers.RelayController;
 import com.openrac.server.game.relay.DropReason;
+import com.openrac.server.game.relay.RelayFrame;
 import com.openrac.server.game.relay.RelayStats;
 import com.openrac.server.game.relay.SessionRelay;
 import com.openrac.server.game.session.Session;
@@ -236,13 +237,19 @@ class MovementLedgerTests extends SecureTestCase {
             Session source = new SecurePeer(REPEATS).session;
             Session recipient = new SecurePeer(REPEATS).session;
             MovementLedger ledger = new MovementLedger();
+            byte[] data = Arrays.copyOfRange(createMovement(1, 1, 0), 12, 48);
+
+            // Only the first of four ticks.
+            data[27] = 0x48;
+
+            RelayFrame spare = new RelayFrame(source, data);
 
             ledger.begin(1, List.of(source, recipient));
-            for (int i = 3; i <= RepeatConstants.SPARE_MEMBERS; i++) ledger.begin(1, List.of(new SecurePeer(5).session));
-            Assertions.assertTrue(ledger.hasRoom(recipient, source, 0));
+            for (int i = 3; i <= RepeatConstants.SPARE_PLAYERS; i++) ledger.begin(1, List.of(new SecurePeer(5).session));
+            Assertions.assertTrue(ledger.isPartDue(recipient, source, 0, spare, 0));
 
             ledger.begin(1, List.of(new SecurePeer(5).session));
-            Assertions.assertFalse(ledger.hasRoom(recipient, source, 0));
+            Assertions.assertFalse(ledger.isPartDue(recipient, source, 0, spare, 0));
         }
 
         @Test

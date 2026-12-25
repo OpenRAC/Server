@@ -38,9 +38,7 @@ public final class SecureLink {
 
     private final int session;
     private final int generation = random.nextInt();
-    private final boolean voice;
-    private final boolean state;
-    private final boolean repeats;
+    private final int extensions; // What both sides agreed on.
     private final DatagramCipher cipher = new DatagramCipher();
 
     private final long[] sent = new long[Opcodes.Datagram.values().length]; // The last number used, by kind.
@@ -63,16 +61,12 @@ public final class SecureLink {
     /**
      * Creates the link state for one session.
      * @param session The session id the link belongs to.
-     * @param voice Whether the client negotiated voice.
-     * @param state Whether the client negotiated relay state.
-     * @param repeats Whether relay state is repeated until it is confirmed.
+     * @param extensions The extensions both sides agreed on.
      */
 
-    private SecureLink(int session, boolean voice, boolean state, boolean repeats) {
+    private SecureLink(int session, int extensions) {
         this.session = session;
-        this.voice = voice;
-        this.state = state;
-        this.repeats = repeats;
+        this.extensions = extensions;
 
         for (int kind = 0; kind < received.length; kind++) received[kind] = new ReplayWindow();
     }
@@ -91,9 +85,9 @@ public final class SecureLink {
         // The keys only travel over a secure channel.
         if (key == null || !key.secure(client.getChannel())) return;
 
-        SecureLink link = new SecureLink(client.getId(), client.canChat() && client.getClient().hasExtension(CapabilityConstants.EXT_VOICE),
-                client.getClient().hasExtension(CapabilityConstants.EXT_RELAY_STATE), canRepeat(client, RepeatConstants.STATE_REPEATS));
+        SecureLink link = new SecureLink(client.getId(), LinkExtensions.negotiate(client, RepeatConstants.STATE_REPEATS, RepeatConstants.STATE_COMPACT));
 
+        Log.info("Secure UDP session=" + client.getId() + " extensions=0x" + Integer.toHexString(link.extensions) + ".");
         client.getDatagrams().setSecure(link);
         client.send(link.describe());
     }
@@ -108,8 +102,7 @@ public final class SecureLink {
         packet.writeUnsignedByte(NetworkConstants.SECURE_DATAGRAM_VERSION);
 
         // Advertise only the extensions this client negotiated.
-        packet.writeInt(CapabilityConstants.EXT_SECURE_UDP | (voice ? CapabilityConstants.EXT_VOICE : 0) | (state ? CapabilityConstants.EXT_RELAY_STATE : 0)
-                | (repeats ? CapabilityConstants.EXT_STATE_REPEAT : 0));
+        packet.writeInt(extensions);
         packet.writeInt(session);
         packet.writeInt(ConnectionConstants.PORT);
         packet.writeInt(generation);
@@ -164,7 +157,7 @@ public final class SecureLink {
         }
 
         boundAt = now;
-        listening = listen == 1 && voice;
+        listening = listen == 1 && hasVoice();
         send(udp, Opcodes.Datagram.BIND, ByteBuffer.allocate(Long.BYTES).putLong(sequence).array());
     }
 
@@ -304,8 +297,8 @@ public final class SecureLink {
     public boolean isFor(SecureHeader header) {
         // Each kind past the bind was negotiated on its own.
         boolean negotiated = switch (header.kind()) {
-            case VOICE -> voice;
-            case STATE -> state;
+            case VOICE -> hasVoice();
+            case STATE -> hasState();
             case BIND, STATUS -> true;
         };
 
@@ -364,18 +357,7 @@ public final class SecureLink {
      */
 
     public boolean hasState() {
-        return state;
-    }
-
-    /**
-     * @param client A session that wants secure UDP.
-     * @param enabled Whether the operator allows repeats.
-     * @return Whether its movement is repeated until it is confirmed.
-     */
-
-    static boolean canRepeat(Session client, boolean enabled) {
-        return enabled && client.getClient().hasExtension(CapabilityConstants.EXT_RELAY_STATE)
-                && client.getClient().hasExtension(CapabilityConstants.EXT_STATE_REPEAT);
+        return (extensions & CapabilityConstants.EXT_RELAY_STATE) != 0;
     }
 
     /**
@@ -383,7 +365,15 @@ public final class SecureLink {
      */
 
     public boolean hasRepeats() {
-        return repeats;
+        return (extensions & CapabilityConstants.EXT_STATE_REPEAT) != 0;
+    }
+
+    /**
+     * @return Whether both sides write repeated movement in its short form.
+     */
+
+    public boolean isCompact() {
+        return (extensions & CapabilityConstants.EXT_STATE_COMPACT) != 0;
     }
 
     /**
@@ -391,6 +381,6 @@ public final class SecureLink {
      */
 
     public boolean hasVoice() {
-        return voice;
+        return (extensions & CapabilityConstants.EXT_VOICE) != 0;
     }
 }

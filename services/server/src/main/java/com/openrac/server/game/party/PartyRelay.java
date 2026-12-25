@@ -216,6 +216,15 @@ public final class PartyRelay {
     }
 
     /**
+     * @param seat A seat.
+     * @return Who has it, or null.
+     */
+
+    Session getMember(int seat) {
+        return party.getMembers().stream().filter(member -> party.getSlot(member) == seat).findFirst().orElse(null);
+    }
+
+    /**
      * @param member A member.
      * @return Whether its secure link negotiated stamped movement.
      */

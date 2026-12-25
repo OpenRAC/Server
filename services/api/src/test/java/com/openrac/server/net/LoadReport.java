@@ -9,6 +9,7 @@ import java.util.concurrent.atomic.AtomicLong;
 
 final class LoadReport {
     private final LoadTally ticks = new LoadTally();
+    private final LoadTally farTicks = new LoadTally(); // Of players who do not matter to the one who hears them.
     private final LoadTally badTicks = new LoadTally(); // To or from a player on the bad line.
     private final LoadTally events = new LoadTally();
     private final LoadTally lateness = new LoadTally(); // Of the players themselves.
@@ -93,11 +94,15 @@ final class LoadReport {
 
     /**
      * @param bad Whether one of the two players has the bad line.
+     * @param near Whether the one matters to the other.
      * @return Where a tick of one for the other counts.
      */
 
-    LoadTally getTicks(boolean bad) {
-        return bad ? badTicks : ticks;
+    LoadTally getTicks(boolean bad, boolean near) {
+        // The bad line says nothing about the good ones.
+        if (bad) return badTicks;
+
+        return near ? ticks : farTicks;
     }
 
     /**
@@ -121,9 +126,9 @@ final class LoadReport {
         double seconds = (to - from) / 1e9;
         double players = plan.rooms() * plan.players() * seconds;
 
-        return new Result(plan.rooms(), plan.players(), plan.width(), plan.speakers(), seconds, String.valueOf(plan.line()), String.valueOf(plan.bad()),
+        return new Result(plan.rooms(), plan.players(), plan.width(), plan.speakers(), seconds, plan.compact(), plan.near(), String.valueOf(plan.line()), String.valueOf(plan.bad()),
                 plan.seed(), String.valueOf(plan.movement()), cpu < 0 ? cpu : 100 * cpu / seconds, memory, up.getRates(players), down.getRates(players),
-                ticks.getResult(), badTicks.getResult(), events.getResult(), repeats.get() / players, fallbacks.get() / players, voices,
+                ticks.getResult(), farTicks.getResult(), badTicks.getResult(), events.getResult(), repeats.get() / players, fallbacks.get() / players, voices,
                 disconnects.get(), lateness.getAge(0.99));
     }
 
@@ -174,6 +179,8 @@ final class LoadReport {
      * @param width Slots of each.
      * @param speakers Players of each who talked.
      * @param seconds How long was measured.
+     * @param compact Whether movement had its short form.
+     * @param near How many others matter to a player.
      * @param line The players' line.
      * @param bad The bad line, or null.
      * @param seed The seed.
@@ -183,6 +190,7 @@ final class LoadReport {
      * @param up What a player sends.
      * @param down What a player gets.
      * @param ticks Ticks of movement, for each player they are for.
+     * @param farTicks Those of players who do not matter, which may come at the lower rate.
      * @param badTicks Those with a player on the bad line.
      * @param events Shots and hits, on the way that was faster.
      * @param repeats Samples a second and player that had come before.
@@ -192,8 +200,8 @@ final class LoadReport {
      * @param late The players' own lateness in milliseconds, for 99 of 100 tasks. Much of it spoils a run.
      */
 
-    record Result(int rooms, int players, int width, int speakers, double seconds, String line, String bad, long seed, String movement, double cpu,
-            long memory, Rates up, Rates down, LoadTally.Result ticks, LoadTally.Result badTicks, LoadTally.Result events, double repeats,
+    record Result(int rooms, int players, int width, int speakers, double seconds, boolean compact, int near, String line, String bad, long seed, String movement, double cpu,
+            long memory, Rates up, Rates down, LoadTally.Result ticks, LoadTally.Result farTicks, LoadTally.Result badTicks, LoadTally.Result events, double repeats,
             double fallbacks, long voices, long disconnects, double late) {
         /**
          * @return The numbers in one table row: server, one player's traffic, movement and events.

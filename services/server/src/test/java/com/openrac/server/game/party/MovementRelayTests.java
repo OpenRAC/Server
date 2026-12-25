@@ -9,11 +9,13 @@ import com.openrac.common.net.packets.Packets;
 import com.openrac.common.system.constants.CapabilityConstants;
 import com.openrac.common.net.packets.values.Participation;
 import com.openrac.server.SecureTestCase;
+import com.openrac.server.game.relay.Downlink;
 import com.openrac.server.game.relay.StateBundle;
 import com.openrac.server.game.session.SessionMetrics.Counter;
 import com.openrac.server.system.constants.RepeatConstants;
 
 import java.nio.ByteBuffer;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
@@ -25,6 +27,7 @@ import java.util.stream.Stream;
 @DisplayName("Movement Relay Tests")
 class MovementRelayTests extends SecureTestCase {
     private static final int REPEATS = 5 | CapabilityConstants.EXT_STATE_REPEAT;
+    private static final int COMPACT = REPEATS | CapabilityConstants.EXT_STATE_COMPACT;
 
     /**
      * Stops the clock of the socket's own thread.
@@ -128,6 +131,147 @@ class MovementRelayTests extends SecureTestCase {
         member.session.getParty().remove(peers.get(1).session, Participation.LEFT);
         advance();
         Assertions.assertEquals(List.of(peers.get(2).id), getSources(member));
+    }
+
+    @Test
+    @DisplayName("The short form carries the same movement, and names players by their seats")
+    void testCompact() throws Exception {
+        SecurePeer host = new SecurePeer(COMPACT);
+        SecurePeer member = new SecurePeer(COMPACT);
+        int gen = start(host, member);
+
+        openPath(member);
+        openPath(host);
+        // A client's own sample, for everybody.
+        host.send(host.seal(2, ++sealed, compact(gen, -1, 0, new int[0], createShort(0xFF, gen, 1, 0))));
+
+        ByteBuffer body = ByteBuffer.wrap(member.read(2));
+
+        Assertions.assertEquals(0, body.getInt());
+        // Nothing of its own was handled yet.
+        Assertions.assertEquals(0x82000000, body.getInt());
+        Assertions.assertEquals(0, body.get());
+        Assertions.assertEquals(38, body.getShort());
+        Assertions.assertArrayEquals(createShort(0, gen, 1, 0), rest(body));
+
+        // Its answer confirms that one, so only the next one comes.
+        member.send(member.seal(2, ++sealed, compact(gen, -1, 1, new int[] {1}, createShort(0, gen, 1, 0))));
+        Assertions.assertArrayEquals(createShort(1, gen, 1, 0), Arrays.copyOfRange(host.read(2), 11, 11 + 38));
+        host.send(host.seal(2, ++sealed, compact(gen, -1, 0, new int[0], createShort(0xFF, gen, 2, 0))));
+        body = ByteBuffer.wrap(member.read(2));
+        Assertions.assertEquals(9 + 2 + 38, body.capacity());
+        Assertions.assertEquals((byte) gen, body.get(5));
+        Assertions.assertEquals(1, body.get(6));
+        Assertions.assertEquals(1, body.getShort(7));
+    }
+
+    @Test
+    @DisplayName("Parts come only of players who are wanted, except the ones with a place")
+    void testWanted() throws Exception {
+        List<SecurePeer> peers = Stream.generate(() -> new SecurePeer(COMPACT)).limit(3).toList();
+        SecurePeer host = peers.getFirst();
+        SecurePeer member = peers.getLast();
+        int gen = start(host, peers.get(1), member);
+
+        openPath(member);
+        // It wants seat 1 and not seat 0.
+        now = System.nanoTime();
+        member.send(member.seal(2, ++sealed, compact(gen, 2, 0, new int[0], createShort(1, gen, 1, 0))));
+
+        host.fallback(createPart(gen, 1, member.id, 0x08));
+        Assertions.assertNull(udp.readOutbound());
+        peers.get(1).fallback(createPart(gen, 2, member.id, 0x08));
+        Assertions.assertNotNull(member.read(2));
+
+        // The whole packet goes to everybody.
+        host.fallback(createPart(gen, 2, member.id, 0));
+        Assertions.assertNotNull(member.read(2));
+
+        byte[] place = Arrays.copyOf(createPart(gen, 3, member.id, 0x09), 48 + 17);
+        host.fallback(place);
+        Assertions.assertNotNull(member.read(2));
+    }
+
+    @Test
+    @DisplayName("A list of wanted players counts for a second, then everybody is wanted")
+    void testStaleList() {
+        SecurePeer member = new SecurePeer(COMPACT);
+        Downlink downlink = new Downlink(member.session, member.session.getDatagrams().getSecure());
+
+        Assertions.assertTrue(downlink.isWanted(23, now));
+        downlink.setWanted(1, now);
+        Assertions.assertTrue(downlink.isWanted(0, now));
+        Assertions.assertFalse(downlink.isWanted(23, now + RepeatConstants.WANTED_NANOS - 1));
+        Assertions.assertTrue(downlink.isWanted(23, now + RepeatConstants.WANTED_NANOS));
+    }
+
+    @Test
+    @DisplayName("A sample for an empty seat reaches nobody")
+    void testEmptySeat() throws Exception {
+        SecurePeer host = new SecurePeer(COMPACT);
+        SecurePeer member = new SecurePeer(COMPACT);
+        int gen = start(host, member);
+
+        openPath(member);
+        openPath(host);
+        host.send(host.seal(2, ++sealed, compact(gen, -1, 0, new int[0], createShort(7, gen, 1, 0))));
+        Assertions.assertNull(udp.readOutbound());
+        Assertions.assertNull(member.tcp.readOutbound());
+    }
+
+    /**
+     * Writes a client's short bundle by the text of the protocol alone.
+     * @param generation The generation of the acks.
+     * @param wanted The wanted seats.
+     * @param acked The seats with an ack.
+     * @param acks Their sequences.
+     * @param sample The one sample.
+     * @return The body.
+     */
+
+    private static byte[] compact(int generation, int wanted, int acked, int[] acks, byte[] sample) {
+        ByteBuffer body = ByteBuffer.allocate(14 + 2 * acks.length + 2 + sample.length).putInt(0).put((byte) 0x81).put((byte) generation).putInt(wanted).putInt(acked);
+
+        for (int ack : acks) body.putShort((short) ack);
+
+        return body.putShort((short) sample.length).put(sample).array();
+    }
+
+    /**
+     * @param seat The seat it is for or from.
+     * @param generation Its generation.
+     * @param sequence Its sequence.
+     * @param flags The movement's flags.
+     * @return A short sample of movement without buttons.
+     */
+
+    private static byte[] createShort(int seat, int generation, int sequence, int flags) {
+        return ByteBuffer.allocate(38).put((byte) seat).put((byte) generation).putShort((short) sequence).put((byte) 0x80).put((byte) 9).put(6 + 0x17, (byte) flags).array();
+    }
+
+    /**
+     * @param generation Its generation.
+     * @param sequence Its sequence.
+     * @param target Whom it is for.
+     * @param flags The movement's flags.
+     * @return The same in the longer form.
+     */
+
+    private static byte[] createPart(int generation, int sequence, int target, int flags) {
+        byte[] sample = createMovement(generation, sequence, target);
+
+        sample[39] = (byte) flags;
+
+        return sample;
+    }
+
+    /**
+     * @param body A body.
+     * @return What was not read of it.
+     */
+
+    private static byte[] rest(ByteBuffer body) {
+        return Arrays.copyOfRange(body.array(), body.position(), body.limit());
     }
 
     /**

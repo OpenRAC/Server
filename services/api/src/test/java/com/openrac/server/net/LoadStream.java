@@ -11,12 +11,12 @@ import com.openrac.common.system.constants.NetworkConstants;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Deque;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.stream.Collectors;
 
 /**
  * Sends one player's script as the game does and judges what it hears of the others: movement over
@@ -26,8 +26,6 @@ import java.util.Random;
 
 final class LoadStream {
     private static final long MILLI = 1_000_000L;
-    private static final long OLDEST = 500 * MILLI; // The game repeats nothing older.
-    private static final long UNANSWERED = 250 * MILLI; // This long without a new ack, TCP carries movement too.
     private static final long SUBSCRIBE = 400 * MILLI;
     private static final long SPEAK = 40 * MILLI;
     private static final int MOVEMENT_FLAGS = 0x80; // What the game asks its network library for.
@@ -43,20 +41,19 @@ final class LoadStream {
     private final LoadLine line;
     private final Random random;
     private final int slot;
+    private final int near; // How many others matter to it.
     private final boolean bad; // Whether its line is the bad one.
     private final LoadHearing hearing;
+    private final LoadUplink uplink;
     private Map<Integer, LoadStream> room; // Everybody in it, by session.
 
     private final List<Sent> sent = new ArrayList<>(); // By sequence, from one.
     private final List<Long> tickTimes = new ArrayList<>(); // When each tick was played.
     private final List<Long> eventTimes = new ArrayList<>();
-    private final Deque<Sent> unconfirmed = new ArrayDeque<>();
     private long start; // When the script began for the first time.
     private int next; // The next step, counted over all rounds.
-    private int acked; // The last sequence the server confirmed.
-    private long answered; // When that last moved.
-    private long uplink; // When the last TCP frame reaches the other end.
-    private long downlink;
+    private long sentUntil; // When the last TCP frame reaches the other end.
+    private long heardUntil;
     private int generation;
     private long spoken; // Voice frames, for each listener.
     private volatile boolean closing;
@@ -81,6 +78,8 @@ final class LoadStream {
         this.line = plan.getLine(slot);
         this.bad = plan.bad() != null && slot == 1;
         this.hearing = new LoadHearing(this, report);
+        this.uplink = new LoadUplink(plan.compact());
+        this.near = plan.near();
     }
 
     /**
@@ -94,7 +93,7 @@ final class LoadStream {
         this.start = start;
         generation = bot.getGeneration();
         hearing.setRoom(room);
-        answered = start;
+        uplink.open(generation, room.entrySet().stream().collect(Collectors.toMap(Map.Entry::getKey, entry -> entry.getValue().slot)), choose());
 
         lane.schedule(start - 1000 * MILLI, this::subscribe);
         lane.schedule(start, this::step);
@@ -102,6 +101,19 @@ final class LoadStream {
         if (bot.speaker) lane.schedule(start, this::speak);
 
         Thread.ofVirtual().start(this::readFrames);
+    }
+
+    /**
+     * Chooses who matters to this player, as the game does by distance and view.
+     * @return A bit for each of their seats.
+     */
+
+    private int choose() {
+        List<Integer> others = new ArrayList<>(room.values().stream().map(stream -> stream.slot).filter(seat -> seat != slot).toList());
+
+        Collections.shuffle(others, random);
+
+        return others.stream().limit(near).mapToInt(seat -> 1 << seat).reduce(0, (mask, bit) -> mask | bit);
     }
 
     /**
@@ -199,7 +211,7 @@ final class LoadStream {
             // The warmup is not judged.
             if (!report.isOpen(time)) continue;
 
-            for (LoadStream other : room.values()) if (other != this) report.getTicks(bad || other.bad).expect(1);
+            for (LoadStream other : room.values()) if (other != this) report.getTicks(bad || other.bad, other.isWanted(this)).expect(1);
         }
     }
 
@@ -211,13 +223,9 @@ final class LoadStream {
      */
 
     private void send(Sent sample, long now) throws Exception {
-        // With nothing to confirm the server has no answer to give.
-        if (unconfirmed.isEmpty()) answered = now;
+        uplink.add(sample, now);
 
-        unconfirmed.removeIf(old -> old.isReplacedBy(sample) || now - old.time() > OLDEST);
-        unconfirmed.add(sample);
-
-        byte[] bundle = pack();
+        byte[] bundle = uplink.pack(hearing.getAcks());
         long time = line.travel(random);
 
         report.count(true, true, bundle.length + NetworkConstants.SECURE_DATAGRAM_OVERHEAD + 28);
@@ -225,34 +233,12 @@ final class LoadStream {
         if (time >= 0) deliver(time, () -> bot.datagram(Datagram.STATE, bundle));
 
         // The way over UDP may be gone.
-        if (now - answered < UNANSWERED || !sample.step().isMovement()) return;
+        if (uplink.isAnswered(now) || !sample.step().isMovement()) return;
 
         OutgoingPacket packet = new OutgoingPacket(Packets.RELAY_STATE.ordinal());
 
         packet.writeBytes(sample.body());
         sendFrame(packet);
-    }
-
-    /**
-     * Joins the acks for everybody heard and the unconfirmed samples, the newest first in the room
-     * there is.
-     * @return The bundle.
-     */
-
-    private byte[] pack() {
-        List<LoadHearing.Ack> acks = hearing.getAcks();
-        int length = NetworkConstants.BUNDLE_HEADER + acks.size() * NetworkConstants.ACK_LENGTH;
-
-        for (Sent sample : unconfirmed) length += Short.BYTES + sample.body().length;
-        // The oldest is the one the others miss least.
-        while (length > NetworkConstants.MAX_BUNDLE_BYTES) length -= Short.BYTES + unconfirmed.removeFirst().body().length;
-
-        ByteBuffer bundle = ByteBuffer.allocate(length).putInt(0).put((byte) acks.size());
-
-        for (LoadHearing.Ack ack : acks) bundle.putInt(ack.source()).putInt(ack.generation()).putInt(ack.sequence());
-        for (Sent sample : unconfirmed) bundle.putShort((short) sample.body().length).put(sample.body());
-
-        return bundle.array();
     }
 
     /**
@@ -276,8 +262,8 @@ final class LoadStream {
         long now = System.nanoTime();
 
         report.count(true, false, packet.size() + Integer.BYTES);
-        uplink = Math.max(uplink, now + line.resend(random));
-        deliver(uplink - now, () -> bot.send(packet));
+        sentUntil = Math.max(sentUntil, now + line.resend(random));
+        deliver(sentUntil - now, () -> bot.send(packet));
     }
 
     /**
@@ -306,50 +292,7 @@ final class LoadStream {
         long time = line.travel(random);
 
         // A lost one costs the server all the same.
-        if (time >= 0) deliver(time, () -> open(ByteBuffer.wrap(body)));
-    }
-
-    /**
-     * Reads a bundle, or a single sample.
-     * @param body The body.
-     * @throws IOException If it is not what the others sent.
-     */
-
-    private void open(ByteBuffer body) throws IOException {
-        // No generation is zero, so a zero starts a bundle.
-        if (body.getInt(0) != 0) {
-            hearing.take(body);
-            return;
-        }
-
-        body.position(Integer.BYTES);
-
-        for (int acks = body.get(); acks > 0; acks--) {
-            LoadBot.require(body.getInt() == 0, "Ack for somebody else");
-            confirm(body.getInt(), body.getInt());
-        }
-
-        while (body.hasRemaining()) {
-            int length = Short.toUnsignedInt(body.getShort());
-
-            hearing.take(body.slice(body.position(), length));
-            body.position(body.position() + length);
-        }
-    }
-
-    /**
-     * Stops repeating what the server handled.
-     * @param stamp The generation it names.
-     * @param sequence The last sample it handled.
-     */
-
-    private void confirm(int stamp, int sequence) {
-        // Only a newer one is an answer.
-        if (stamp != generation || sequence <= acked) return;
-
-        acked = sequence;
-        answered = System.nanoTime();
-        while (!unconfirmed.isEmpty() && unconfirmed.getFirst().sequence() <= sequence) unconfirmed.removeFirst();
+        if (time >= 0) deliver(time, () -> uplink.read(body, hearing));
     }
 
     /**
@@ -363,8 +306,8 @@ final class LoadStream {
                 long now = System.nanoTime();
 
                 report.count(false, false, frame.size() + Integer.BYTES);
-                downlink = Math.max(downlink, now + line.resend(random));
-                lane.schedule(downlink, () -> handle(frame));
+                heardUntil = Math.max(heardUntil, now + line.resend(random));
+                lane.schedule(heardUntil, () -> handle(frame));
             }
         } catch (IOException exception) {
             // The run closes them itself at its end.
@@ -436,6 +379,31 @@ final class LoadStream {
 
     long getEventTime(int event) {
         return eventTimes.get(event);
+    }
+
+    /**
+     * @return Its session.
+     */
+
+    int getSession() {
+        return bot.id;
+    }
+
+    /**
+     * @return Its place in the room.
+     */
+
+    int getSlot() {
+        return slot;
+    }
+
+    /**
+     * @param other Another player.
+     * @return Whether that one's movement matters to this one.
+     */
+
+    boolean isWanted(LoadStream other) {
+        return uplink.isWanted(other.slot);
     }
 
     /**

@@ -10,6 +10,7 @@ import com.openrac.common.utils.logger.Log;
 import com.openrac.server.game.party.MarkerBoard;
 import com.openrac.server.game.party.MarkerRequest;
 import com.openrac.server.game.party.Party;
+import com.openrac.server.game.relay.CompactBundle;
 import com.openrac.server.game.relay.DropReason;
 import com.openrac.server.game.relay.RelayAuthority;
 import com.openrac.server.game.relay.RelayFrame;
@@ -189,15 +190,14 @@ public class RelayController {
      */
 
     public static void relayBundle(Session session, SecureLink link, byte[] body, long now) {
-        StateBundle bundle = StateBundle.read(body);
+        Party party = session.getParty();
+        StateBundle bundle = readBundle(session, party, link, body, now);
 
         // Half a bundle could confirm or move something by accident.
         if (bundle == null) {
             session.getRelay().getStats().reject(session, "UDP", "bundle");
             return;
         }
-
-        Party party = session.getParty();
 
         // Outside a party no source has anything to confirm.
         if (party != null) party.getRelay().getMovement().confirm(session, bundle.acks(), now);
@@ -213,6 +213,25 @@ public class RelayController {
         }
 
         flush(session, now);
+    }
+
+    /**
+     * Reads a bundle in either form.
+     * @param session The sending session.
+     * @param party Its party, or null.
+     * @param link The sender's secure link.
+     * @param body The decrypted bundle.
+     * @param now The receive time in nanoseconds.
+     * @return The bundle, or null when it is malformed or nobody can tell what its numbers mean.
+     */
+
+    private static StateBundle readBundle(Session session, Party party, SecureLink link, byte[] body, long now) {
+        // The longer form stays readable for all.
+        if (!link.isCompact() || !CompactBundle.isCompact(body)) return StateBundle.read(body);
+
+        CompactBundle bundle = CompactBundle.read(body);
+
+        return bundle == null || party == null ? null : party.getRelay().getMovement().expand(session, bundle, now);
     }
 
     /**
