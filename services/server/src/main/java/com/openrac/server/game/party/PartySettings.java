@@ -4,6 +4,7 @@ import com.openrac.common.model.games.OnlineGame;
 import com.openrac.common.net.packets.values.VoicePolicy;
 import com.openrac.server.game.chat.PlayerCard;
 import com.openrac.server.game.rac3.Rac3Advert;
+import com.openrac.server.game.rac4.Rac4Advert;
 
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -142,8 +143,9 @@ public final class PartySettings {
     public void setAdvert(byte[] advert) {
         admissionSize = advert.length == 0 ? size : switch (game) {
             case UP_YOUR_ARSENAL -> Rac3Advert.limit(advert, size);
+            case DEADLOCKED -> Rac4Advert.limit(advert, size);
             // Any other game's bytes are its own business.
-            case null, default -> size;
+            case null -> size;
         };
         this.advert = advert;
     }

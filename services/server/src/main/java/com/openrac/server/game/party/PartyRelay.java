@@ -5,6 +5,7 @@ import com.openrac.common.net.packets.model.party.MatchState;
 import com.openrac.common.net.packets.model.relay.RelayKind;
 import com.openrac.common.system.constants.NetworkConstants;
 import com.openrac.server.game.rac3.Rac3Relay;
+import com.openrac.server.game.rac4.Rac4Relay;
 import com.openrac.server.game.relay.RelayFrame;
 import com.openrac.server.game.room.GameRelay;
 import com.openrac.server.game.session.Session;
@@ -42,8 +43,9 @@ public final class PartyRelay {
         this.party = party;
         this.rules = switch (game) {
             case UP_YOUR_ARSENAL -> new Rac3Relay(party);
+            case DEADLOCKED -> new Rac4Relay(party);
             // Other games' frames pass unread.
-            case null, default -> null;
+            case null -> null;
         };
         this.markers = new MarkerBoard(party);
         this.movement = new MovementRelay(party, this, rules);
