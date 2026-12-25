@@ -175,6 +175,19 @@ the rest. The delay is that of the wanted ones. Nothing is lost of the others.
 | 8 | bad | 12.8 → 13.3 | 153.1 → 108.6 | 421.0 → 421.2 | 816.4 → 690.2 | 117.7 → 117.7 |
 | 24 | bad | 55.5 → 51.5 | 130.9 → 125.9 | 236.8 → 225.5 | 1,105.2 → 866.2 | 139.4 → 122.3 |
 
+### A receiver that stops reading
+
+Movement over TCP is held while a connection takes no writes. This is the outbox alone, timed in a
+JVM on an Apple silicon Mac: two seconds of whole packets come in, then the connection reads again.
+Each cell is the median of three processes with 200 rounds each, before and after the held frames
+were counted by player and shared a limit of 256.
+
+| Players | Frames sent afterwards | Bytes | Time to hold one, µs |
+|---|---:|---:|---:|
+| 2 | 16 → 16 | 912 → 912 | 1.26 → 1.10 |
+| 8 | 112 → 112 | 6,384 → 6,384 | 0.39 → 0.19 |
+| 24 | 368 → 253 | 20,976 → 14,421 | 0.77 → 0.16 |
+
 ## Two-client movement comparison
 
 ```sh

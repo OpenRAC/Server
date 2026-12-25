@@ -1,5 +1,7 @@
 package com.openrac.server.game.relay;
 
+import io.netty.channel.embedded.EmbeddedChannel;
+
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -11,8 +13,11 @@ import com.openrac.common.system.constants.NetworkConstants;
 import com.openrac.server.Client;
 import com.openrac.server.ClientTestCase;
 import com.openrac.server.controllers.SessionController;
+import com.openrac.server.game.session.Session;
+import com.openrac.server.system.constants.RelayConstants;
 
 import java.util.List;
+import java.util.stream.Stream;
 
 /**
  * Checks what waits for a receiver that stopped reading, and what goes out at once.
@@ -64,6 +69,28 @@ class OutboxTests extends ClientTestCase {
 
         Assertions.assertEquals(List.of(50, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17), late.stream().map(payload -> (int) payload[4]).toList());
         Assertions.assertEquals(2, SessionController.get(party[1].id).getRelay().getStats().getDrops(DropReason.REPLACED));
+    }
+
+    @Test
+    @DisplayName("In a full room a long stall keeps only the newest samples of each player")
+    void testHeldRoom() {
+        EmbeddedChannel channel = new EmbeddedChannel();
+        Session receiver = new Session(channel, "Ratchet", true, true, true);
+        List<Session> senders = Stream.generate(() -> new Session(new EmbeddedChannel(), "Clank", true, true, true)).limit(23).toList();
+
+        channel.unsafe().outboundBuffer().setUserDefinedWritability(1, false);
+
+        // Two seconds of whole packets.
+        for (int i = 0; i < 30; i++) for (Session sender : senders) receiver.getRelay().submit(new RelayFrame(sender, RelayPayloads.createMovement(0, i)));
+
+        channel.unsafe().outboundBuffer().setUserDefinedWritability(1, true);
+        receiver.getRelay().drain();
+        channel.runPendingTasks();
+
+        int kept = RelayConstants.HELD_SAMPLES / senders.size();
+
+        Assertions.assertEquals(senders.size() * kept, channel.outboundMessages().size());
+        Assertions.assertEquals(senders.size() * (30 - kept), receiver.getRelay().getStats().getDrops(DropReason.REPLACED));
     }
 
     @Test

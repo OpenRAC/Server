@@ -13,8 +13,10 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.Iterator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * What a receiver's connection gets of the relay when it stops reading (a map load, a hitch): its
@@ -33,7 +35,8 @@ public class Outbox {
     private final ReplayLog log;
 
     private final Deque<RelayFrame> waiting = new ArrayDeque<>(); // Handed in, oldest first.
-    private final Deque<RelayFrame> held = new ArrayDeque<>(); // Replaceable frames, oldest first.
+    private final Set<RelayFrame> held = new LinkedHashSet<>(); // Replaceable frames, oldest first.
+    private final Map<Long, Deque<RelayFrame>> heldByKey = new HashMap<>(); // The same by sender, channel and player.
     private long heldBytes;
 
     // Only used on the loop.
@@ -74,6 +77,7 @@ public class Outbox {
         next.waiting.addAll(waiting);
         waiting.clear();
         held.clear();
+        heldByKey.clear();
         heldBytes = 0;
     }
 
@@ -194,36 +198,33 @@ public class Outbox {
      */
 
     private void hold(RelayFrame frame) {
+        Deque<RelayFrame> same = heldByKey.computeIfAbsent(frame.getKey(), key -> new ArrayDeque<>());
+
         held.add(frame);
+        same.add(frame);
         heldBytes += frame.getLength();
 
-        // Each sample has input of its own, each command replaces the last.
-        int limit = frame.getChannel() == RoomChannel.PLAYER_STATE_STREAM ? RelayConstants.MAX_HELD_SAMPLES : 1;
-
         // The oldest is the one the game misses least.
-        if (held.stream().filter(other -> other.getKey() == frame.getKey()).count() > limit) replace(frame.getKey());
+        while (same.size() > getLimit(frame)) {
+            RelayFrame stale = same.removeFirst();
+
+            held.remove(stale);
+            heldBytes -= stale.getLength();
+            dropped.put(stale, DropReason.REPLACED);
+        }
     }
 
     /**
-     * Drops the oldest held frame of a key.
-     * @param key The sender, channel and player.
+     * @param frame A replaceable frame.
+     * @return How many of its key are worth holding.
      */
 
-    private void replace(long key) {
-        Iterator<RelayFrame> frames = held.iterator();
+    private int getLimit(RelayFrame frame) {
+        // Each command replaces the last.
+        if (frame.getChannel() != RoomChannel.PLAYER_STATE_STREAM) return 1;
 
-        while (frames.hasNext()) {
-            RelayFrame stale = frames.next();
-
-            // Other players' movement stays.
-            if (stale.getKey() != key) continue;
-
-            frames.remove();
-            heldBytes -= stale.getLength();
-            dropped.put(stale, DropReason.REPLACED);
-
-            return;
-        }
+        // Each sample has input of its own, but many are old news.
+        return Math.clamp(RelayConstants.HELD_SAMPLES / heldByKey.size(), RelayConstants.LEAST_HELD_SAMPLES, RelayConstants.MAX_HELD_SAMPLES);
     }
 
     /**
@@ -242,6 +243,7 @@ public class Outbox {
             if (sender != null && frame.getSender() != sender) continue;
 
             frames.remove();
+            heldByKey.remove(frame.getKey());
             heldBytes -= frame.getLength();
             ready.add(frame);
         }

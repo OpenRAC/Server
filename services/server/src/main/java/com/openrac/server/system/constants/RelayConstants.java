@@ -48,7 +48,10 @@ public class RelayConstants {
     // What the encryption and the stamp leave of a datagram.
     public static final int MAX_STATE_BYTES = NetworkConstants.MAX_DATAGRAM_LENGTH - NetworkConstants.SECURE_DATAGRAM_OVERHEAD - NetworkConstants.STATE_HEADER;
 
-    public static final int MAX_HELD_SAMPLES = 16; // Movement kept per player while a receiver does not read.
+    // Movement kept while a receiver does not read.
+    public static final int HELD_SAMPLES = 256; // Of all players together, enough for eight.
+    public static final int MAX_HELD_SAMPLES = 16; // Of each player, a second of it.
+    public static final int LEAST_HELD_SAMPLES = 4;
 
     // Relayed frames kept per player for a connection that breaks.
     public static final int REPLAY_BYTES = 131_072;

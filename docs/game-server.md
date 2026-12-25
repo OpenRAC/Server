@@ -119,7 +119,8 @@ delivery. Movement may be replaced. Other messages are reliable.
   limited only against floods no game reaches ([limits.md](limits.md#relayed-frames)).
 - **Slow receivers.** A receiver whose connection stops taking writes (a map load, a stalled
   socket) gets replaceable state held for it: the last 16 movement samples per local player, as each
-  has input of its own, and the newest player command. Older ones are dropped as replaced. Reliable frames still go out, each after the held state of
+  has input of its own, and the newest player command. All players share 256 samples, but each keeps
+  at least 4: with 24 players that is the last 0.7 s. Older ones are dropped as replaced. Reliable frames still go out, each after the held state of
   its own sender, so no sender's order changes. When the receiver reads again the held state follows,
   in the order it came. A receiver that lets `RELAY_BACKLOG_BYTES` pile up is closed.
 - **Authority.** Kinds only a host sends (room state, the wide settings and match end) are counted

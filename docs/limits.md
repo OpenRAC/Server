@@ -72,7 +72,7 @@ probe per 100 ms on a bound endpoint.
   `enforce`, or skipped by the generic check with `off`. Up Your Arsenal independently checks
   [all relay kinds](protocol.md#relay-payloads) before delivery.
 - **Slow receivers**: a connection whose outbound buffer passes `WRITE_HIGH_WATER` (256 KiB) gets
-  only the last 16 movement samples per local player until it is under `WRITE_LOW_WATER` (64 KiB) again; past
+  only the last 16 movement samples per local player, and 256 of all together, until it is under `WRITE_LOW_WATER` (64 KiB) again; past
   `RELAY_BACKLOG_BYTES` (8 MiB) queued, it is closed.
 - **Kept for a resume**: the frames a broken connection may lose, per receiver at most 128 KiB and 120
   seconds. Each counts 64 bytes on top of its payload, so tiny frames cannot pile up. The oldest go
