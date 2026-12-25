@@ -82,14 +82,15 @@ public final class StaffSessionService {
     /**
      * @param sql The transaction that proved both factors.
      * @param account The operator.
+     * @param launcher Whether the launcher's key signed for the first one.
      * @param recoveryCodes The codes to show once, empty unless the authenticator is new.
      * @return The session, with the only copy of its token.
      */
 
-    SessionTokenResponse start(Sql sql, long account, List<String> recoveryCodes) {
+    SessionTokenResponse start(Sql sql, long account, boolean launcher, List<String> recoveryCodes) {
         long now = clock.millis();
         String token = Secrets.createToken();
-        new StaffSessionDao(sql).insert(PlayerKeys.hash(token), account, now);
+        new StaffSessionDao(sql).insert(PlayerKeys.hash(token), account, launcher, now);
         return new SessionTokenResponse(token, TimeUtils.toIso(now + AuthConstants.SESSION_LIFETIME), recoveryCodes);
     }
 

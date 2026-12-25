@@ -5,8 +5,12 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import com.openrac.api.StaffGrants;
+import com.openrac.api.TestApi;
 import com.openrac.api.TestIdentity;
 import com.openrac.api.WebTestBase;
+import com.openrac.api.model.auth.Role;
+import com.openrac.api.utils.auth.AuthenticatorCodes;
 import com.openrac.api.utils.auth.Secrets;
 import com.openrac.common.database.staff.StaffDao;
 import com.openrac.common.net.packets.model.web.WebOperation;
@@ -73,6 +77,41 @@ class WebLauncherServiceTests extends WebTestBase {
     }
 
     @Test
+    @DisplayName("Once a key is linked, the password cannot rename, delete or open the staff panel")
+    void testLinkedPassword() {
+        String recovery = register("Nick").getAsJsonArray("recoveryCodes").get(0).getAsString();
+        long id = accounts.getAccounts().find("Nick").id();
+        Map<String, String> login = Map.of("username", "Nick", "password", password);
+        StaffGrants.grant(storage, id, Role.OWNER);
+        JsonObject begun = post("/auth/login", login);
+        String website = bearer;
+        bearer = createStaffSession(id);
+        get("/auth/me");
+
+        bindNick();
+        request(401, "GET", "/auth/me", null);
+        request(401, "POST", "/auth/totp/setup", createSetup(begun));
+        bearer = website;
+        assertLauncherRequired("/auth/login", login);
+        assertLauncherRequired("/auth/web", Map.of());
+        String reset = Secrets.createToken();
+        bearer = "Bearer " + post("password/reset", Map.of("name", "Nick", "code", recovery, "newPassword", reset)).get("token").getAsString();
+        assertLauncherRequired("/auth/web", Map.of());
+
+        signInByLauncher();
+        bearer = "Bearer " + post("/auth/totp/setup", createSetup(post("/auth/web", Map.of()))).get("token").getAsString();
+        Assertions.assertEquals("owner", get("/auth/me").get("role").getAsString());
+        assertLauncherRequired("/auth/login", Map.of("username", "Nick", "password", reset));
+
+        storage.getSql().update("DELETE FROM admin_roles WHERE account_id = ?", id);
+        bearer = "Bearer " + post("login", Map.of("name", "Nick", "password", reset)).get("token").getAsString();
+        Assertions.assertEquals("Nick", post("me/name", Map.of("name", "River")).get("name").getAsString());
+        Assertions.assertEquals("launcher_required", request(200, "DELETE", "me", Map.of("password", reset)).get("status").getAsString());
+        Assertions.assertEquals(id, accounts.getAccounts().find("Nick").id());
+        Assertions.assertNull(accounts.getAccounts().find("River"));
+    }
+
+    @Test
     @DisplayName("A full approval table drops the earliest code and retains its neighbours")
     void testApprovalCapacity() {
         String digest = PlayerKeys.hash("network");
@@ -115,5 +154,40 @@ class WebLauncherServiceTests extends WebTestBase {
             new StaffDao(tx).lock();
             Assertions.assertEquals("pending", get("login/launcher/" + start.get("id").getAsString()).get("status").getAsString());
         });
+    }
+
+    /**
+     * @param path A staff sign-in.
+     * @param body Its JSON body.
+     */
+
+    private void assertLauncherRequired(String path, Object body) {
+        JsonObject error = request(409, "POST", path, body).getAsJsonObject("error");
+        Assertions.assertEquals("LAUNCHER_REQUIRED", error.get("code").getAsString());
+    }
+
+    /**
+     * @param challenge A staff sign-in that asks for a new authenticator.
+     * @return The request that sets one up.
+     */
+
+    private static Map<String, String> createSetup(JsonObject challenge) {
+        String code = AuthenticatorCodes.create(TestApi.readSeed(challenge), System.currentTimeMillis() / 30000);
+        return Map.of("challenge", challenge.get("challenge").getAsString(), "code", code);
+    }
+
+    /**
+     * Signs this browser in with Nick's key.
+     */
+
+    private void signInByLauncher() {
+        JsonObject start = post("login/launcher", Map.of());
+        TestIdentity identity = TestIdentity.nick();
+        String ask = "web:" + start.get("code").getAsString();
+        String fields = ":" + identity.getRoot() + ":" + identity.device().publicKey();
+        String signature = identity.device().sign((directory.request(ask, "", now) + fields).getBytes(StandardCharsets.UTF_8));
+        directory.request(ask + fields + ":" + signature, "", now);
+        bearer = "Bearer " + start.get("pollToken").getAsString();
+        bearer = "Bearer " + get("login/launcher/" + start.get("id").getAsString()).get("token").getAsString();
     }
 }

@@ -162,7 +162,7 @@ public abstract class WebTestBase {
 
     protected String createStaffSession(long account) {
         String token = Secrets.createToken();
-        new StaffSessionDao(storage.getSql()).insert(PlayerKeys.hash(token), account, System.currentTimeMillis());
+        new StaffSessionDao(storage.getSql()).insert(PlayerKeys.hash(token), account, false, System.currentTimeMillis());
         return "Bearer " + token;
     }
 

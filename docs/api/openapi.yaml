@@ -97,6 +97,7 @@ paths:
       tags:
       - Authentication
       summary: Verify website or existing operator credentials
+      description: An account with a linked key gets 409 LAUNCHER_REQUIRED. Use a launcher session with /v1/auth/web.
       security: []
       parameters:
       - $ref: '#/components/parameters/Header'
@@ -3502,6 +3503,7 @@ paths:
       tags:
       - Administration
       summary: Start the normal admin TOTP flow with a website session bearer
+      description: An account with a linked key needs a launcher session. Others get 409 LAUNCHER_REQUIRED.
       parameters:
       - $ref: '#/components/parameters/Header'
       - name: Origin
@@ -6369,7 +6371,7 @@ components:
         nameReservedUntil:
           type: string
           format: date-time
-          description: Earliest possible release of an unbound website name, 60 days after registration or the latest sign-in. Omitted after binding. Protected accounts keep their names.
+          description: Earliest possible release of an unbound website name, 30 days after registration or the latest sign-in. Omitted after binding. Protected accounts keep their names.
         hasPassword:
           type: boolean
         needs:

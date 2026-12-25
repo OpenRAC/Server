@@ -210,6 +210,10 @@ the site sends `POST /v1/auth/web` with an empty object, the player bearer
 and the validated `Origin`. Alternatively send the username and website
 password to `POST /v1/auth/login`. Existing admin credentials continue to
 work. Both paths require a second factor before any staff resource opens.
+Once the account has a linked key, only a website session signed in with the
+launcher works. A password gets `409 LAUNCHER_REQUIRED`. Linking a key ends
+staff sessions that a password opened. To recover a lost
+launcher, use the [recovery key](player-keys.md#launcher-requests).
 Keep player and staff tokens in separate server-side sessions.
 
 The website does all of this for its visitors. Browsers never reach the API, which ignores

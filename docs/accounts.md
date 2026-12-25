@@ -30,7 +30,8 @@ HttpOnly, SameSite cookies and replace the browser session at sign-in and
 password change. Validate the browser origin before forwarding it to the API
 as `Origin` on every change and launcher poll. See [configuration](configuration.md#administration).
 Only the website token works on private player routes. A website sign-in alone
-cannot open the [staff pages](admin.md#login-and-recovery).
+cannot open the [staff pages](admin.md#login-and-recovery). Once a key is linked, the password
+alone cannot rename or delete the account, or start a staff sign-in.
 
 A free name returns a five-minute ticket bound to its spelling and network.
 For tickets and all request limits, one address means an IPv6 /64 or one
@@ -55,7 +56,7 @@ sign-in less than five minutes old.
 
 ### Keeping a website name
 
-Sign in at least once every 60 days until you bind your launcher. The timer
+Sign in at least once every 30 days until you bind your launcher. The timer
 starts at registration and restarts on successful sign-in, including recovery.
 Reading a page with an existing session does not restart it. The optional
 `nameReservedUntil` time in `GET /v1/web/me` shows the earliest release in UTC.
