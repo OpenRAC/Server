@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "name": "Deadlocked",
+  "revision": 1,
+  "text": {
+    "announcements": [
+      "Welcome to OpenRAC multiplayer servers! Deadlocked has just arrived, so please be patient while we get things sorted.",
+      "PAL and NTSC players play together in one lobby, up to 24 in a game. With love, OpenRAC team <3"
+    ]
+  },
+  "screens": [
+    {
+      "id": "game_list",
+      "columns": [ { "field": "name", "width": 100 } ],
+      "items": [ { "kind": "table", "key": "games", "action": "game:join" } ]
+    }
+  ]
+}

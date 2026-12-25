@@ -1,5 +1,6 @@
 package com.openrac.server.game.ui;
 
+import com.openrac.common.model.games.OnlineGame;
 import com.openrac.common.net.packets.model.menus.UiMenu;
 import com.openrac.common.net.packets.model.menus.UiMenus;
 import com.openrac.common.system.constants.AdminConstants;
@@ -24,7 +25,6 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 
 public final class UiRegistry {
-    private static final String BUILT_IN_GAME = "rac3"; // The only one with a description so far.
     private static final String EXTENSION = ".json";
 
     private final Map<String, UiDescription> descriptions = new ConcurrentHashMap<>(); // By file name without extension.
@@ -136,7 +136,8 @@ public final class UiRegistry {
         List<UiMenu> menus = new ArrayList<>();
 
         // A rejected game file still falls back to the built-in menu.
-        if (!descriptions.containsKey(BUILT_IN_GAME)) menus.add(createMenu(BUILT_IN_GAME, "BUILTIN", readBuiltIn(BUILT_IN_GAME)));
+        for (OnlineGame game : OnlineGame.values())
+            if (!descriptions.containsKey(game.getKey())) menus.add(createMenu(game.getKey(), "BUILTIN", readBuiltIn(game.getKey())));
 
         Set<String> names = new TreeSet<>(descriptions.keySet());
 

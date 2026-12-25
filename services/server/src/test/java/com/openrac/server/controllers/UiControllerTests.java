@@ -58,10 +58,12 @@ class UiControllerTests extends MenuFixture {
                 {"schema":1,"revision":17,"server":{"notices":{"hint":"Private"}}}
                 """);
         List<UiMenu> menus = UiController.getMenus().items();
-        Assertions.assertEquals(3, menus.size());
+        Assertions.assertEquals(4, menus.size());
         Assertions.assertEquals("BUILTIN", menus.getFirst().source());
-        Assertions.assertEquals("INVALID", menus.get(1).validation());
-        Assertions.assertTrue(menus.get(1).json().isEmpty());
+        Assertions.assertEquals("rac4", menus.get(1).family());
+        Assertions.assertEquals("VALID", menus.get(1).validation());
+        Assertions.assertEquals("INVALID", menus.get(2).validation());
+        Assertions.assertTrue(menus.get(2).json().isEmpty());
         Assertions.assertEquals(17, menus.getLast().revision());
         Assertions.assertFalse(menus.toString().contains("Private"));
     }
