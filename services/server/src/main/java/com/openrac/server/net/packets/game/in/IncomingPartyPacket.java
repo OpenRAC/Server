@@ -207,10 +207,13 @@ public class IncomingPartyPacket extends IncomingPacket {
         Session session = connection.getSession();
         String code = payload.readStrictString(PartyConstants.CODE_LENGTH).toUpperCase(Locale.ROOT);
 
-        // The session id and its token, and nothing else.
-        if (payload.size() != Integer.BYTES + Long.BYTES) throw new BufferUnderflowException();
+        // The session id, its token and from newer games the packet count.
+        if (payload.size() != Integer.BYTES + Long.BYTES && payload.size() != 2 * Integer.BYTES + Long.BYTES) throw new BufferUnderflowException();
 
-        Session held = ResumeController.resume(session, code, payload.readInt(), payload.readLong());
+        int id = payload.readInt();
+        long token = payload.readLong();
+        int received = payload.size() == 0 ? SessionConstants.NO_PACKET_COUNT : Math.max(0, payload.readInt());
+        Session held = ResumeController.resume(session, code, id, token, received);
 
         // A slot given up on, or a token not this player's.
         if (held == null) AdmissionController.refuse(session, Opcodes.Error.RESUME_REFUSED);

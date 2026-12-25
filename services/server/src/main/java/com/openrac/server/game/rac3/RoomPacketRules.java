@@ -5,6 +5,7 @@ import com.openrac.common.net.packets.model.rac3.UnitOperation;
 import com.openrac.common.net.packets.model.relay.RoomChannel;
 import com.openrac.server.game.party.Party;
 import com.openrac.server.game.session.Session;
+import com.openrac.server.net.datagrams.SecureLink;
 import com.openrac.server.system.constants.Rac3Constants;
 
 import java.util.Set;
@@ -67,6 +68,9 @@ final class RoomPacketRules {
             case DELAYED_DIRECTED_MESSAGE -> (message.getInt(2) >> 10 & 7) == (send.client() & 7);
             // Only the owner of the client in byte 4's low nibble sends.
             case WEAPON_FIRE -> isHolder(send, message.getByte(4) & 15);
+            // The shooter's owner tells the target's, who knows claims.
+            case HIT_CLAIM -> isHolder(send, message.getByte(Rac3Constants.HIT_CLAIM_SHOOTER_OFFSET))
+                    && isForHolder(send, message.getByte(Rac3Constants.HIT_CLAIM_TARGET_OFFSET));
             // A player count must match what the sender registered.
             case ROOM_JOIN_REQUEST -> message.getInt(2) == send.sender().getPlayers();
             case SLOT_UPDATE -> isSlotUpdateAllowed(send);
@@ -105,6 +109,20 @@ final class RoomPacketRules {
 
     private boolean isHolder(RelaySend send, int slot) {
         return seats.getHolder(slot) == send.sender();
+    }
+
+    /**
+     * @param send The send.
+     * @param slot The slot it names.
+     * @return Whether it goes to the holder of that slot alone, whose game repeats movement and so
+     * knows claims.
+     */
+
+    private boolean isForHolder(RelaySend send, int slot) {
+        Session holder = seats.getHolder(slot);
+        SecureLink link = holder == null ? null : holder.getDatagrams().getSecure();
+
+        return holder != null && send.target() == holder.getId() && link != null && link.hasRepeats();
     }
 
     /**

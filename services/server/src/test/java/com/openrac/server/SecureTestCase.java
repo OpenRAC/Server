@@ -1,6 +1,7 @@
 package com.openrac.server;
 
 import io.netty.buffer.Unpooled;
+import io.netty.channel.Channel;
 import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.embedded.EmbeddedChannel;
 import io.netty.channel.socket.DatagramPacket;
@@ -12,6 +13,7 @@ import com.openrac.common.net.packets.Packets;
 import com.openrac.common.net.packets.model.InputBuffer;
 import com.openrac.common.net.packets.model.OutgoingPacket;
 import com.openrac.common.net.packets.model.party.MatchState;
+import com.openrac.common.system.constants.CapabilityConstants;
 import com.openrac.common.utils.auth.ServerKeys;
 import com.openrac.common.utils.auth.TestKeys;
 import com.openrac.server.controllers.DatagramController;
@@ -29,6 +31,7 @@ import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.function.Function;
 import java.util.stream.IntStream;
 import javax.crypto.Cipher;
 import javax.crypto.spec.IvParameterSpec;
@@ -131,10 +134,10 @@ public abstract class SecureTestCase {
 
     protected final class SecurePeer {
         public final EmbeddedChannel tcp = new EmbeddedChannel();
-        public final Session session = new Session(tcp, "test", false, true, true);
+        public final Session session;
         public final byte[] tx = new byte[32];
         public final byte[] rx = new byte[32];
-        public final int id = session.getId();
+        public final int id;
         public InetSocketAddress address = new InetSocketAddress("127.0.0.1", 5000 + peers.size());
         public int generation;
 
@@ -152,6 +155,18 @@ public abstract class SecureTestCase {
          */
 
         public SecurePeer(int extensions) {
+            this(extensions, channel -> new Session(channel, "test", false, true, true));
+        }
+
+        /**
+         * Creates a peer whose session the test makes itself.
+         * @param extensions The negotiated extension bits.
+         * @param sessions Creates the session on the peer's connection.
+         */
+
+        public SecurePeer(int extensions, Function<Channel, Session> sessions) {
+            session = sessions.apply(tcp);
+            id = session.getId();
             peers.add(this);
             SessionController.add(session);
 
@@ -180,7 +195,7 @@ public abstract class SecureTestCase {
             ByteBuffer packet = ByteBuffer.wrap(setup.toByteArray());
             Assertions.assertEquals(20, packet.get());
             Assertions.assertEquals(1, packet.get());
-            Assertions.assertEquals(session.getClient().getExtensions() & 7, packet.getInt());
+            Assertions.assertEquals(session.getClient().getExtensions() & (7 | CapabilityConstants.EXT_STATE_REPEAT), packet.getInt());
             Assertions.assertEquals(id, packet.getInt());
             packet.getInt();
             generation = packet.getInt();

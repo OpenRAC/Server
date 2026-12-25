@@ -6,7 +6,8 @@ import com.openrac.server.game.relay.RelayAuthority;
 
 /**
  * Game traffic between a party's members: the frame size, the rates of state, events and bytes per
- * connection, how far a slow receiver may fall behind and how often drops and totals are logged.
+ * connection, how far a slow receiver may fall behind, what a broken connection gets again and how
+ * often drops and totals are logged.
  */
 
 public class RelayConstants {
@@ -14,8 +15,8 @@ public class RelayConstants {
     public static final int MAX_RELAY_LENGTH = Math.clamp(Environment.getInt("MAX_RELAY_LENGTH", NetworkConstants.RELAY_BYTES), 0, NetworkConstants.RELAY_BYTES);
 
     // Rate limits per connection: a burst, then the steady rate per second.
-    public static final int DATA_BURST = Environment.getInt("DATA_BURST", 120); // 30 Hz state updates plus events.
-    public static final int DATA_PER_SECOND = Environment.getInt("DATA_PER_SECOND", 60);
+    public static final int DATA_BURST = Environment.getInt("DATA_BURST", 480); // Two players' packets at 60 Hz, plus events.
+    public static final int DATA_PER_SECOND = Environment.getInt("DATA_PER_SECOND", 240);
     public static final int RELAY_BURST = Environment.getInt("RELAY_BURST", 600); // Movement a newer frame replaces.
     public static final int RELAY_PER_SECOND = Environment.getInt("RELAY_PER_SECOND", 300);
 
@@ -34,11 +35,25 @@ public class RelayConstants {
 
     // Where the game's own frames keep what the relay reads.
     public static final int LOCAL_PLAYERS = 2; // The game's stream names two players per console.
+    public static final int STREAM_NUMBER_OFFSET = 0x16; // From the message: the packet's number, which its parts share.
     public static final int STREAM_ORDINAL_OFFSET = 0x17; // From the message: the high byte of its word at +0x14.
+    public static final int STREAM_VIEW_MASK = 0x0C; // In that byte: what the first words are.
+    public static final int STREAM_PART = 0x08; // There: only the first ticks are real.
+    public static final int STREAM_ODD_MASK = 0xC0; // In a part's byte: one or three ticks, not two.
+    public static final int STREAM_ONE_TICK = 0x40; // Under that mask: a single tick.
+    public static final int STREAM_TICKS = 4; // In a whole packet.
+    public static final int STREAM_FULL = 0x01; // In that byte: a full state follows the ticks.
     public static final int RELIABLE_SEND_FLAGS = 0x50; // Typed send flags that ask for every copy to arrive.
 
     // What the encryption and the stamp leave of a datagram.
     public static final int MAX_STATE_BYTES = NetworkConstants.MAX_DATAGRAM_LENGTH - NetworkConstants.SECURE_DATAGRAM_OVERHEAD - NetworkConstants.STATE_HEADER;
+
+    public static final int MAX_HELD_SAMPLES = 16; // Movement kept per player while a receiver does not read.
+
+    // Relayed frames kept per player for a connection that breaks.
+    public static final int REPLAY_BYTES = 131_072;
+    public static final int REPLAY_FRAME_BYTES = 64; // What each takes of that besides its payload.
+    public static final long REPLAY_MILLIS = 120_000L;
 
     public static final int STATS_LOG_SECONDS = Environment.getInt("STATS_LOG_SECONDS", 10); // Between party statistics lines.
 }

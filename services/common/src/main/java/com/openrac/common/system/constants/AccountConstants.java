@@ -17,6 +17,7 @@ public final class AccountConstants {
     public static final Duration NAME_RESERVATION = Duration.ofDays(30); // An idle name without a key is released after this.
     public static final int RESERVATION_PAGE = 32; // Credentials checked in one idle-name pass.
     public static final int TAG_LENGTH = 4; // Leading characters of a player key shown beside its name.
+    public static final String UNNAMED_PREFIX = "Player #"; // An account without a name, before its tag.
 
     // How many account and stats requests one connection may make.
     public static final int ACCOUNT_REQUEST_BURST = Environment.getInt("HUB_ACCOUNT_REQUEST_BURST", 40); // The game's stats burst after login.

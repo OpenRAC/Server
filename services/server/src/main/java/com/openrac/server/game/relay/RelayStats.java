@@ -34,6 +34,8 @@ public class RelayStats {
     private final AtomicLong framesOut = new AtomicLong();
     private final AtomicLong bytesOut = new AtomicLong();
     private final AtomicLongArray drops = new AtomicLongArray(DropReason.values().length);
+    private final AtomicLong repeats = new AtomicLong(); // Movement that came again after it was handled.
+    private final AtomicLong repairs = new AtomicLong(); // Movement a later datagram brought.
     private final AtomicLong deepestFrames = new AtomicLong(); // Most replaceable frames held at once.
     private final AtomicLong deepestBytes = new AtomicLong(); // Most bytes queued while not writable.
 
@@ -59,6 +61,22 @@ public class RelayStats {
         totalOut.increment();
         framesOut.incrementAndGet();
         bytesOut.addAndGet(frame.getLength());
+    }
+
+    /**
+     * Counts movement the session sent again after it was handled.
+     */
+
+    public void repeated() {
+        repeats.incrementAndGet();
+    }
+
+    /**
+     * Counts movement of a lost datagram that a later one brought.
+     */
+
+    public void repaired() {
+        repairs.incrementAndGet();
     }
 
     /**
@@ -126,7 +144,7 @@ public class RelayStats {
         for (int i = 0; i < dropped.length; i++) dropped[i] = drops.getAndSet(i, 0);
 
         return new Counts(framesIn.getAndSet(0), bytesIn.getAndSet(0), framesOut.getAndSet(0), bytesOut.getAndSet(0), dropped,
-                deepestFrames.getAndSet(0), deepestBytes.getAndSet(0));
+                repeats.getAndSet(0), repairs.getAndSet(0), deepestFrames.getAndSet(0), deepestBytes.getAndSet(0));
     }
 
     /**
@@ -136,6 +154,22 @@ public class RelayStats {
 
     public long getDrops(DropReason reason) {
         return drops.get(reason.ordinal());
+    }
+
+    /**
+     * @return The samples that came again since the last {@link #take()}.
+     */
+
+    public long getRepeats() {
+        return repeats.get();
+    }
+
+    /**
+     * @return The samples a later datagram repaired since the last {@link #take()}.
+     */
+
+    public long getRepairs() {
+        return repairs.get();
     }
 
     /**
@@ -196,11 +230,14 @@ public class RelayStats {
      * @param framesOut Frames written to the sessions.
      * @param bytesOut Their payload bytes.
      * @param drops Frames dropped, by {@link DropReason} ordinal.
+     * @param repeats Movement samples that came again after they were handled.
+     * @param repairs Movement samples a later datagram brought.
      * @param deepestFrames The most replaceable frames one session held.
      * @param deepestBytes The most bytes queued for one session that did not read.
      */
 
-    public record Counts(long framesIn, long bytesIn, long framesOut, long bytesOut, long[] drops, long deepestFrames, long deepestBytes) {
+    public record Counts(long framesIn, long bytesIn, long framesOut, long bytesOut, long[] drops, long repeats, long repairs,
+                         long deepestFrames, long deepestBytes) {
         /**
          * Adds another session's counts.
          * @param other The other counts.
@@ -213,7 +250,7 @@ public class RelayStats {
             for (int i = 0; i < sum.length; i++) sum[i] += other.drops[i];
 
             return new Counts(framesIn + other.framesIn, bytesIn + other.bytesIn, framesOut + other.framesOut, bytesOut + other.bytesOut, sum,
-                    Math.max(deepestFrames, other.deepestFrames), Math.max(deepestBytes, other.deepestBytes));
+                    repeats + other.repeats, repairs + other.repairs, Math.max(deepestFrames, other.deepestFrames), Math.max(deepestBytes, other.deepestBytes));
         }
 
         /**
@@ -248,7 +285,7 @@ public class RelayStats {
             for (DropReason reason : DropReason.values())
                 line.append(" ").append(reason.name().toLowerCase(Locale.ROOT)).append(" ").append(drops[reason.ordinal()]);
 
-            return line + "; deepest queue " + deepestFrames + " frames held, " + deepestBytes + " bytes";
+            return line + "; " + repeats + " repeats, " + repairs + " repaired; deepest queue " + deepestFrames + " frames held, " + deepestBytes + " bytes";
         }
     }
 }

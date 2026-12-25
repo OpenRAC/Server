@@ -1,6 +1,7 @@
 package com.openrac.server.game.maps;
 
 import com.openrac.common.system.constants.CustomMapConstants;
+import com.openrac.common.utils.HashUtils;
 import com.openrac.common.utils.logger.Log;
 import com.openrac.server.system.constants.MapConstants;
 
@@ -11,8 +12,6 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -191,7 +190,7 @@ public final class MapFolder {
 
     private void take(MapFile file, byte[] content, List<CustomMap> kept) throws InvalidMapException {
         MapHeader header = MapHeader.read(content);
-        byte[] digest = digest(content);
+        byte[] digest = HashUtils.sha256(content);
         CustomMap known = CustomMap.find(kept, digest);
 
         // Two copies of one file are one map.
@@ -221,25 +220,14 @@ public final class MapFolder {
     }
 
     /**
-     * @param content A file.
-     * @return Its SHA-256.
-     */
-
-    private static byte[] digest(byte[] content) {
-        try {
-            return MessageDigest.getInstance("SHA-256").digest(content);
-        } catch (NoSuchAlgorithmException impossible) {
-            throw new IllegalStateException(impossible);
-        }
-    }
-
-    /**
      * @param bytes A size.
      * @return It as people read it.
      */
 
     private static String format(long bytes) {
-        return bytes < MapConstants.BYTES_PER_MEGABYTE ? Math.max(1, bytes / 1000) + " KB" : String.format(Locale.ROOT, "%.1f MB", bytes / (double) MapConstants.BYTES_PER_MEGABYTE);
+        if (bytes < MapConstants.BYTES_PER_MEGABYTE) return Math.max(1, bytes / MapConstants.BYTES_PER_KILOBYTE) + " KB";
+
+        return String.format(Locale.ROOT, "%.1f MB", bytes / (double) MapConstants.BYTES_PER_MEGABYTE);
     }
 
     /**

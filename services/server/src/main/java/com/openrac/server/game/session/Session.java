@@ -104,16 +104,19 @@ public class Session {
     /**
      * Moves the session to a new connection, which starts out on TCP.
      * @param channel The connection that proved it holds this session.
+     * @param received How many RELAY packets the client got, or -1 for one that does not count.
      * @return The connection it had.
      */
 
-    public Channel rebind(Channel channel) {
+    public Channel rebind(Channel channel, int received) {
         Channel old = this.channel;
 
         datagrams.reset();
         this.channel = channel;
-        relay.rebind(channel);
         presence.comeBack();
+
+        // Last, as it takes along what came until now.
+        relay.rebind(channel, received);
 
         return old;
     }

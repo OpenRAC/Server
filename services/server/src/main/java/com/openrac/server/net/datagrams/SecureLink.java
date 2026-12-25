@@ -18,11 +18,13 @@ import com.openrac.common.utils.logger.Log;
 import com.openrac.server.game.session.Session;
 import com.openrac.server.system.constants.ConnectionConstants;
 import com.openrac.server.system.constants.DatagramConstants;
+import com.openrac.server.system.constants.RepeatConstants;
 import com.openrac.server.system.constants.VoiceConstants;
 
 import java.net.InetSocketAddress;
 import java.nio.ByteBuffer;
 import java.security.SecureRandom;
+import java.util.function.Supplier;
 
 /**
  * One session's encrypted UDP link: its keys, the endpoint the client bound and the proof that the
@@ -38,6 +40,7 @@ public final class SecureLink {
     private final int generation = random.nextInt();
     private final boolean voice;
     private final boolean state;
+    private final boolean repeats;
     private final DatagramCipher cipher = new DatagramCipher();
 
     private final long[] sent = new long[Opcodes.Datagram.values().length]; // The last number used, by kind.
@@ -62,12 +65,14 @@ public final class SecureLink {
      * @param session The session id the link belongs to.
      * @param voice Whether the client negotiated voice.
      * @param state Whether the client negotiated relay state.
+     * @param repeats Whether relay state is repeated until it is confirmed.
      */
 
-    private SecureLink(int session, boolean voice, boolean state) {
+    private SecureLink(int session, boolean voice, boolean state, boolean repeats) {
         this.session = session;
         this.voice = voice;
         this.state = state;
+        this.repeats = repeats;
 
         for (int kind = 0; kind < received.length; kind++) received[kind] = new ReplayWindow();
     }
@@ -87,7 +92,7 @@ public final class SecureLink {
         if (key == null || !key.secure(client.getChannel())) return;
 
         SecureLink link = new SecureLink(client.getId(), client.canChat() && client.getClient().hasExtension(CapabilityConstants.EXT_VOICE),
-                client.getClient().hasExtension(CapabilityConstants.EXT_RELAY_STATE));
+                client.getClient().hasExtension(CapabilityConstants.EXT_RELAY_STATE), canRepeat(client, RepeatConstants.STATE_REPEATS));
 
         client.getDatagrams().setSecure(link);
         client.send(link.describe());
@@ -103,7 +108,8 @@ public final class SecureLink {
         packet.writeUnsignedByte(NetworkConstants.SECURE_DATAGRAM_VERSION);
 
         // Advertise only the extensions this client negotiated.
-        packet.writeInt(CapabilityConstants.EXT_SECURE_UDP | (voice ? CapabilityConstants.EXT_VOICE : 0) | (state ? CapabilityConstants.EXT_RELAY_STATE : 0));
+        packet.writeInt(CapabilityConstants.EXT_SECURE_UDP | (voice ? CapabilityConstants.EXT_VOICE : 0) | (state ? CapabilityConstants.EXT_RELAY_STATE : 0)
+                | (repeats ? CapabilityConstants.EXT_STATE_REPEAT : 0));
         packet.writeInt(session);
         packet.writeInt(ConnectionConstants.PORT);
         packet.writeInt(generation);
@@ -219,17 +225,20 @@ public final class SecureLink {
     }
 
     /**
-     * Sends a relay state envelope over the confirmed UDP path.
-     * @param body The stamped envelope.
+     * Sends relay state over the confirmed UDP path. Repeated movement also tries it when only a few
+     * probes were lost, as its queue takes TCP too when no ack comes.
+     * @param body Builds the stamped envelope or the bundle, only once the path is known to work.
      * @param now The current time in nanoseconds.
      * @return False when the caller must send the same stamped envelope via the TCP outbox.
      */
 
-    public synchronized boolean sendState(byte[] body, long now) {
-        // The path must be confirmed and freshly bound.
-        if (!isConfirmed(now) || now - boundAt >= DatagramConstants.BIND_LIFETIME_NANOS) return false;
+    public synchronized boolean sendState(Supplier<byte[]> body, long now) {
+        boolean usable = isConfirmed(now) || hasRepeats() && path != null && now - confirmedAt < DatagramConstants.TRY_LIFETIME_NANOS;
 
-        return send(path, Opcodes.Datagram.STATE, body);
+        // The path must be proven and freshly bound.
+        if (!usable || now - boundAt >= DatagramConstants.BIND_LIFETIME_NANOS) return false;
+
+        return send(path, Opcodes.Datagram.STATE, body.get());
     }
 
     /**
@@ -342,6 +351,25 @@ public final class SecureLink {
 
     public boolean hasState() {
         return state;
+    }
+
+    /**
+     * @param client A session that wants secure UDP.
+     * @param enabled Whether the operator allows repeats.
+     * @return Whether its movement is repeated until it is confirmed.
+     */
+
+    static boolean canRepeat(Session client, boolean enabled) {
+        return enabled && client.getClient().hasExtension(CapabilityConstants.EXT_RELAY_STATE)
+                && client.getClient().hasExtension(CapabilityConstants.EXT_STATE_REPEAT);
+    }
+
+    /**
+     * @return Whether both sides repeat movement until it is confirmed.
+     */
+
+    public boolean hasRepeats() {
+        return repeats;
     }
 
     /**

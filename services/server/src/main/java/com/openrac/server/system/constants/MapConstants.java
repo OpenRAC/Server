@@ -9,8 +9,12 @@ import java.time.Duration;
  */
 
 public final class MapConstants {
-    private static final int MEBIBYTE = 1024 * 1024;
-    public static final int BYTES_PER_MEGABYTE = 1_000_000; // As sizes are printed.
+    private static final int KIBIBYTE = 1024;
+    private static final int MEBIBYTE = 1024 * KIBIBYTE;
+
+    // As sizes are printed.
+    public static final int BYTES_PER_KILOBYTE = 1_000;
+    public static final int BYTES_PER_MEGABYTE = 1_000_000;
 
     public static final boolean CUSTOM_MAPS = Environment.getBoolean("CUSTOM_MAPS", false);
     public static final String MAPS_DIRECTORY = "maps"; // The owner's own files, beside the server.
@@ -41,7 +45,7 @@ public final class MapConstants {
     // Downloads at once, and the rate they share.
     public static final int MAP_DOWNLOADS = 8;
     public static final int MAP_DOWNLOADS_PER_ADDRESS = 4; // A household shares one address.
-    public static final int MAP_DOWNLOAD_KIB_PER_SECOND = 4096;
+    public static final int MAP_DOWNLOAD_BYTES_PER_SECOND = 4096 * KIBIBYTE;
     public static final int RATE_BURST_BYTES = 262_144; // Goes out at once after a quiet moment.
 
     // Each player gets three large files, then one every ten minutes.

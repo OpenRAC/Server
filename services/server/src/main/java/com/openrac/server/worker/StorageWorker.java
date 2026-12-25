@@ -34,7 +34,7 @@ public final class StorageWorker implements AutoCloseable {
         if (modSets != null) saveModSets();
 
         worker.shutdownNow();
-        ServerModeration.local.getTrust().flushFlags();
+        ServerModeration.local.getTrust().flush();
     }
 
     /**
@@ -42,7 +42,7 @@ public final class StorageWorker implements AutoCloseable {
      */
 
     public void start() {
-        worker.scheduleWithFixedDelay(ServerModeration.local.getTrust()::flushFlags, 1, 1, TimeUnit.SECONDS);
+        worker.scheduleWithFixedDelay(ServerModeration.local.getTrust()::flush, 1, 1, TimeUnit.SECONDS);
     }
 
     /**

@@ -57,7 +57,7 @@ messages 1 to 128 encoded bytes.
 | 4 | `ERROR` | server or hub → client, hub → game server | reason byte ([reasons](#error-reasons)) |
 | 5 | `TIME` | client → server or hub | client time i64 in ms, or −1 and the game challenge |
 | | | server or hub → client | the client time echoed, server time i64 in ms, optional [challenge and score samples](#room-policy-and-moderation) |
-| 6 | `UDP` | server or hub → client | UDP token long, UDP port int, [feature bits](#feature-bits) byte, resume token long, optional [policy hash string](#launcher-discovery-version-1), optional [chat flags](#text-chat-and-player-cards) byte. Sent right after the `HELLO` answer |
+| 6 | `UDP` | server or hub → client | UDP token long, UDP port int, [feature bits](#feature-bits) byte, resume token long, optional [policy hash string](#launcher-discovery-version-1), on a resume with [repeats](#repeated-movement) the number of RELAY packets the server received i32, optional [chat flags](#text-chat-and-player-cards) byte. Sent right after the `HELLO` answer |
 | 7 | `RELAY` | client → server | target id int (0 every other member), opaque bytes to the end of the frame |
 | | | server → client | sender id int, opaque bytes |
 | 8 | `REGIONS` | client → hub | the game family string |
@@ -132,7 +132,7 @@ Behaviour: [game-server.md](game-server.md#parties).
 | | | server → client | count byte (at most `MAX_LISTED_PARTIES`, 32), then per party: code string, host name string, players byte (game slots filled: the member count for clients that never say), size byte (game slots), description string; with adverts, the advert's length short and its bytes |
 | 9 | `HOST_CHANGED` | client → server | decline byte, count byte, then id int per member; from the host only (else `NOT_HOST`) |
 | | | server → members | new host id int, epoch int (one more at each change) |
-| 10 | `RESUME` | client → server | party code string (empty for a [lobby return](lobby.md)), session id i32, resume token i64 after the new HELLO |
+| 10 | `RESUME` | client → server | party code string (empty for a [lobby return](lobby.md)), session id i32, resume token i64 after the new HELLO, then with [repeats](#repeated-movement) the number of RELAY packets it received, i32 |
 | | | server → members | id int, byte: 0 its connection dropped and its slot waits, 1 it came back |
 | 11 | `KICK` | client → server | member id int; from the host only (else `NOT_HOST`) |
 | 12 | `KICKED` | server → member | none; the host removed it from the party |
@@ -384,6 +384,7 @@ hexadecimal. Packet IDs, relay kinds and datagram kinds are ordinal values.
 | HELLO u32 | 4096 | EXT_MODERATOR | Accept role byte 5 in TLS EXT_ADMIN rosters |
 | HELLO u32 | 8192 | EXT_VOICE_MUTE | Receive voice mute updates on GAME_ADMIN 11 with EXT_ADMIN |
 | HELLO u32 | 16384 | EXT_QUICK_MATCH | Request a [Quick Match preference](#quick-match-preference) with EXT_FILTERS |
+| HELLO u32 | 32768 | EXT_STATE_REPEAT | [Repeated movement](#repeated-movement). Requires EXT_RELAY_STATE. Packet 20 grants it. |
 | HELLO u32 | 65536 | EXT_MAPS | Ask for [custom maps](#custom-maps) |
 | TCP 6 features u8 | 1 | FEATURE_KICK | Host kick |
 | TCP 6 features u8 | 2 | FEATURE_RESUME | Server supports session return |
@@ -785,7 +786,9 @@ classifying the frame so forced-reliable movement stays reliable in the outbox.
 **Health.** The network worker renews BIND every two seconds, including during
 loads. The client checks the authenticated acknowledgement against its latest
 BIND sequence within two seconds. A binding expires after six seconds. While bound,
-send a probe every 500 ms. A reply to the current probe within 500 ms permits
+send a probe every 500 ms. On a round trip of 400 ms or more, or after two probes
+without a reply, wait up to 1000 ms for the reply before the next one, so a slow link
+keeps UDP. A reply to the current probe within 1000 ms permits
 uplink UDP for two seconds from probe transmission. The server requires its
 single-use challenge back from the same endpoint within two seconds and times
 downlink eligibility from the challenge's issue. An endpoint change clears that
@@ -806,10 +809,87 @@ seat 1 may follow seat 0 without replacing newer input for either. The game's
 own byte sequence and the secure envelope's per-kind counters are independent.
 
 The game drains both paths through the usual relay queue and sender checks.
-A new generation invalidates old queued movement. The UDP reader retains at most
+Without repeats, a new generation invalidates old queued movement. The UDP reader retains at most
 256 samples for less than 500 ms during stalls. State cannot consume or cancel a
 wide companion. Between a host's two reliable halves, skip delayed host movement
 for older receivers that cannot distinguish it from the next TCP 7 record.
+
+### Repeated movement
+
+When packet 20 also grants EXT_STATE_REPEAT, both sides send movement over UDP in bundles. A bundle
+is a secure kind 2 body that starts with a zero, which is never a generation:
+
+| Field | Type |
+|---|---|
+| zero | u32 |
+| number of acks, 0 to 24 | u8 |
+| each ack: source session, generation, sequence | u32, u32, u32 |
+| each sample, oldest first, at least one: length, then the movement body above | u16, bytes |
+
+A body is at most 1162 bytes. A malformed bundle is dropped whole.
+
+**Acks.** An ack says that this sample and all before it from that source were handled. The server
+handles a sample even if its rules refuse it. A client names the source session. The server sends
+one ack with source 0, for the client's own movement, or none before the first.
+
+**Repeats.** Each datagram with a new sample also carries the ones that were not confirmed: up to 32
+in total, no older than 500 ms. The oldest go first when they do not fit. A downlink bundle has the
+movement of one source. A sample too big for a bundle goes alone, in the plain form.
+Repeats cost no rate budget and count as no drop. On a long way most repeats are waste, so those
+older than 160 ms draw from a [budget](limits.md#relayed-frames) of the receiver. Past it the oldest stay out.
+
+**Generations.** A join, leave, return or new host loses no movement. Samples keep their generation,
+and an older one of the same match counts until its source sends one of a newer generation. A client
+gets only generations it was told. Clients without the extension get only the current one.
+
+**TCP.** Samples over TCP 22 count as handled too. When a leg's UDP path is lost, the unconfirmed
+samples go once over TCP, in order. When it is back, the next bundle has those that are still
+unconfirmed, as it may overtake them. Probes notice a lost path only after 2 seconds, so the samples
+go over TCP too when no newer ack came for 250 ms.
+
+**Events.** Copies of some reliable events travel in the bundles too, so a lost TCP segment does not
+hold them up: channels 0, 1, 3, 14 and 15, and hit claims. The event itself goes over TCP as ever.
+The game takes the first of the two and drops the other. A copy never goes over TCP 22 and never to a game without repeats.
+Copies have a rate of their own, and those of one moment share a datagram.
+
+**Parts.** A movement packet has four ticks of input, so its first tick is already late when the
+packet is full. So the ticks go out as they come: parts with the first one, two and three, then the
+whole packet. A part is a sample of its own with the same layout and number (byte 0x16 of the
+message). In byte 0x17 its bits 0x0C are 0x08, and the top bits tell the ticks: 0x40 one, 0x80 or
+0xC0 three, else two. A newer sample of the same number and player replaces a part that waits for
+its ack, unless the part has a full state (bit 0x01), which no other has.
+
+A part with one or three ticks and no full state is spare: it only saves a tick of waiting. It goes
+only while one way, UDP or TCP, carries the movement, in parties of up to 8, and not while the line
+is crowded: acks that take 60 ms more than the best one for 150 ms stop them for a minute, then four
+times as long, up to 10 minutes. Meanwhile packets older than 160 ms are not repeated, and the state
+goes with the part of two ticks. The server decides that for each recipient. It sends parts only to
+games with repeats and takes them only as stamped movement: a part in packet 7 is refused. Fair play
+and reports count a part as movement, so one whose whole packet never follows hides nothing.
+
+**Sent again.** TCP loses what was on its way when it breaks. So both ends count the RELAY packets
+(7, not 22) they send and receive, over all connections of a session. [RESUME](#party-opcodes) and
+the `UDP` answer say how many arrived, and counting goes on from there. The sender then sends the
+later ones again, in order and before anything newer. The server starts after `INFO` and `SLOTS`.
+Not sent again: channels 0, 3, 9, 13, 14, 15 and 19 (movement, vehicles, hit claims, shots, knockback
+and the talking flag). Every other frame is, also a request for all objects (kind 8), as the game
+makes some of those only once. What came for a player who was away counts as not arrived. Each end has a
+[limit](limits.md#relayed-frames) for what it keeps.
+
+**Hit claims.** Channel 13 is the port's own. The shooter's game tells the target's game what it hit
+with a bullet, the shotgun, the lava gun or the wrench. It is sent to the target's session alone.
+
+| Offset | Type | Field |
+|---|---|---|
+| 0, 1 | u8, u8 | target's slot, shooter's slot |
+| 2 | u8 | weapon: 1 bullet, 2 shotgun, 7 lava, 10 wrench |
+| 3 | u8 | bits: 1 it pushes, 2 it hit the vehicle the target rides in |
+| 4 | u8, u8, u16 | the game's kind of damage |
+| 8 | u32 | the shooter's own count |
+| 12 | u32 | damage flags |
+| 16, 20 | f32, f32 | damage (at most 15, or 100 on a vehicle), power |
+| 24 | f32 x 4 | push |
+| 40 | f32 x 3 | where the shooter saw the target |
 
 ## RAC3 team pings
 

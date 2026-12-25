@@ -1,5 +1,6 @@
 package com.openrac.hub.social;
 
+import com.openrac.common.system.constants.AccountConstants;
 import com.openrac.common.utils.auth.PlayerKeys;
 import com.openrac.common.utils.auth.ServerKey;
 import com.openrac.hub.controllers.RankingController;
@@ -190,7 +191,11 @@ final class HomeViews {
 
     private Person createPerson(String root, long since, boolean visible, long now) {
         // Guests and players of other hubs have only their key.
-        if (log.getProfile(root) == null) return new Person(root, (since == 0 ? "Guest #" : "Player #") + root.substring(0, 4), 0, since, false);
+        if (log.getProfile(root) == null) {
+            String prefix = since == 0 ? "Guest #" : AccountConstants.UNNAMED_PREFIX;
+
+            return new Person(root, prefix + root.substring(0, AccountConstants.TAG_LENGTH), 0, since, false);
+        }
 
         Profile account = log.find(root);
 

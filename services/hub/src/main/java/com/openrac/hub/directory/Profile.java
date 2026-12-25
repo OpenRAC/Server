@@ -1,5 +1,6 @@
 package com.openrac.hub.directory;
 
+import com.openrac.common.system.constants.AccountConstants;
 import com.openrac.common.utils.auth.LoginProof;
 import com.openrac.common.utils.auth.PlayerKeys;
 import com.openrac.hub.model.Refusal;
@@ -92,6 +93,6 @@ public record Profile(String root, long version, long id, Set<String> devices, S
 
     public String getDisplayName() {
         // Unnamed accounts stay distinct from every possible claimed name.
-        return name.isEmpty() ? "Player #" + getTag() : name;
+        return name.isEmpty() ? AccountConstants.UNNAMED_PREFIX + getTag() : name;
     }
 }

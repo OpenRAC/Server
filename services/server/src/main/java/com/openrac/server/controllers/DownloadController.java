@@ -23,7 +23,7 @@ import java.net.InetAddress;
 
 public final class DownloadController {
     private static final DownloadSlots slots = new DownloadSlots(MapConstants.MAP_DOWNLOADS, MapConstants.MAP_DOWNLOADS_PER_ADDRESS);
-    private static final MapThrottle throttle = new MapThrottle(MapConstants.MAP_DOWNLOAD_KIB_PER_SECOND * 1024, MapConstants.RATE_BURST_BYTES);
+    private static final MapThrottle throttle = new MapThrottle(MapConstants.MAP_DOWNLOAD_BYTES_PER_SECOND, MapConstants.RATE_BURST_BYTES);
 
     private DownloadController() {}
 

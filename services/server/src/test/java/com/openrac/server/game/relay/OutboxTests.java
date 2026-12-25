@@ -21,7 +21,7 @@ import java.util.List;
 @DisplayName("Outbox Tests")
 class OutboxTests extends ClientTestCase {
     @Test
-    @DisplayName("A receiver that stops reading gets the newest movement, and every event in its sender's order")
+    @DisplayName("A receiver that stops reading gets the latest movement, and every event in its sender's order")
     void testHeld() {
         Client[] party = connectPair();
 
@@ -37,14 +37,32 @@ class OutboxTests extends ClientTestCase {
         // The event goes out at once, after the movement it followed.
         List<byte[]> early = party[1].receiveRelays();
 
-        Assertions.assertEquals(List.of(2, 3), early.stream().map(payload -> (int) payload[4]).toList());
+        Assertions.assertEquals(List.of(1, 2, 3), early.stream().map(payload -> (int) payload[4]).toList());
 
         setWritable(party[1], true);
 
-        // Then the newest movement of each player, in the order last replaced.
+        // Then what each player sent since, in the order it came.
         List<byte[]> late = party[1].receiveRelays();
 
-        Assertions.assertEquals(List.of(5, 6), late.stream().map(payload -> (int) payload[4]).toList());
+        Assertions.assertEquals(List.of(4, 5, 6), late.stream().map(payload -> (int) payload[4]).toList());
+        Assertions.assertEquals(0, SessionController.get(party[1].id).getRelay().getStats().getDrops(DropReason.REPLACED));
+    }
+
+    @Test
+    @DisplayName("A long stall keeps the last sixteen samples of each player")
+    void testHeldLimit() {
+        Client[] party = connectPair();
+
+        setWritable(party[1], false);
+        party[0].send(new RelayPacket(NetworkConstants.BROADCAST, RelayPayloads.createMovement(1, 50)));
+
+        for (int i = 0; i < 18; i++) party[0].send(new RelayPacket(NetworkConstants.BROADCAST, RelayPayloads.createMovement(0, i)));
+
+        setWritable(party[1], true);
+
+        List<byte[]> late = party[1].receiveRelays();
+
+        Assertions.assertEquals(List.of(50, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17), late.stream().map(payload -> (int) payload[4]).toList());
         Assertions.assertEquals(2, SessionController.get(party[1].id).getRelay().getStats().getDrops(DropReason.REPLACED));
     }
 

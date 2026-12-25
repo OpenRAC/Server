@@ -12,6 +12,7 @@ import com.openrac.common.model.results.SignedResult;
 import com.openrac.common.ranking.Rank;
 import com.openrac.common.ranking.RankingSource;
 import com.openrac.common.ranking.Rankings;
+import com.openrac.common.system.constants.AccountConstants;
 import com.openrac.hub.directory.Profile;
 import com.openrac.hub.ranking.ResultIndex;
 import com.openrac.server.game.session.NameReplica;
@@ -330,6 +331,8 @@ public final class RankingStore implements AutoCloseable, RankingSource {
         Profile profile = profiles.apply(root);
 
         // A key the directory lacks still has its tag.
-        return profile == null ? "Player #" + root.substring(0, 4).toUpperCase(Locale.ROOT) : profile.getDisplayName();
+        if (profile != null) return profile.getDisplayName();
+
+        return AccountConstants.UNNAMED_PREFIX + root.substring(0, AccountConstants.TAG_LENGTH).toUpperCase(Locale.ROOT);
     }
 }

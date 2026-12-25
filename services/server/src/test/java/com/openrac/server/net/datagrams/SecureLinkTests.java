@@ -7,11 +7,13 @@ import org.junit.jupiter.api.Test;
 
 import com.openrac.common.net.packets.Packets;
 import com.openrac.common.net.packets.model.party.MatchState;
+import com.openrac.common.utils.Clock;
 import com.openrac.server.SecureTestCase;
 import com.openrac.server.game.party.Party;
 import com.openrac.server.game.rac3.RoomSettings;
 import com.openrac.server.game.relay.DropReason;
 import com.openrac.server.game.relay.RelayFrame;
+import com.openrac.server.system.constants.RelayConstants;
 
 import java.net.InetSocketAddress;
 import java.nio.ByteBuffer;
@@ -132,6 +134,84 @@ class SecureLinkTests extends SecureTestCase {
             host.fallback(createMovement(next, 1, member.id));
             Assertions.assertArrayEquals(createMovement(next, 1, host.id), member.packet(Packets.RELAY_STATE));
             Assertions.assertNull(udp.readOutbound());
+        }
+
+        @Test
+        @DisplayName("Repeats need relay state, the extension and the operator's leave")
+        void testRepeats() {
+            SecurePeer peer = new SecurePeer(0x8005);
+
+            Assertions.assertTrue(peer.session.getDatagrams().getSecure().hasRepeats());
+            Assertions.assertFalse(SecureLink.canRepeat(peer.session, false));
+            Assertions.assertFalse(new SecurePeer(5).session.getDatagrams().getSecure().hasRepeats());
+            peer.session.getClient().setExtensions(0x8001);
+            Assertions.assertFalse(SecureLink.canRepeat(peer.session, true));
+        }
+
+        @Test
+        @DisplayName("A part of a movement packet goes only to a game with repeats")
+        void testParts() throws Exception {
+            SecurePeer host = new SecurePeer(0x8005);
+            SecurePeer member = new SecurePeer(0x8005);
+            SecurePeer older = new SecurePeer(5);
+            int gen = start(host, member, older);
+            byte[] part = createMovement(gen, 1, 0);
+            part[39] = RelayConstants.STREAM_PART;
+
+            host.fallback(part);
+            host.fallback(createMovement(gen, 2, 0));
+
+            Assertions.assertEquals(RelayConstants.STREAM_PART, member.packet(Packets.RELAY_STATE)[39]);
+            Assertions.assertArrayEquals(createMovement(gen, 2, host.id), member.packet(Packets.RELAY_STATE));
+            Assertions.assertArrayEquals(createMovement(gen, 2, host.id), older.packet(Packets.RELAY_STATE));
+            Assertions.assertNull(older.tcp.readOutbound());
+        }
+
+        @Test
+        @DisplayName("Parts that never become whole still count as movement")
+        void testLoneParts() throws Exception {
+            SecurePeer host = new SecurePeer(0x8005);
+            SecurePeer member = new SecurePeer(0x8005);
+            int gen = start(host, member);
+            byte[] part = createMovement(gen, 1, 0);
+            part[39] = RelayConstants.STREAM_PART;
+
+            Assertions.assertFalse(host.session.getEvidence().getMovement().isActive(gen, Clock.now()));
+            host.fallback(part);
+            Assertions.assertEquals(RelayConstants.STREAM_PART, member.packet(Packets.RELAY_STATE)[39]);
+            Assertions.assertTrue(host.session.getEvidence().getMovement().isActive(gen, Clock.now()));
+        }
+
+        @Test
+        @DisplayName("A part of a movement packet is refused among the events, the whole one is not")
+        void testUnstampedPart() throws Exception {
+            SecurePeer host = new SecurePeer(0x8005);
+            SecurePeer older = new SecurePeer(5);
+            int gen = start(host, older);
+            byte[] whole = Arrays.copyOfRange(createMovement(gen, 1, 0), 12, 48);
+            byte[] part = whole.clone();
+            part[27] = RelayConstants.STREAM_PART;
+            Party party = host.session.getParty();
+
+            Assertions.assertFalse(party.getRelay().relay(host.session, 0, new RelayFrame(host.session, part), part));
+            Assertions.assertNull(older.tcp.readOutbound());
+            Assertions.assertTrue(party.getRelay().relay(host.session, 0, new RelayFrame(host.session, whole), whole));
+            older.packet(Packets.RELAY);
+        }
+
+        @Test
+        @DisplayName("A probe is no sign of life, movement is")
+        void testPresence() throws Exception {
+            SecurePeer host = new SecurePeer(5);
+            SecurePeer member = new SecurePeer(5);
+            int gen = start(host, member);
+            long before = member.session.getPresence().getActivity();
+
+            member.bind(1);
+            member.probe(1, 0);
+            Assertions.assertEquals(before, member.session.getPresence().getActivity());
+            member.send(member.seal(2, 2, createMovement(gen, 1, host.id)));
+            Assertions.assertEquals(before + 1, member.session.getPresence().getActivity());
         }
 
         @Test

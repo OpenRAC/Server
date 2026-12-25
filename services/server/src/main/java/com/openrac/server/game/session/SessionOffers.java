@@ -49,13 +49,18 @@ public final class SessionOffers {
     /**
      * Writes the offer of a client that proved it holds the session by its old link.
      * @param session The session it took back.
+     * @param counts Whether the client counts RELAY packets.
      * @return The offer.
      */
 
-    public static UdpPacket createReconnect(Session session) {
+    public static UdpPacket createReconnect(Session session, boolean counts) {
         UdpPacket offer = create(session, 0);
 
         offer.writeString(ServerListing.getPolicy().getHash());
+
+        // It sends the rest again.
+        if (counts) offer.writeInt(session.getRelay().getLog().getReceived());
+
         offer.writeUnsignedByte(getMenuFlags(session));
 
         return offer;

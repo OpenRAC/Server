@@ -21,7 +21,7 @@ public enum RoomChannel {
     PLAYER_SPAWN,
     OBJECT_LINK,
     DELAYED_DIRECTED_MESSAGE,
-    UNUSED_13,
+    HIT_CLAIM, // The port's own: what a shooter hit.
     WEAPON_FIRE,
     KNOCKBACK,
     ROOM_JOIN_REQUEST,

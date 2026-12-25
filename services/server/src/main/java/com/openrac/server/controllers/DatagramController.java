@@ -15,6 +15,7 @@ import com.openrac.server.net.datagrams.SecureHeader;
 import com.openrac.server.net.datagrams.SecureLink;
 
 import java.net.InetSocketAddress;
+import java.nio.ByteBuffer;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -154,7 +155,6 @@ public class DatagramController {
 
         // Movement and probes share a kind.
         if (header.kind() == Opcodes.Datagram.STATE) {
-            sender.getPresence().touch();
             routeState(udp, sender, link, copy(body), now);
             return;
         }
@@ -182,6 +182,15 @@ public class DatagramController {
     private static void routeState(Channel udp, Session sender, SecureLink link, byte[] state, long now) {
         // An envelope is always longer than a probe.
         if (state.length != NetworkConstants.PROBE_LENGTH) {
+            // Probes come from the client's network thread, even while the game hangs.
+            sender.getPresence().touch();
+
+            // No generation is zero, so a zero starts a bundle.
+            if (link.hasRepeats() && state.length > Integer.BYTES && ByteBuffer.wrap(state).getInt() == 0) {
+                RelayController.relayBundle(sender, link, state, now);
+                return;
+            }
+
             RelayController.relayState(null, sender, link, new InputBuffer(state), now);
             return;
         }

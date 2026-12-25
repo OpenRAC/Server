@@ -184,13 +184,13 @@ class ReservationControllerTests extends SessionTestCase {
 
             ResumeController.suspend(creator, Clock.now());
             long token = creator.getPresence().getResumeToken();
-            Assertions.assertNull(ResumeController.resume(stranger, party.getCode(), creator.getId(), token));
+            Assertions.assertNull(ResumeController.resume(stranger, party.getCode(), creator.getId(), token, -1));
             Session fresh = open();
             fresh.identify("host", ownerKey, "device", 1);
             EmbeddedChannel original = (EmbeddedChannel) creator.getChannel();
             try {
-                Assertions.assertNull(ResumeController.resume(fresh, party.getCode(), creator.getId(), token + 1));
-                Assertions.assertSame(creator, ResumeController.resume(fresh, party.getCode(), creator.getId(), token));
+                Assertions.assertNull(ResumeController.resume(fresh, party.getCode(), creator.getId(), token + 1, -1));
+                Assertions.assertSame(creator, ResumeController.resume(fresh, party.getCode(), creator.getId(), token, -1));
                 Assertions.assertSame(creator, party.getHost());
             } finally {
                 SessionController.remove(creator);

@@ -23,6 +23,9 @@ public final class MapFileConstants {
 
     public static final int TAG_BYTES = 4;
     public static final int BLOCK_ROW_BYTES = 16; // Tag, offset, size and a zero.
+    public static final int BLOCK_OFFSET_FIELD = 4; // Where a row keeps each, after its tag.
+    public static final int BLOCK_SIZE_FIELD = 8;
+    public static final int BLOCK_ZERO_FIELD = 12;
     public static final int BLOCK_ALIGNMENT = 16;
     public static final int MAX_BLOCKS = 16;
 

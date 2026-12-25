@@ -94,6 +94,13 @@ public final class Rac3Constants {
     public static final int LAST_HOST_SLOT_STATE = 4;
     public static final int IN_GAME_SLOT_STATE = 8;
 
+    // The port's hit claim: both players, then where and how hard.
+    public static final int HIT_CLAIM_BYTES = 52;
+    public static final int HIT_CLAIM_TARGET_OFFSET = 2;
+    public static final int HIT_CLAIM_SHOOTER_OFFSET = 3;
+    public static final int HIT_CLAIM_FLOATS_OFFSET = 18;
+    public static final int HIT_CLAIM_FLOATS = 9;
+
     // A host's list advert: the version byte, then the game's settings.
     public static final int ADVERT_VERSION = 1;
     public static final int MIN_ADVERT_BYTES = 361;

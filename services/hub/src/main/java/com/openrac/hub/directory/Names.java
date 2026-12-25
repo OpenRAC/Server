@@ -2,6 +2,7 @@ package com.openrac.hub.directory;
 
 import com.ibm.icu.text.SpoofChecker;
 
+import com.openrac.common.system.constants.AccountConstants;
 import com.openrac.common.utils.AccountUtils;
 import com.openrac.hub.system.constants.DirectoryConstants;
 
@@ -46,7 +47,7 @@ public final class Names {
      */
 
     static boolean isUnnamedLabel(String name) {
-        return getSkeleton(name).startsWith(getSkeleton("Player #"));
+        return getSkeleton(name).startsWith(getSkeleton(AccountConstants.UNNAMED_PREFIX));
     }
 
     /**

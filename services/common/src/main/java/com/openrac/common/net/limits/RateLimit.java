@@ -41,8 +41,17 @@ public class RateLimit {
      */
 
     public boolean take(int amount) {
-        long now = System.nanoTime();
+        return take(amount, System.nanoTime());
+    }
 
+    /**
+     * Spends several actions at once, for a caller that has read the clock already.
+     * @param amount The actions to spend.
+     * @param now The time, as System.nanoTime().
+     * @return Whether they are within the limit; none are spent otherwise.
+     */
+
+    public boolean take(int amount, long now) {
         tokens = Math.min(capacity, tokens + (now - last) * perNano);
         last = now;
 

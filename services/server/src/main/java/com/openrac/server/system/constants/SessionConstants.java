@@ -34,6 +34,7 @@ public class SessionConstants {
     public static final int KEEP_ALIVE_IDLE_SECONDS = Environment.getInt("KEEP_ALIVE_IDLE_SECONDS", 30); // Covers a map load.
     public static final int LOAD_IDLE_SECONDS = Environment.getInt("LOAD_IDLE_SECONDS", 120); // The longest silence LOADING asks for.
     public static final int MAX_AWAY_LOBBY = 2048; // Dropped players of the public rooms who may still come back.
+    public static final int NO_PACKET_COUNT = -1; // A resume that does not say what it got.
 
     // Round trips are measured with the nonce in a TIME reply.
     public static final int LATENCY_ANSWER_MILLIS = 10_000; // A later echo is no measurement.

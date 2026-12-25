@@ -113,12 +113,12 @@ public record MapHeader(int base, String name, String maker) {
             if (!MapFileConstants.CONTENT_TAGS.contains(tag) && !MapFileConstants.PICTURE_TAGS.contains(tag))
                 throw new InvalidMapException("it needs a newer version of this server");
 
-            long offset = Integer.toUnsignedLong(file.getInt(row + 4));
-            long size = Integer.toUnsignedLong(file.getInt(row + 8));
+            long offset = Integer.toUnsignedLong(file.getInt(row + MapFileConstants.BLOCK_OFFSET_FIELD));
+            long size = Integer.toUnsignedLong(file.getInt(row + MapFileConstants.BLOCK_SIZE_FIELD));
             long start = (end + MapFileConstants.BLOCK_ALIGNMENT - 1) / MapFileConstants.BLOCK_ALIGNMENT * MapFileConstants.BLOCK_ALIGNMENT;
 
             // Nothing may hide between blocks, overlap or leave the file.
-            if (!tags.add(tag) || offset != start || size == 0 || offset + size > content.length || file.getInt(row + 12) != 0)
+            if (!tags.add(tag) || offset != start || size == 0 || offset + size > content.length || file.getInt(row + MapFileConstants.BLOCK_ZERO_FIELD) != 0)
                 throw new InvalidMapException("its table of contents is damaged");
 
             requireZeros(content, (int) end, (int) start);

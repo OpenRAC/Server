@@ -1,0 +1,33 @@
+package com.openrac.server.system.constants;
+
+import com.openrac.common.system.Environment;
+
+/**
+ * Movement over UDP repeated until it is confirmed: how long and how often, what a full line gets
+ * and the copies of events that travel along.
+ */
+
+public final class RepeatConstants {
+    public static final boolean STATE_REPEATS = Environment.getBoolean("STATE_REPEATS", true);
+    public static final long REPEAT_NANOS = 500_000_000L; // Older input is no use to the game.
+    public static final int MAX_REPEATS = 32; // The new sample included. Half a second of movement and events.
+    public static final long UNANSWERED_NANOS = 250_000_000L; // This long without a newer ack: use TCP too.
+    public static final int SPARE_MEMBERS = 8; // In a larger party a sample per tick costs too much.
+
+    // A line whose answers stay late fills up and gets less.
+    public static final long CROWDED_NANOS = 60_000_000L; // This much later than the best answer is late.
+    public static final long CROWDED_LATE_NANOS = 150_000_000L; // Late for this long means a full line.
+    public static final long CROWDED_FIRST_NANOS = 60_000_000_000L; // How long it gets less the first time.
+    public static final long CROWDED_MOST_NANOS = 600_000_000_000L; // The longest it ever gets less.
+    public static final int CROWDED_GROWTH = 4; // Each time lasts this many times the one before.
+
+    public static final long FREE_REPEAT_NANOS = 160_000_000L; // Nine datagrams of 60 a second. Later repeats draw from a budget.
+    public static final int LATE_REPEAT_BURST = 65_536; // Bytes per recipient: 300 ms without an ack from 24 players.
+    public static final int LATE_REPEAT_PER_SECOND = 163_840; // Room for 8 players 600 ms away.
+
+    /* Copies of events beside the movement. Each can cost every recipient a full datagram, and a
+       refused one is no loss, as the event itself comes over TCP. */
+    public static final int COPY_BURST = 200;
+    public static final int COPIES_PER_SECOND = 100; // Two busy players send fewer.
+    public static final long COPY_GAP_NANOS = 5_000_000L; // Between the datagrams they cost one recipient.
+}

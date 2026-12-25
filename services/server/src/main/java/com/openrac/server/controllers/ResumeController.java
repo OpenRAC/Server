@@ -77,16 +77,17 @@ public class ResumeController {
      * @param code The party's join code, empty for a public room.
      * @param id The id of the session to take back.
      * @param token That session's resume token.
+     * @param received How many RELAY packets the client got, or -1 for one that does not count.
      * @return The session taken back, or null when it was refused.
      */
 
-    public static Session resume(Session fresh, String code, int id, long token) {
+    public static Session resume(Session fresh, String code, int id, long token, int received) {
         synchronized (PartyController.class) {
             Party party = PartyController.get(code);
             boolean anonymous = fresh.getCard() == null && fresh.getInstallId().isEmpty() && fresh.getAccountId() == 0;
 
             // A client not logged in again relies on its secure link alone.
-            if (fresh.getClient().canReconnect() && anonymous) return reconnect(fresh, code, party, id, token);
+            if (fresh.getClient().canReconnect() && anonymous) return reconnect(fresh, code, party, id, token, received);
 
             return resume(fresh, party, id, token);
         }
@@ -100,10 +101,11 @@ public class ResumeController {
      * @param party The party with that code, or null.
      * @param id The id of the session to take back.
      * @param token That session's resume token.
+     * @param received How many RELAY packets the client got, or -1 for one that does not count.
      * @return The session taken back, or null when it was refused.
      */
 
-    private static Session reconnect(Session fresh, String code, Party party, int id, long token) {
+    private static Session reconnect(Session fresh, String code, Party party, int id, long token, int received) {
         Session held = code.isEmpty() ? findInLobby(id) : findMember(party, id);
 
         // A stranger is not told which part was wrong.
@@ -111,10 +113,10 @@ public class ResumeController {
 
         awayLobby.remove(id);
         LobbyController.leave(held);
-        move(fresh, held);
+        move(fresh, held, received);
 
         GreetingController.greet(held);
-        held.send(SessionOffers.createReconnect(held));
+        held.send(SessionOffers.createReconnect(held, received >= 0));
         SecureLink.offer(held);
         MapController.welcome(held);
 
@@ -148,7 +150,7 @@ public class ResumeController {
         // The party's rules read the card the player has now.
         if (fresh.hasFilters() || party.getSettings().getPolicy().restrictsCard()) held.setCard(fresh.getCard());
 
-        move(fresh, held);
+        move(fresh, held, SessionConstants.NO_PACKET_COUNT);
         LobbyController.leave(fresh);
 
         // The connection now knows this session by its old id.
@@ -205,14 +207,15 @@ public class ResumeController {
      * Moves the old session onto the new connection and forgets the session made for that one.
      * @param fresh The session of the connection asking.
      * @param held The session it takes back.
+     * @param received How many RELAY packets the client got, or -1 for one that does not count.
      */
 
-    private static void move(Session fresh, Session held) {
+    private static void move(Session fresh, Session held, int received) {
         ReservationController.cancel(fresh);
         SessionController.remove(fresh);
 
         // Back before the drop was noticed, so the old connection is stale.
-        Channel stale = held.rebind(fresh.getChannel());
+        Channel stale = held.rebind(fresh.getChannel(), received);
 
         held.getAccess().refresh();
         SessionController.add(held);

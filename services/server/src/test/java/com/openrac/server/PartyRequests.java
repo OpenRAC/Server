@@ -108,6 +108,22 @@ public final class PartyRequests {
     }
 
     /**
+     * @param code The join code of the party the connection dropped out of.
+     * @param id The id of the session to take back.
+     * @param token That session's resume token.
+     * @param received How many RELAY packets the client got.
+     * @return A RESUME of a client that counts them.
+     */
+
+    public static PartyPacket resume(String code, int id, long token, int received) {
+        PartyPacket packet = resume(code, id, token);
+
+        packet.writeInt(received);
+
+        return packet;
+    }
+
+    /**
      * @param declines Whether a new host says it cannot host.
      * @param ids Otherwise the sessions the host names to follow it, first choice first.
      * @return A HOST_CHANGED.

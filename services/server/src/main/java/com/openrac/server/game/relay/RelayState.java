@@ -3,7 +3,6 @@ package com.openrac.server.game.relay;
 import com.openrac.common.net.packets.Packets;
 import com.openrac.common.net.packets.model.OutgoingPacket;
 import com.openrac.common.net.packets.model.relay.RelayKind;
-import com.openrac.common.net.packets.model.relay.RoomChannel;
 import com.openrac.common.system.constants.NetworkConstants;
 import com.openrac.common.utils.logger.Log;
 import com.openrac.server.game.session.Session;
@@ -25,16 +24,16 @@ import java.nio.ByteBuffer;
 
 public record RelayState(SecureLink link, int generation, int sequence, long now, boolean udp) {
     /**
-     * Checks that a frame may travel as stamped state. The ordinary rules still check the
-     * compressed pad and its local seat.
+     * Checks that a frame may travel as stamped state. The ordinary rules still check what it
+     * says and who may say it.
      * @param frame The frame to check.
-     * @return Whether the frame is replaceable player state from the sender's own state link.
+     * @return Whether the frame is movement, or a copy of an event, from the sender's own state link.
      */
 
     public boolean isEligible(RelayFrame frame) {
         return link != null && link == frame.getSender().getDatagrams().getSecure() && link.hasState()
-                && frame.getKind() == RelayKind.TYPED && frame.getChannel() == RoomChannel.PLAYER_STATE_STREAM
-                && frame.isReplaceable() && frame.getLength() <= RelayConstants.MAX_STATE_BYTES;
+                && frame.getKind() == RelayKind.TYPED && (frame.isMovement() || link.hasRepeats() && frame.isCopied())
+                && frame.getLength() <= RelayConstants.MAX_STATE_BYTES;
     }
 
     /**
@@ -96,6 +95,41 @@ public record RelayState(SecureLink link, int generation, int sequence, long now
         }
 
         /**
+         * Sends the envelope to a recipient that confirms what it got, along with what it has not
+         * confirmed. Without UDP, or without an answer, each movement sample goes over TCP once.
+         * @param member The receiving member.
+         * @param queue What it has not confirmed of this source.
+         * @param receipt What was handled of its own movement, or null for nothing yet.
+         */
+
+        public void send(Session member, RepeatQueue queue, StateBundle.Ack receipt) {
+            // An away receiver's connection dropped and its slot waits.
+            if (member.isAway()) {
+                member.getRelay().getStats().drop(DropReason.AWAY, original, member);
+                return;
+            }
+
+            queue.add(this);
+
+            // Every datagram takes the repeats along, which is much for one copy.
+            if (isCopy() && !queue.takeCopy(this)) return;
+
+            // Without a proven path no bundle has to be built.
+            boolean sent = member.getDatagrams().getSecure().sendState(() -> queue.serialize(receipt), now);
+
+            if (sent) {
+                member.getMetrics().count(Counter.DATAGRAMS);
+                member.getRelay().getStats().sent(original);
+                log(member, "bundle");
+
+                // The path may be gone, which probes notice only after two seconds.
+                if (!queue.isUnanswered()) return;
+            }
+
+            for (Delivery sample : queue.takeForTcp(!sent)) sample.sendFallback(member);
+        }
+
+        /**
          * Sends the envelope over UDP once that path is proven, otherwise over TCP.
          * @param member The receiving member.
          * @param recipient Its secure link.
@@ -103,7 +137,7 @@ public record RelayState(SecureLink link, int generation, int sequence, long now
 
         private void sendStamped(Session member, SecureLink recipient) {
             // A datagram skips the connection's queue.
-            if (recipient.sendState(body, now)) {
+            if (recipient.sendState(() -> body, now)) {
                 member.getMetrics().count(Counter.DATAGRAMS);
                 member.getRelay().getStats().sent(original);
                 log(member, "udp");
@@ -111,6 +145,15 @@ public record RelayState(SecureLink link, int generation, int sequence, long now
                 return;
             }
 
+            sendFallback(member);
+        }
+
+        /**
+         * Sends the envelope over TCP.
+         * @param member The receiving member.
+         */
+
+        private void sendFallback(Session member) {
             member.getMetrics().count(Counter.FALLBACKS);
             member.getRelay().submit(getFallback());
             log(member, "tcp");
@@ -127,6 +170,67 @@ public record RelayState(SecureLink link, int generation, int sequence, long now
             if (Log.isVerbose()) Log.verbose("Relay state gen=" + Integer.toUnsignedString(generation)
                     + " session=" + original.getSender().getId() + " to=" + member.getId() + " seq=" + Integer.toUnsignedString(sequence)
                     + " flags=" + Byte.toUnsignedInt(payload[1]) + " bytes=" + body.length + " in=" + (udp ? "udp" : "tcp") + " out=" + transport + ".");
+        }
+
+        /**
+         * @param stampedGeneration A movement generation.
+         * @param stampedSequence A movement sequence.
+         * @return How far the stamp is past this sample's, or -1 for an older one.
+         */
+
+        int getAge(int stampedGeneration, int stampedSequence) {
+            // The counter wraps, so only differences can be compared.
+            return generation == stampedGeneration ? Math.max(-1, stampedSequence - sequence) : -1;
+        }
+
+        /**
+         * @return The stamped envelope.
+         */
+
+        byte[] getBody() {
+            return body;
+        }
+
+        /**
+         * @return Whether TCP already brings the same frame by itself.
+         */
+
+        public boolean isCopy() {
+            return !original.isMovement();
+        }
+
+        /**
+         * @return Whether it only saves a tick of waiting.
+         */
+
+        boolean isSpare() {
+            return original.isSpare();
+        }
+
+        /**
+         * @param newer A newer sample of the same source.
+         * @return Whether both are of the same player's movement.
+         */
+
+        boolean isSamePlayer(Delivery newer) {
+            return !isCopy() && !newer.isCopy() && original.getKey() == newer.original.getKey();
+        }
+
+        /**
+         * @param newer A newer sample of the same source.
+         * @return Whether that one has all this one has.
+         */
+
+        boolean isReplacedBy(Delivery newer) {
+            return original.isReplacedBy(newer.original);
+        }
+
+        /**
+         * @return When the sample arrived, in nanoseconds.
+         */
+
+        public long getTime() {
+            return now;
         }
 
         /**

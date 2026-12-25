@@ -10,9 +10,12 @@ import com.openrac.server.net.hub.HubTrust;
 import com.openrac.server.system.constants.ModerationConstants;
 
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Queue;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
 
 /**
  * What this server has seen of each verified key: games completed, reports and unreviewed
@@ -24,6 +27,15 @@ public final class TrustLedger {
 
     // Queue observations so writing the policy never blocks the packet loop.
     private final Map<String, Long> flags = new ConcurrentHashMap<>();
+    private final Queue<MatchCredit> credits = new ConcurrentLinkedQueue<>();
+
+    /**
+     * What a match changes in the records.
+     * @param players Subject keys of the players who stayed to the end.
+     * @param forfeits Subject keys of the hosts who threw it away.
+     */
+
+    private record MatchCredit(Set<String> players, Set<String> forfeits) { }
 
     /**
      * @param store Where the records are kept.
@@ -63,26 +75,32 @@ public final class TrustLedger {
     }
 
     /**
-     * Saves the queued observations together, keeping them for a retry on disk errors.
+     * Saves the queued observations and matches together, keeping them for a retry on disk errors.
      */
 
-    public synchronized void flushFlags() {
+    public synchronized void flush() {
         // Most seconds have nothing to save.
-        if (flags.isEmpty()) return;
+        if (flags.isEmpty() && credits.isEmpty()) return;
 
         Map<String, Long> batch = Map.copyOf(flags);
-        boolean saved = store.commit(null, state -> batch.forEach((subject, count) ->
-                state.getScores().compute(subject, (key, old) -> orEmpty(old).withFlags(count))));
+        List<MatchCredit> matches = List.copyOf(credits);
+
+        boolean saved = store.commit(null, state -> {
+            batch.forEach((subject, count) -> state.getScores().compute(subject, (key, old) -> orEmpty(old).withFlags(count)));
+            matches.forEach(match -> apply(state, match));
+        });
 
         // The next second tries the whole batch again.
         if (!saved) return;
 
         // More may have arrived while the file was written.
         batch.forEach((subject, count) -> flags.computeIfPresent(subject, (key, total) -> total.equals(count) ? null : total - count));
+        matches.forEach(match -> credits.poll());
     }
 
     /**
-     * Credits one game per key regardless of split-screen seats.
+     * Credits one game per key regardless of split-screen seats. The room's lock is held here, and
+     * its movement would wait for a file, so the next flush saves it.
      * @param players Subject keys of the verified players present from start to finish.
      * @param forfeits Subject keys of the hosts who forfeited in the final minute.
      */
@@ -91,13 +109,21 @@ public final class TrustLedger {
         // A game of guests changes no record.
         if (players.isEmpty() && forfeits.isEmpty()) return;
 
-        store.commit(null, state -> {
-            Set<String> affected = new HashSet<>(players);
-            affected.addAll(forfeits);
+        credits.add(new MatchCredit(Set.copyOf(players), Set.copyOf(forfeits)));
+    }
 
-            for (String subject : affected)
-                state.getScores().compute(subject, (key, old) -> orEmpty(old).withMatch(players.contains(subject), forfeits.contains(subject)));
-        });
+    /**
+     * Adds one match to the records of everyone it concerns.
+     * @param state The snapshot being changed.
+     * @param match The match.
+     */
+
+    private static void apply(ModerationState state, MatchCredit match) {
+        Set<String> affected = new HashSet<>(match.players());
+        affected.addAll(match.forfeits());
+
+        for (String subject : affected)
+            state.getScores().compute(subject, (key, old) -> orEmpty(old).withMatch(match.players().contains(subject), match.forfeits().contains(subject)));
     }
 
     /**

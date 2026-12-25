@@ -46,14 +46,15 @@ public record MinisignKey(byte[] id, PublicKey key) {
         String[] lines = new String(signature, StandardCharsets.UTF_8).split("\r?\n");
 
         // A comment, the signature, the trusted comment, and the signature of both.
-        if (lines.length != 4 || !lines[2].startsWith(COMMENT)) throw new SignatureException("not a minisign signature");
+        if (lines.length != MinisignConstants.SIGNATURE_LINES || !lines[MinisignConstants.COMMENT_LINE].startsWith(COMMENT))
+            throw new SignatureException("not a minisign signature");
 
         byte[] signed;
         byte[] sealed;
 
         try {
-            signed = Base64.getDecoder().decode(lines[1]);
-            sealed = Base64.getDecoder().decode(lines[3]);
+            signed = Base64.getDecoder().decode(lines[MinisignConstants.SIGNATURE_LINE]);
+            sealed = Base64.getDecoder().decode(lines[MinisignConstants.SEAL_LINE]);
         } catch (IllegalArgumentException invalid) {
             throw new SignatureException("not a minisign signature", invalid);
         }
@@ -64,7 +65,7 @@ public record MinisignKey(byte[] id, PublicKey key) {
             throw new SignatureException("not a minisign signature");
 
         byte[] proof = Arrays.copyOfRange(signed, MinisignConstants.KEY_START, signed.length);
-        byte[] comment = lines[2].substring(COMMENT.length()).getBytes(StandardCharsets.UTF_8);
+        byte[] comment = lines[MinisignConstants.COMMENT_LINE].substring(COMMENT.length()).getBytes(StandardCharsets.UTF_8);
         byte[] covered = Arrays.copyOf(proof, proof.length + comment.length);
 
         System.arraycopy(comment, 0, covered, proof.length, comment.length);

@@ -28,6 +28,8 @@ class TrustLedgerTests {
         Assertions.assertTrue(trust.prefersSimilar(player, now + 86399));
         Assertions.assertFalse(trust.prefersSimilar(player, now + 86400));
         trust.recordMatch(Set.of(), Set.of("k:" + Players.PLAYER_KEY));
+        Assertions.assertFalse(trust.prefersSimilar(player, now + 86400));
+        trust.flush();
         Assertions.assertTrue(trust.prefersSimilar(player, now + 86400));
     }
 
@@ -40,7 +42,7 @@ class TrustLedgerTests {
         trust.flag(Players.PLAYER_KEY);
         trust.flag(Players.PLAYER_KEY);
         trust.flag("");
-        trust.flushFlags();
+        trust.flush();
         TrustRecord saved = new TrustLedger(new ModerationStore(folder)).getRecord("k:" + Players.PLAYER_KEY);
         Assertions.assertEquals(5, saved.ageDays());
         Assertions.assertEquals(2, saved.flags());

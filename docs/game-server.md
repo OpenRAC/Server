@@ -118,10 +118,10 @@ delivery. Movement may be replaced. Other messages are reliable.
 - **Rates.** Only replaceable frames are dropped over the sender's relay rate. Reliable ones are
   limited only against floods no game reaches ([limits.md](limits.md#relayed-frames)).
 - **Slow receivers.** A receiver whose connection stops taking writes (a map load, a stalled
-  socket) gets replaceable state held for it, the newest per sender, channel and local player; an
-  older one held is dropped as replaced. Reliable frames still go out, each after the held state of
+  socket) gets replaceable state held for it: the last 16 movement samples per local player, as each
+  has input of its own, and the newest player command. Older ones are dropped as replaced. Reliable frames still go out, each after the held state of
   its own sender, so no sender's order changes. When the receiver reads again the held state follows,
-  in the order it was last replaced. A receiver that lets `RELAY_BACKLOG_BYTES` pile up is closed.
+  in the order it came. A receiver that lets `RELAY_BACKLOG_BYTES` pile up is closed.
 - **Authority.** Kinds only a host sends (room state, the wide settings and match end) are counted
   and logged when a member sends them, or dropped with `RELAY_AUTHORITY=enforce`.
   Up Your Arsenal also enforces publisher authority at the party regardless of that setting.
@@ -156,6 +156,12 @@ no leaving: the others get `RESUME` with 0, and the session waits for `RESUME_SE
 keeping its id, its slot and its place in the party. On a new connection the client says `HELLO`,
 then `RESUME`: refused with `RESUME_REFUSED`, or answered as if greeted again (`HELLO` with the old
 id, `UDP`, `INFO`), the others told with `RESUME` 1. UDP is bound again from nothing.
+
+A broken connection loses what was on its way. When the client can
+[repeat](protocol.md#repeated-movement), both ends count the RELAY packets and send the lost ones
+again after the resume. The server also sends what came while the client was away. Movement, shots
+and the like are left out, as nobody needs them later. A session keeps at most 128 KB and 120
+seconds of packets (`ReplayLog`), where each counts 64 bytes besides its payload.
 
 In a party, a client that can come back and has been silent for `PARTY_IDLE_SECONDS` (5) on both
 TCP and UDP is closed, since a machine that dies closes nothing. A client without that bit leaves
@@ -207,6 +213,11 @@ UDP is optional. Connecting, parties, text chat, the clock, errors and reliable 
 [RAC3 movement](protocol.md#rac3-movement-over-secure-udp) shares the secure datagram service
 with voice. Both directions must pass probes. Proof expires after two seconds, even if BIND
 still works. A blocked player sends and receives movement over the TCP relay.
+[Repeats](protocol.md#repeated-movement) bring back what a lost datagram carried. The statistics line
+counts the samples that came again (`repeats`) and those a later datagram brought (`repaired`).
+
+Movement keeps a player present. Probes and BIND do not, as the game's network thread sends them
+even while the game hangs. Loading players announce it, and send `TIME`.
 
 The following [legacy datagrams](protocol.md#datagrams) serve games using host-routed
 `DATA`. A blocked client of that service keeps sending and receiving TCP `DATA`.

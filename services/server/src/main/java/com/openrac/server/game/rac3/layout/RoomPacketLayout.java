@@ -3,6 +3,7 @@ package com.openrac.server.game.rac3.layout;
 import com.openrac.common.net.packets.model.relay.RoomChannel;
 import com.openrac.server.game.rac3.Rac3Message;
 import com.openrac.server.system.constants.Rac3Constants;
+import com.openrac.server.system.constants.RelayConstants;
 
 /**
  * Checks a room packet, told apart by its channel byte. Sizes count the bytes after the class and
@@ -42,6 +43,10 @@ final class RoomPacketLayout {
             case OBJECT_LINK -> size == 8 && message.getInt(2) >= 0 && message.getInt(2) < 256;
             // The first word announces the payload's size.
             case DELAYED_DIRECTED_MESSAGE -> size >= 12 && size == 12 + (message.getInt(2) >> 4 & 63) && isDirected(message, size - 12, width);
+            // Target and shooter are seats of the room, the floats real.
+            case HIT_CLAIM -> size == Rac3Constants.HIT_CLAIM_BYTES && message.getByte(Rac3Constants.HIT_CLAIM_TARGET_OFFSET) < width
+                    && message.getByte(Rac3Constants.HIT_CLAIM_SHOOTER_OFFSET) < width
+                    && message.isFinite(Rac3Constants.HIT_CLAIM_FLOATS_OFFSET, Rac3Constants.HIT_CLAIM_FLOATS);
             // The client sits in the low nibble of byte 4.
             case WEAPON_FIRE -> size == 36 && message.getShort(2) < 25 && (message.getByte(4) & 15) < width && (message.getByte(4) & 48) == 0;
             // The client sits in the low nibble of byte 15.
@@ -161,9 +166,10 @@ final class RoomPacketLayout {
         // The fixed header is 32 bytes.
         if (size < 32) return false;
 
+        int flags = message.getByte(25);
         int bits = 0;
 
-        for (int mask = message.getByte(25) >> 4; mask != 0; mask >>= 1) {
+        for (int mask = flags >> 4 & (1 << getTicks(flags)) - 1; mask != 0; mask >>= 1) {
             // Only flagged fields are packed.
             if ((mask & 1) == 0) continue;
 
@@ -187,5 +193,23 @@ final class RoomPacketLayout {
 
         // Bit zero of byte 25 appends a 17 byte trailer.
         return (message.getByte(25) & 1) != 0 ? size == end + 17 && message.isFinite(end + 7, 3) : size == end;
+    }
+
+    /**
+     * Counts the ticks of a movement packet that are real. Only those have packed fields.
+     * @param flags Its byte 25.
+     * @return All four, or fewer for a part.
+     */
+
+    private static int getTicks(int flags) {
+        // The whole packet uses these bits otherwise.
+        if ((flags & RelayConstants.STREAM_VIEW_MASK) != RelayConstants.STREAM_PART) return RelayConstants.STREAM_TICKS;
+
+        // Three has the top bit, one only the next.
+        return switch (flags & RelayConstants.STREAM_ODD_MASK) {
+            case 0 -> 2;
+            case RelayConstants.STREAM_ONE_TICK -> 1;
+            default -> 3;
+        };
     }
 }

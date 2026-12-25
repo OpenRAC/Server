@@ -49,6 +49,6 @@ class PartyConductTests extends SessionTestCase {
         Assertions.assertTrue(bytes.toString().contains("reason=HOST_AWAY"));
         Assertions.assertNull(peer.getParty());
         Assertions.assertTrue(party.getSanctions().isKicked(peer));
-        Assertions.assertNull(ResumeController.resume(open(), party.getCode(), peer.getId(), peer.getPresence().getResumeToken()));
+        Assertions.assertNull(ResumeController.resume(open(), party.getCode(), peer.getId(), peer.getPresence().getResumeToken(), -1));
     }
 }

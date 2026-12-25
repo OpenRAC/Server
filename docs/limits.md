@@ -32,7 +32,7 @@ Each connection has a rate per packet kind: a short burst, then a steady rate.
 | ROOMS | 32 | 12 | Includes block updates and host probes |
 | PING | 12 | 6 | Per connection |
 | REPORT | 48 | 25 | Includes state samples. Manual cases and relay complaints also consume a control credit |
-| Game data (`DATA`) | 120 | 60 | `DATA_BURST`, `DATA_PER_SECOND` |
+| Game data (`DATA`) | 480 | 240 | `DATA_BURST`, `DATA_PER_SECOND` |
 | Relayed movement (`RELAY`, [replaceable](protocol.md#relay-payloads)) | 600 | 300 | `RELAY_BURST`, `RELAY_PER_SECOND` |
 | Clock requests (`TIME`) | 5 | 2 | `TIME_BURST`, `TIME_PER_SECOND` |
 | Lobby screen requests (`UI`) | 5 | 1 | `UI_BURST`, `UI_PER_SECOND` |
@@ -59,6 +59,10 @@ probe per 100 ms on a bound endpoint.
 - **Movement** (replaceable frames) over `RELAY_BURST` (600) and `RELAY_PER_SECOND` (300) is
   dropped and counted, never struck: the sender's next frame replaces it anyway.
 - **Events, objects and frames without a kind** are never dropped by that rate.
+- **Copies of events** beside the movement: 200, then 100 per second. A refused copy is no loss, as the
+  event itself comes over TCP.
+- **Late repeats**: a receiver gets 64 KiB, then 160 KiB per second of repeats older than 160 ms, from all
+  senders together.
 - **Every frame** draws from flood limits no game reaches: `RELAY_FLOOD_BURST` (4,000) and
   `RELAY_FLOOD_PER_SECOND` (2,000) frames, `RELAY_BYTES_BURST` (1 MiB) and `RELAY_BYTES_PER_SECOND`
   (512 KiB) of payload. Past them the frame is dropped and TCP senders also get a strike.
@@ -68,8 +72,11 @@ probe per 100 ms on a bound endpoint.
   `enforce`, or skipped by the generic check with `off`. Up Your Arsenal independently checks
   [all relay kinds](protocol.md#relay-payloads) before delivery.
 - **Slow receivers**: a connection whose outbound buffer passes `WRITE_HIGH_WATER` (256 KiB) gets
-  only the newest movement per sender until it is under `WRITE_LOW_WATER` (64 KiB) again; past
+  only the last 16 movement samples per local player until it is under `WRITE_LOW_WATER` (64 KiB) again; past
   `RELAY_BACKLOG_BYTES` (8 MiB) queued, it is closed.
+- **Kept for a resume**: the frames a broken connection may lose, per receiver at most 128 KiB and 120
+  seconds. Each counts 64 bytes on top of its payload, so tiny frames cannot pile up. The oldest go
+  first.
 
 Every drop is counted per session and logged, one line per `DROP_LOG_SECONDS` (5) per session with
 the drops held back since the last; see [game-server.md](game-server.md#statistics).

@@ -1,0 +1,63 @@
+package com.openrac.server.game.relay;
+
+import io.netty.channel.embedded.EmbeddedChannel;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+import com.openrac.common.net.packets.model.relay.RelayKind;
+import com.openrac.common.net.packets.model.relay.RoomChannel;
+import com.openrac.server.game.session.Session;
+import com.openrac.server.system.constants.RelayConstants;
+
+import java.util.List;
+
+/**
+ * Checks what is kept for a connection that breaks, and how much of it.
+ */
+
+@DisplayName("Replay Log Tests")
+class ReplayLogTests {
+    private final Session sender = new Session(new EmbeddedChannel(), "Ratchet", true, true, true);
+    private final ReplayLog log = new ReplayLog();
+
+    @Test
+    @DisplayName("Every packet is counted, and only what still matters later is kept")
+    void testLasting() {
+        RelayFrame shot = new RelayFrame(sender, RelayPayloads.createRoom(RoomChannel.WEAPON_FIRE, 1));
+        RelayFrame movement = new RelayFrame(sender, RelayPayloads.createMovement(0, 2));
+        RelayFrame unit = new RelayFrame(sender, RelayPayloads.createRoom(RoomChannel.UNIT_MESSAGE, 3));
+        RelayFrame request = new RelayFrame(sender, new byte[] {(byte) RelayKind.REPLAY.ordinal()});
+
+        for (RelayFrame frame : List.of(unit, shot, movement, unit, request)) log.addSent(frame);
+
+        log.addMissed(shot);
+        log.addMissed(unit);
+
+        Assertions.assertEquals(List.of(unit, request, unit), log.take(3));
+
+        // The next packet is the fourth again.
+        log.addSent(shot);
+        log.addSent(request);
+
+        Assertions.assertEquals(List.of(request), log.take(4));
+        Assertions.assertEquals(List.of(), log.take(4));
+    }
+
+    @Test
+    @DisplayName("Tiny frames count for more than their payload, and the newest stay")
+    void testLimit() {
+        int limit = RelayConstants.REPLAY_BYTES / (RelayConstants.REPLAY_FRAME_BYTES + 1);
+        RelayFrame old = new RelayFrame(sender, new byte[] {(byte) RelayKind.REPLAY.ordinal()});
+        RelayFrame last = new RelayFrame(sender, new byte[] {(byte) RelayKind.REPLAY.ordinal()});
+
+        for (int i = 0; i < 3 * limit; i++) log.addSent(old);
+
+        log.addSent(last);
+
+        List<RelayFrame> kept = log.take(0);
+
+        Assertions.assertEquals(limit, kept.size());
+        Assertions.assertSame(last, kept.getLast());
+    }
+}

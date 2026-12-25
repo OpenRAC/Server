@@ -29,6 +29,13 @@ public class NetworkConstants {
     public static final int SECURE_DATAGRAM_OVERHEAD = SECURE_DATAGRAM_HEADER + SECURE_DATAGRAM_TAG;
     public static final int STATE_HEADER = 12; // Generation, sequence and target or sender, ahead of relayed state.
     public static final int PROBE_LENGTH = 8; // A path probe: its serial and the echoed challenge.
+
+    // Repeated movement: several samples and acks in one datagram.
+    public static final int MAX_BUNDLE_BYTES = MAX_DATAGRAM_LENGTH - SECURE_DATAGRAM_OVERHEAD;
+    public static final int MAX_BUNDLE_ACKS = 24;
+    public static final int BUNDLE_HEADER = 5; // The zero and the number of acks.
+    public static final int ACK_LENGTH = 12; // A source, a generation and a sequence.
+
     public static final int MAX_VOICE_DATAGRAM = 400; // Longest voice datagram, the sender's id included.
     public static final int VOICE_HEADER = 8; // Roster revision and frame number, ahead of the audio.
 

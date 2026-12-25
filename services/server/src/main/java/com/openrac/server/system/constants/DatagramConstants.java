@@ -12,6 +12,7 @@ public class DatagramConstants {
 
     public static final long BIND_LIFETIME_NANOS = 6_000_000_000L; // An endpoint not bound again by then is stale.
     public static final long PATH_LIFETIME_NANOS = 2_000_000_000L; // A probe echoed by then proves the downlink.
+    public static final long TRY_LIFETIME_NANOS = 10_000_000_000L; // Repeated movement still tries a path proven that lately.
     public static final long BIND_INTERVAL_NANOS = 100_000_000L;
     public static final long PROBE_INTERVAL_NANOS = 100_000_000L;
 

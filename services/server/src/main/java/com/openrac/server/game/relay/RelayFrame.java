@@ -20,6 +20,11 @@ import java.util.Set;
  */
 
 public final class RelayFrame {
+    /* Events that also travel beside the movement, as a lost TCP segment would hold them back. The
+       receiving game takes the first of the two. */
+    private static final Set<RoomChannel> copiedChannels = Set.of(RoomChannel.PLAYER_STATE_CHANGE, RoomChannel.DAMAGE_EVENT,
+            RoomChannel.VEHICLE_UPDATE, RoomChannel.HIT_CLAIM, RoomChannel.WEAPON_FIRE, RoomChannel.KNOCKBACK);
+
     // Kinds the port only ever sends from the party's host.
     private static final Set<RelayKind> hostKinds = Set.of(RelayKind.OBJECT_WIDE, RelayKind.MATCH_END_WIDE, RelayKind.ROOM_STATE);
 
@@ -30,6 +35,10 @@ public final class RelayFrame {
     private final long key; // Sender, channel and player: what a newer frame replaces.
     private final int length; // Payload bytes.
     private final boolean oversized;
+    private final boolean part;
+    private final boolean odd;
+    private final boolean full;
+    private final int number; // The movement packet's own, or -1.
     private final OutgoingPacket packet;
 
     /**
@@ -73,6 +82,16 @@ public final class RelayFrame {
         // Flags asking for reliable delivery keep even movement from being replaced.
         boolean reliableFlags = typed && payload.length > 1 && (Byte.toUnsignedInt(payload[1]) & RelayConstants.RELIABLE_SEND_FLAGS) != 0;
         int player = reliableFlags ? -1 : getPlayer(channel, payload, messageOffset);
+
+        int ordinal = messageOffset + RelayConstants.STREAM_ORDINAL_OFFSET;
+
+        boolean stream = channel == RoomChannel.PLAYER_STATE_STREAM && payload.length > ordinal;
+        int flags = stream ? payload[ordinal] : 0;
+
+        part = stream && (flags & RelayConstants.STREAM_VIEW_MASK) == RelayConstants.STREAM_PART;
+        odd = part && (flags & RelayConstants.STREAM_ODD_MASK) != 0;
+        full = (flags & RelayConstants.STREAM_FULL) != 0;
+        number = stream ? Byte.toUnsignedInt(payload[messageOffset + RelayConstants.STREAM_NUMBER_OFFSET]) : -1;
 
         // Without a kind nothing is known about the frame.
         if (kind == null) delivery = Delivery.UNKNOWN;
@@ -159,6 +178,55 @@ public final class RelayFrame {
 
     public RoomChannel getChannel() {
         return channel;
+    }
+
+    /**
+     * @return Whether this is a player's movement, which a newer one replaces.
+     */
+
+    public boolean isMovement() {
+        return channel == RoomChannel.PLAYER_STATE_STREAM && isReplaceable();
+    }
+
+    /**
+     * @return Whether this has only the first ticks of a movement packet, which comes whole later.
+     */
+
+    public boolean isPart() {
+        return part;
+    }
+
+    /**
+     * @return Whether this part only saves a tick of waiting. One with a state is needed.
+     */
+
+    public boolean isSpare() {
+        return odd && !full;
+    }
+
+    /**
+     * @param newer A later frame of the same sender.
+     * @return Whether that one has all this one has: more ticks of the same movement packet.
+     */
+
+    boolean isReplacedBy(RelayFrame newer) {
+        return part && !full && newer.number == number && newer.key == key;
+    }
+
+    /**
+     * @return Whether it goes out as a RELAY_STATE packet, whose stamp tells what was lost.
+     */
+
+    boolean isStamped() {
+        return !(packet instanceof RelayPacket);
+    }
+
+    /**
+     * @return Whether this event may also travel beside the movement.
+     */
+
+    public boolean isCopied() {
+        return channel != null && copiedChannels.contains(channel);
     }
 
     /**

@@ -8,8 +8,11 @@ import com.openrac.common.net.packets.Opcodes;
 import com.openrac.common.net.packets.Packets;
 import com.openrac.common.net.packets.model.InputBuffer;
 import com.openrac.common.net.packets.model.hello.DiscRegion;
+import com.openrac.common.net.packets.model.relay.RoomChannel;
 import com.openrac.common.net.packets.out.DataPacket;
 import com.openrac.common.net.packets.out.HelloPacket;
+import com.openrac.common.net.packets.out.RelayPacket;
+import com.openrac.common.system.constants.NetworkConstants;
 import com.openrac.common.utils.Clock;
 import com.openrac.common.utils.auth.ServerKeys;
 import com.openrac.common.utils.auth.TestKeys;
@@ -17,6 +20,7 @@ import com.openrac.server.Client;
 import com.openrac.server.ClientTestCase;
 import com.openrac.server.PartyRequests;
 import com.openrac.server.game.chat.PlayerCard;
+import com.openrac.server.game.relay.RelayPayloads;
 import com.openrac.server.game.maps.CustomMap;
 import com.openrac.server.game.maps.MapFiles;
 import com.openrac.server.game.session.Session;
@@ -100,6 +104,56 @@ class ResumeControllerTests extends ClientTestCase {
             Assertions.assertEquals(original.id, lobby.id);
             lobby.receive(Packets.SECURE_UDP);
             lobby.receive(Packets.ROOMS);
+        } finally {
+            ServerKeys.install(null);
+        }
+    }
+
+    @Test
+    @DisplayName("A client that counts gets the lasting events its old connection lost, in order")
+    void testReplay() throws Exception {
+        ServerKeys.install(TestKeys.create());
+        try {
+            Client original = connectSecure();
+            Session owner = SessionController.get(original.id);
+            owner.identify("Player", "a".repeat(64), "b".repeat(64), 23);
+            owner.setCard(new PlayerCard(1, "", 0, "1", "abc", false, "none", true));
+            Client peer = connect("Clank");
+            Session other = SessionController.get(peer.id);
+            PartyController.create(owner, "Room", "game-1", 1, 8);
+            String room = owner.getParty().getCode();
+            original.receiveParty(Opcodes.Party.INFO);
+            other.setParty(owner.getParty());
+            owner.getParty().add(other);
+            owner.getParty().admit(other);
+            original.channel.outboundMessages().clear();
+
+            relay(peer, RoomChannel.UNIT_MESSAGE, 1);
+            relay(peer, RoomChannel.UNIT_MESSAGE, 2);
+            relay(original, RoomChannel.UNIT_MESSAGE, 7);
+            Assertions.assertEquals(List.of(1, 2), tags(original.receiveRelays()));
+
+            original.channel.close();
+            relay(peer, RoomChannel.WEAPON_FIRE, 3);
+            relay(peer, RoomChannel.UNIT_MESSAGE, 4);
+            relay(peer, RoomChannel.DAMAGE_EVENT, 5);
+
+            // The second frame never arrived, so the client counted one.
+            Client fresh = connectSecure();
+            fresh.send(PartyRequests.resume(room, original.id, original.resumeToken, 1));
+
+            InputBuffer offer = fresh.readGreeting();
+            offer.readString();
+            Assertions.assertEquals(original.id, fresh.id);
+            Assertions.assertEquals(1, offer.readInt());
+
+            fresh.receive(Packets.SECURE_UDP);
+            fresh.receiveParty(Opcodes.Party.INFO);
+            fresh.receiveParty(Opcodes.Party.SLOTS);
+            fresh.receive(Packets.ROSTER);
+            fresh.receiveParty(Opcodes.Party.ROLES);
+            relay(peer, RoomChannel.UNIT_MESSAGE, 6);
+            Assertions.assertEquals(List.of(2, 4, 5, 6), tags(fresh.receiveRelays()));
         } finally {
             ServerKeys.install(null);
         }
@@ -255,5 +309,25 @@ class ResumeControllerTests extends ClientTestCase {
         Assertions.assertEquals(123, offer.readUnsignedByte());
         Assertions.assertEquals(0, offer.size());
         return client;
+    }
+
+    /**
+     * Sends an event to every other member.
+     * @param sender The member that sends it.
+     * @param channel Its channel.
+     * @param tag A byte that tells events apart.
+     */
+
+    private static void relay(Client sender, RoomChannel channel, int tag) {
+        sender.send(new RelayPacket(NetworkConstants.BROADCAST, RelayPayloads.createRoom(channel, tag)));
+    }
+
+    /**
+     * @param payloads Relay payloads.
+     * @return Their tags.
+     */
+
+    private static List<Integer> tags(List<byte[]> payloads) {
+        return payloads.stream().map(payload -> (int) payload[4]).toList();
     }
 }

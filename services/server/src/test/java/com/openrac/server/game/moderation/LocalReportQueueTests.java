@@ -30,6 +30,9 @@ class LocalReportQueueTests {
 
         Assertions.assertTrue(trust.isQuickOnly(Players.PLAYER_KEY));
         for (int i = 0; i < 3; ++i) trust.recordMatch(Set.of("k:" + Players.PLAYER_KEY), Set.of());
+        trust.flush();
+        trust.flush();
+        Assertions.assertEquals(3, trust.getRecord("k:" + Players.PLAYER_KEY).matches());
         Assertions.assertFalse(trust.isQuickOnly(Players.PLAYER_KEY));
         Session actor = Players.create("Head", Players.OWNER_KEY);
         AuditEntry audit = AuditLog.createEntry(actor, "REVIEW", Players.PLAYER_KEY, 0, "Dismissed");

@@ -35,7 +35,7 @@ public class IncomingRelayPacket extends IncomingPacket {
         Session session = connection.getSession();
 
         // A superseded connection must not relay for the session.
-        if (!session.isOn(connection.getChannel())) return;
+        if (stamped ? !session.isOn(connection.getChannel()) : !session.getRelay().receive(connection.getChannel())) return;
 
         // Stamped movement may switch between this connection and datagrams.
         if (stamped) RelayController.relayState(connection, session, session.getDatagrams().getSecure(), payload, System.nanoTime());
