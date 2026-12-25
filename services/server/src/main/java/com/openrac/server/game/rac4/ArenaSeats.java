@@ -36,6 +36,7 @@ final class ArenaSeats {
 
         Arrays.fill(teams, MessageConstants.NO_TEAM);
 
+        // Only the other half has slots past the tenth.
         for (int slot = 0; slot < (wide == null ? Rac4Constants.OWN_SLOTS : MessageConstants.MAX_CLIENTS); slot++) {
             SeatRow row = SeatRow.of(message, wide, slot);
             int client = row.getClient();

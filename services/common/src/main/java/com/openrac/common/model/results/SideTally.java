@@ -49,6 +49,7 @@ final class SideTally {
         boolean tied = false;
 
         for (int side : points.keySet()) {
+            // The first side leads until another one beats it.
             int order = leader == ResultConstants.NOBODY ? 1 : Integer.compare(points.get(side), points.get(leader));
 
             // Fewer deaths decide between equal points.
@@ -56,6 +57,7 @@ final class SideTally {
 
             // A tie lasts until somebody beats both.
             if (order > 0) leader = side;
+            // A side that lies behind changes nothing.
             if (order >= 0) tied = order == 0;
         }
 

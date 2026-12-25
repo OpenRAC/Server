@@ -134,6 +134,7 @@ final class MatchValidator {
         // Deadlocked has as many as players in its own rooms.
         if (match.game() == OnlineGame.DEADLOCKED) return ResultConstants.DEADLOCKED_TEAMS;
 
+        // Alone, each of eight players is a side.
         return isTeamMode() ? ResultConstants.TEAMS : ResultConstants.DEATHMATCH_TEAMS;
     }
 

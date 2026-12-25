@@ -112,6 +112,7 @@ public final class GameNames {
     private static String joinNames(Map<String, Map<Integer, String>> tables, int id) {
         String names = tables.values().stream().filter(table -> table.containsKey(id)).map(table -> table.get(id)).distinct().collect(Collectors.joining(" / "));
 
+        // A newer game can have numbers nobody named yet.
         return names.isEmpty() ? describeUnknown(id) : names;
     }
 

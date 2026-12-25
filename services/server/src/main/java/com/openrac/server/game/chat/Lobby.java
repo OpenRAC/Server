@@ -40,6 +40,7 @@ public final class Lobby {
         // Everybody goes back to where they were.
         if (!own.isFull()) return own;
 
+        // Else the first with a free place.
         for (LobbyRoom room : rooms) if (!room.isFull()) return room;
 
         return null;

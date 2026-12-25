@@ -67,6 +67,7 @@ public final class MatchRules {
         // The game checks the blue team first.
         if (match.blue() >= match.limit()) return 0;
 
+        // Nobody wins while both are short of it.
         return match.red() >= match.limit() ? 1 : ResultConstants.NOBODY;
     }
 }

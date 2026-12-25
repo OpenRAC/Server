@@ -41,10 +41,12 @@ record HostRules(byte[] bytes) {
      */
 
     int getWord(int mode) {
+        // Alone means that the winner is a player.
         int word = isIndividual(mode) ? 0 : ResultConstants.RULE_TEAMS;
 
         // Both name the winner in another way than the score.
         if (read(Rac4Constants.SURVIVOR_RULE) != 0) word |= ResultConstants.RULE_SURVIVOR;
+        // Only Conquest has nodes, whatever the rule says elsewhere.
         if (mode == GameMode.CONQUEST.ordinal() && read(Rac4Constants.NODES_RULE) != 0) word |= ResultConstants.RULE_NODES;
 
         return word;

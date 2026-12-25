@@ -41,6 +41,7 @@ public final class PlayerNumber {
 
     public static boolean isKnown(int uid, int width) {
         int creator = getCreator(uid, width);
+        // The map's own objects have the highest number.
         int nobody = isLarge(width) ? MessageConstants.LARGE_PLAYER_MASK : MessageConstants.SHORT_PLAYER_MASK;
 
         return uid == -1 || creator < width || creator == nobody;

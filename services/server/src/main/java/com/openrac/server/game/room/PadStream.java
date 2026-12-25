@@ -47,6 +47,7 @@ public final class PadStream {
 
         int end = MessageConstants.STREAM_HEADER_BYTES + (bits + 7) / 8;
 
+        // Some packets end with a full state.
         return size == (hasState(message) ? end + MessageConstants.STREAM_STATE_BYTES : end);
     }
 

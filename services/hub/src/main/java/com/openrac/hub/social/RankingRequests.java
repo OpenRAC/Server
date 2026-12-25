@@ -64,6 +64,7 @@ final class RankingRequests {
         int count = Integer.parseInt(fields[5]);
 
         Refusal.INVALID.unless(account <= Integer.MAX_VALUE && start >= 1 && count > 0 && count <= StatsConstants.MAX_LADDER_PAGE);
+        // Clients from before Deadlocked name no game.
         RankingSource ranking = index.getRanking(fields.length == 6 ? OnlineGame.UP_YOUR_ARSENAL : OnlineGame.find(fields[6]));
         LadderBuffer answer = new LadderBuffer(LadderConstants.COLUMNS);
 

@@ -71,6 +71,7 @@ final class ArenaSettings extends SharedSettings {
      */
 
     HostRules getHostRules() {
+        // Until the host sends them the advert has them.
         return sent == null ? HostRules.of(listing.getAdvert()) : sent;
     }
 

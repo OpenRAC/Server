@@ -141,6 +141,7 @@ public final class PartySettings {
      */
 
     public void setAdvert(byte[] advert) {
+        // Without an advert only the own size limits it.
         admissionSize = advert.length == 0 ? size : switch (game) {
             case UP_YOUR_ARSENAL -> Rac3Advert.limit(advert, size);
             case DEADLOCKED -> Rac4Advert.limit(advert, size);
