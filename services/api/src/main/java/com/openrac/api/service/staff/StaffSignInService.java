@@ -19,6 +19,7 @@ import com.openrac.common.database.players.PlayerRow;
 import com.openrac.common.database.staff.StaffCredentialRow;
 import com.openrac.common.database.staff.StaffDao;
 import com.openrac.common.database.staff.TwoFactorDao;
+import com.openrac.common.database.web.WebSessionDao;
 import com.openrac.common.utils.auth.PlayerKeys;
 import com.openrac.common.utils.auth.ServerKey;
 
@@ -80,7 +81,7 @@ public final class StaffSignInService {
             // The role or password may have changed while hashing.
             if (current == null || !getFingerprint(current).equals(getFingerprint(operator))) throw ApiException.unauthorized();
 
-            return issueChallenge(current, caller, false);
+            return issueChallenge(current, caller, null);
         };
     }
 
@@ -101,7 +102,7 @@ public final class StaffSignInService {
         if (operator == null || operator.account() != account) throw ApiException.unauthorized();
 
         requireLauncher(operator, session.isLauncher());
-        return issueChallenge(operator, caller, session.isLauncher());
+        return issueChallenge(operator, caller, session.isLauncher() ? session.tokenHash() : null);
     }
 
     /**
@@ -128,6 +129,8 @@ public final class StaffSignInService {
 
             // Changing a role or password ends every sign-in under way.
             if (operator == null || !Secrets.isEqual(challenge.fingerprint(), getFingerprint(operator))) throw ApiException.unauthorized();
+            // So does ending the website session it came from.
+            if (challenge.isLauncher() && new WebSessionDao(sql).find(challenge.website(), clock.millis()) == null) throw ApiException.unauthorized();
 
             SessionTokenResponse session = checkCode(sql, operator, challenge, request.code(), enrolling);
             limiter.forgive(account);
@@ -181,14 +184,14 @@ public final class StaffSignInService {
     /**
      * @param operator An operator who proved the first factor.
      * @param caller Who asks.
-     * @param launcher Whether the launcher's key signed for it.
+     * @param website The hashed token of the launcher's website session, or null after a password.
      * @return The challenge, with a new authenticator's seed when there is none yet.
      */
 
-    private ChallengeResponse issueChallenge(StaffCredentialRow operator, SignInCaller caller, boolean launcher) {
+    private ChallengeResponse issueChallenge(StaffCredentialRow operator, SignInCaller caller, String website) {
         String token = Secrets.createToken();
         byte[] seed = operator.sealedSeed() == null ? Secrets.createBytes(AuthConstants.SEED_BYTES) : null;
-        challenges.put(PlayerKeys.hash(token), new Challenge(operator.name(), getFingerprint(operator), caller.ip(), launcher, seed), clock.millis());
+        challenges.put(PlayerKeys.hash(token), new Challenge(operator.name(), getFingerprint(operator), caller.ip(), website, seed), clock.millis());
         if (seed == null) return new ChallengeResponse("totp_required", token, null);
 
         return new ChallengeResponse("totp_setup_required", token, AuthenticatorCodes.createSetupUri(operator.name(), seed));
@@ -214,7 +217,7 @@ public final class StaffSignInService {
             byte[] seed = seeds.open(operator.account(), operator.sealedSeed());
             new TwoFactorDao(sql).updateStep(operator.account(), findStep(seed, code, operator.lastStep()));
         }
-        return sessions.start(sql, operator.account(), challenge.launcher(), List.of());
+        return sessions.start(sql, operator.account(), challenge.isLauncher(), List.of());
     }
 
     /**
@@ -235,7 +238,7 @@ public final class StaffSignInService {
             factors.insertRecoveryCode(operator.account(), PlayerKeys.hash(recoveryCode));
             recoveryCodes.add(recoveryCode);
         }
-        return sessions.start(sql, operator.account(), challenge.launcher(), recoveryCodes);
+        return sessions.start(sql, operator.account(), challenge.isLauncher(), recoveryCodes);
     }
 
     /**
@@ -285,9 +288,17 @@ public final class StaffSignInService {
      * @param username The operator's name.
      * @param fingerprint Its credentials when the first factor passed.
      * @param ip Where the sign-in began.
-     * @param launcher Whether the launcher's key signed for it.
+     * @param website The hashed token of the launcher's website session, or null after a password.
      * @param seed The new authenticator's seed, or null when one is enrolled.
      */
 
-    private record Challenge(String username, String fingerprint, String ip, boolean launcher, byte[] seed) {}
+    private record Challenge(String username, String fingerprint, String ip, String website, byte[] seed) {
+        /**
+         * @return Whether the launcher's key signed for it.
+         */
+
+        boolean isLauncher() {
+            return website != null;
+        }
+    }
 }

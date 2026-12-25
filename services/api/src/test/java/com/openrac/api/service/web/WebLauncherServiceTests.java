@@ -12,16 +12,20 @@ import com.openrac.api.WebTestBase;
 import com.openrac.api.model.auth.Role;
 import com.openrac.api.utils.auth.AuthenticatorCodes;
 import com.openrac.api.utils.auth.Secrets;
+import com.openrac.common.database.identity.IdentitySessions;
 import com.openrac.common.database.staff.StaffDao;
 import com.openrac.common.net.packets.model.web.WebOperation;
 import com.openrac.common.net.packets.model.web.WebRequest;
 import com.openrac.common.utils.auth.PlayerKeys;
+import com.openrac.common.utils.auth.TestKeys;
 import com.openrac.common.utils.auth.WebNetwork;
 
 import java.net.InetAddress;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -112,6 +116,57 @@ class WebLauncherServiceTests extends WebTestBase {
     }
 
     @Test
+    @DisplayName("Removing a device or recovering the account ends its website and staff sessions, linking one does not")
+    void testRemovedDevice() throws GeneralSecurityException {
+        register("Clank");
+        String other = bearer;
+        register("Nick");
+        long id = accounts.getAccounts().find("Nick").id();
+        StaffGrants.grant(storage, id, Role.OWNER);
+        bindNick();
+        signInByLauncher();
+        String website = bearer;
+        String staff = createStaffSession(id, true);
+        JsonObject begun = post("/auth/web", Map.of());
+        TestIdentity identity = TestIdentity.nick();
+        TestKeys second = TestKeys.create();
+
+        identity.link(directory, second, 3, now);
+        get("me");
+        bearer = staff;
+        get("/auth/me");
+
+        identity.revoke(directory, second.publicKey(), 4, now);
+        request(401, "GET", "/auth/me", null);
+        request(401, "POST", "/auth/totp/setup", createSetup(begun));
+        bearer = website;
+        request(401, "GET", "me", null);
+
+        signInByLauncher();
+        get("me");
+        identity.recover(directory, second.publicKey(), 5, now);
+        request(401, "GET", "me", null);
+        bearer = other;
+        get("me");
+    }
+
+    @Test
+    @DisplayName("Only entries that take a device away end sessions")
+    void testRemovalEntries() {
+        register("Nick");
+        long id = accounts.getAccounts().find("Nick").id();
+        IdentitySessions sessions = new IdentitySessions(storage.getSql());
+        String entry = "openrac-log-v1:9:previous:1:" + id + ":openrac-id-v1:root:9:%s:author:value:0:signature:signature";
+
+        for (String action : List.of("start", "claim", "migrate", "link", "pending", "cancel", "remove")) sessions.follow(entry.formatted(action));
+
+        sessions.follow(entry.formatted("replace").replace(":1:" + id + ":", ":1:" + (id + 1) + ":"));
+        get("me");
+        sessions.follow(entry.formatted("replace"));
+        request(401, "GET", "me", null);
+    }
+
+    @Test
     @DisplayName("A full approval table drops the earliest code and retains its neighbours")
     void testApprovalCapacity() {
         String digest = PlayerKeys.hash("network");
@@ -174,20 +229,5 @@ class WebLauncherServiceTests extends WebTestBase {
     private static Map<String, String> createSetup(JsonObject challenge) {
         String code = AuthenticatorCodes.create(TestApi.readSeed(challenge), System.currentTimeMillis() / 30000);
         return Map.of("challenge", challenge.get("challenge").getAsString(), "code", code);
-    }
-
-    /**
-     * Signs this browser in with Nick's key.
-     */
-
-    private void signInByLauncher() {
-        JsonObject start = post("login/launcher", Map.of());
-        TestIdentity identity = TestIdentity.nick();
-        String ask = "web:" + start.get("code").getAsString();
-        String fields = ":" + identity.getRoot() + ":" + identity.device().publicKey();
-        String signature = identity.device().sign((directory.request(ask, "", now) + fields).getBytes(StandardCharsets.UTF_8));
-        directory.request(ask + fields + ":" + signature, "", now);
-        bearer = "Bearer " + start.get("pollToken").getAsString();
-        bearer = "Bearer " + get("login/launcher/" + start.get("id").getAsString()).get("token").getAsString();
     }
 }

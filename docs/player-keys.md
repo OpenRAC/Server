@@ -116,7 +116,8 @@ Unmigrated names stay reserved. Existing legacy collisions need operator review.
 A linked device can `link` another device with a current code, `revoke` another
 device, `claim` a name, `delete` the account or `cancel` a pending recovery.
 The device limit is 16. The old name stays reserved for 30 days on a rename
-or deletion. The owner may undo a rename once during its 30-day interval.
+or deletion. `revoke`, `recover` and a finished delayed recovery end every website and
+staff session of the account. The owner may undo a rename once during its 30-day interval.
 An administrator in `NAMES_ADMINS` can sign `remove` with a public hex-encoded
 reason of 1 to 128 printable characters. This forces a rename and preserves
 the account. Reserve old moderator keys for historical verification.

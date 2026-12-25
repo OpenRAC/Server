@@ -212,7 +212,8 @@ password to `POST /v1/auth/login`. Existing admin credentials continue to
 work. Both paths require a second factor before any staff resource opens.
 Once the account has a linked key, only a website session signed in with the
 launcher works. A password gets `409 LAUNCHER_REQUIRED`. Linking a key ends
-staff sessions that a password opened. To recover a lost
+staff sessions that a password opened. Removing a device or recovering the
+account ends all of them. To recover a lost
 launcher, use the [recovery key](player-keys.md#launcher-requests).
 Keep player and staff tokens in separate server-side sessions.
 

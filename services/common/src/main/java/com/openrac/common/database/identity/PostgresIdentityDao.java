@@ -49,6 +49,7 @@ public final class PostgresIdentityDao implements IdentityDao {
             if (identity.deleted()) requireNoRole(transaction, identity.accountId());
 
             insertEntry(transaction, sequence, entry);
+            new IdentitySessions(transaction).follow(entry);
 
             // Unnamed devices have no session or stats to bind.
             if (identity.accountId() != 0) bindAccount(transaction, identity);

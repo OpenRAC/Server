@@ -9,6 +9,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import com.openrac.api.StaffGrants;
+import com.openrac.api.TestIdentity;
 import com.openrac.api.WebTestBase;
 import com.openrac.api.database.Storage;
 import com.openrac.api.model.auth.Role;
@@ -115,6 +116,43 @@ class WebDatabaseTests extends WebTestBase {
         Assertions.assertEquals("Clank", standings.get(0).getAsJsonObject().get("name").getAsString());
         Assertions.assertEquals(100, standings.get(0).getAsJsonObject().get("points").getAsInt());
         Assertions.assertEquals(duel, get("me/matches").getAsJsonArray("items").get(0).getAsJsonObject().get("id").getAsString());
+    }
+
+    @Test
+    @DisplayName("On PostgreSQL the hub ends the sessions of an account that lost a device")
+    void testRemovedDevice() throws Exception {
+        register("Nick");
+        long nick = store.getAccounts().find("Nick").id();
+        StaffGrants.grant(storage, nick, Role.VIEWER);
+        bindNick();
+        signInByLauncher();
+        createStaffSession(nick, true);
+        TestIdentity identity = TestIdentity.nick();
+        TestKeys second = TestKeys.create();
+
+        identity.link(directory, second, 3, now);
+        Assertions.assertEquals(1, countSessions("admin_sessions"));
+        get("me");
+
+        identity.revoke(directory, second.publicKey(), 4, now);
+        Assertions.assertEquals(0, countSessions("admin_sessions"));
+        Assertions.assertEquals(0, countSessions("web_sessions"));
+        request(401, "GET", "me", null);
+
+        signInByLauncher();
+        createStaffSession(nick, true);
+        identity.recover(directory, second.publicKey(), 5, now);
+        Assertions.assertEquals(0, countSessions("admin_sessions"));
+        Assertions.assertEquals(0, countSessions("web_sessions"));
+    }
+
+    /**
+     * @param table A table of sessions.
+     * @return How many it holds.
+     */
+
+    private int countSessions(String table) {
+        return sql.queryOne("SELECT count(*) FROM " + table, row -> row.getInt(1));
     }
 
     /**

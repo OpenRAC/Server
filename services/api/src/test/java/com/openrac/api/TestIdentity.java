@@ -105,6 +105,59 @@ public record TestIdentity(String start, String reservation, String migration, S
     }
 
     /**
+     * Approves another device, which asks for it first.
+     * @param directory The name directory.
+     * @param other The new device.
+     * @param version The revision this makes.
+     * @param now The time in seconds.
+     */
+
+    public void link(Directory directory, ServerKey other, long version, long now) {
+        String body = other.publicKey() + ":" + now;
+        directory.request("pair:" + body + ":" + other.sign(("openrac-pair-v1:" + body).getBytes(StandardCharsets.UTF_8)), "", now);
+        change(directory, device, "link", other.publicKey(), version, now);
+    }
+
+    /**
+     * Removes another device.
+     * @param directory The name directory.
+     * @param other The device's key.
+     * @param version The revision this makes.
+     * @param now The time in seconds.
+     */
+
+    public void revoke(Directory directory, String other, long version, long now) {
+        change(directory, device, "revoke", other, version, now);
+    }
+
+    /**
+     * Replaces every device with the paper key.
+     * @param directory The name directory.
+     * @param other The new device's key.
+     * @param version The revision this makes.
+     * @param now The time in seconds.
+     * @throws GeneralSecurityException If the paper key cannot be made.
+     */
+
+    public void recover(Directory directory, String other, long version, long now) throws GeneralSecurityException {
+        change(directory, TestKeys.fixture(1, getRoot()), "recover", other, version, now);
+    }
+
+    /**
+     * @param directory The name directory.
+     * @param author The key that signs.
+     * @param action What it does.
+     * @param value The device it names.
+     * @param version The revision this makes.
+     * @param now The time in seconds.
+     */
+
+    private void change(Directory directory, ServerKey author, String action, String value, long version, long now) {
+        String body = String.join(":", "openrac-id-v1", getRoot(), Long.toString(version), action, author.publicKey(), value, "0");
+        directory.request("apply:" + TestKeys.sign(body, author), "", now);
+    }
+
+    /**
      * Founds a clan, once the name is bound.
      * @param directory The name directory.
      * @param name The clan's name and tag, separated by a comma.

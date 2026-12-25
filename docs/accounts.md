@@ -50,7 +50,9 @@ Name, pair and address windows each have 20,000 slots. The API keeps
 
 Website sessions expire after 30 days. The API stores token digests and
 returns separate ids for ending sessions. Changing or resetting a password
-ends all previous website and staff sessions. Changing a password, replacing
+ends all previous website and staff sessions. So does removing a device or
+recovering the account, since the lost device may have opened them.
+Changing a password, replacing
 codes or deleting an account needs the current password or a launcher
 sign-in less than five minutes old.
 
