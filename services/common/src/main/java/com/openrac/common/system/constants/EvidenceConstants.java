@@ -22,8 +22,10 @@ public class EvidenceConstants {
     public static final int MAX_ROWS = 61;
     public static final int MAX_AGE_MS = 60_000;
     public static final int MAX_MASK = 63; // One bit per check.
-    public static final int MAX_WEAPON = 15;
+    public static final int MAX_WEAPON = 15; // In Up Your Arsenal, as the next.
     public static final int MAX_VEHICLE = 3;
+    public static final int DEADLOCKED_MAX_WEAPON = 19;
+    public static final int DEADLOCKED_MAX_VEHICLE = 4;
     public static final int UNKNOWN_VEHICLE = 255;
 
     // Where a row holds what is checked.

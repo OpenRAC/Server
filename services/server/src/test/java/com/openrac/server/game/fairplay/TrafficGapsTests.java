@@ -6,6 +6,8 @@ import org.junit.jupiter.api.Test;
 
 import com.openrac.common.model.fairplay.Evidence;
 import com.openrac.common.model.fairplay.Trust;
+import com.openrac.common.model.games.OnlineGame;
+import com.openrac.common.system.constants.EvidenceConstants;
 
 import java.nio.ByteBuffer;
 
@@ -64,14 +66,39 @@ class TrafficGapsTests {
         ByteBuffer wire = ByteBuffer.wrap(bytes);
         for (int i = 0; i < 61; i++) wire.putShort(i * 20, (short) (60000 - 1000 * i));
         bytes[bytes.length - 7] = 12;
-        Assertions.assertTrue(Evidence.isValid(12, bytes));
-        Assertions.assertFalse(Evidence.isValid(4, bytes));
-        Assertions.assertFalse(Evidence.isValid(12, new byte[62 * 20]));
+        Assertions.assertTrue(Evidence.isValid(OnlineGame.UP_YOUR_ARSENAL, 12, bytes));
+        Assertions.assertFalse(Evidence.isValid(OnlineGame.UP_YOUR_ARSENAL, 4, bytes));
+        Assertions.assertFalse(Evidence.isValid(OnlineGame.UP_YOUR_ARSENAL, 12, new byte[62 * 20]));
         wire.putShort(0, (short) 60001);
-        Assertions.assertFalse(Evidence.isValid(12, bytes));
+        Assertions.assertFalse(Evidence.isValid(OnlineGame.UP_YOUR_ARSENAL, 12, bytes));
         wire.putShort(0, (short) 59000);
-        Assertions.assertFalse(Evidence.isValid(12, bytes));
-        Assertions.assertFalse(Evidence.isValid(1, new byte[0]));
+        Assertions.assertFalse(Evidence.isValid(OnlineGame.UP_YOUR_ARSENAL, 12, bytes));
+        Assertions.assertFalse(Evidence.isValid(OnlineGame.UP_YOUR_ARSENAL, 1, new byte[0]));
+    }
+
+    @Test
+    @DisplayName("A weapon only Deadlocked has passes in its samples alone")
+    void testWeaponsOfEachGame() {
+        byte[] row = new byte[EvidenceConstants.ROW_BYTES];
+        row[EvidenceConstants.MASK_OFFSET] = 12;
+        row[EvidenceConstants.WEAPON_OFFSET] = EvidenceConstants.DEADLOCKED_MAX_WEAPON;
+
+        Assertions.assertTrue(Evidence.isValid(OnlineGame.DEADLOCKED, 12, row));
+        Assertions.assertFalse(Evidence.isValid(OnlineGame.UP_YOUR_ARSENAL, 12, row));
+
+        row[EvidenceConstants.WEAPON_OFFSET]++;
+
+        Assertions.assertFalse(Evidence.isValid(OnlineGame.DEADLOCKED, 12, row));
+    }
+
+    @Test
+    @DisplayName("A claim from the split screen's copy of an arena is of the same map")
+    void testSplitScreenArena() {
+        PlayerClaim claim = new PlayerClaim(1, 0, 61, 3, 12, 0, new byte[0]);
+
+        Assertions.assertTrue(claim.isFrom(OnlineGame.DEADLOCKED, 41, 3));
+        Assertions.assertFalse(claim.isFrom(OnlineGame.DEADLOCKED, 42, 3));
+        Assertions.assertFalse(claim.isFrom(OnlineGame.DEADLOCKED, 41, 2));
     }
 
     @Test

@@ -55,7 +55,7 @@ public record Evidence(int generation, int slot, int map, int mode, long reporte
 
     private boolean isPlausible() {
         return generation != 0 && slot >= EvidenceConstants.NO_SLOT && slot <= EvidenceConstants.LAST_SLOT
-                && Arrays.stream(OnlineGame.values()).anyMatch(game -> game.isMap(map) && game.isMode(mode))
+                && Arrays.stream(OnlineGame.values()).anyMatch(this::isFrom)
                 && samples != null && samples.length() <= 4 * ((EvidenceConstants.MAX_ROWS * EvidenceConstants.ROW_BYTES + 2) / 3);
     }
 
@@ -68,7 +68,7 @@ public record Evidence(int generation, int slot, int map, int mode, long reporte
     private boolean isClaim(String reason, int session) {
         try {
             return slot >= 0 && durationMs == 0 && reporter >= 0 && reporterSession > 0 && reporterSession != session
-                    && isValid(mask, Base64.getDecoder().decode(samples)) && reason.equals(getChecks(mask).getFirst());
+                    && hasValidSamples(Base64.getDecoder().decode(samples)) && reason.equals(getChecks(mask).getFirst());
         } catch (IllegalArgumentException exception) {
             return false;
         }
@@ -88,13 +88,32 @@ public record Evidence(int generation, int slot, int map, int mode, long reporte
     }
 
     /**
+     * @param game A game.
+     * @return Whether the evidence can be from one of its matches.
+     */
+
+    private boolean isFrom(OnlineGame game) {
+        return game.isProgram(map) && game.isMode(mode);
+    }
+
+    /**
+     * @param rows The raw samples.
+     * @return Whether they keep the layout of a game that has the map and the mode.
+     */
+
+    private boolean hasValidSamples(byte[] rows) {
+        return Arrays.stream(OnlineGame.values()).filter(this::isFrom).anyMatch(game -> isValid(game, mask, rows));
+    }
+
+    /**
      * The region checks a game's samples with this, and the hub a region's.
+     * @param game The game.
      * @param mask The failed checks.
      * @param rows The raw samples.
      * @return Whether they keep the exact layout.
      */
 
-    public static boolean isValid(int mask, byte[] rows) {
+    public static boolean isValid(OnlineGame game, int mask, byte[] rows) {
         // A frame is untrusted until its size and mask fit.
         if (mask <= 0 || mask > EvidenceConstants.MAX_MASK || rows.length < EvidenceConstants.ROW_BYTES
                 || rows.length > EvidenceConstants.MAX_ROWS * EvidenceConstants.ROW_BYTES || rows.length % EvidenceConstants.ROW_BYTES != 0) return false;
@@ -106,7 +125,7 @@ public record Evidence(int generation, int slot, int map, int mode, long reporte
             int age = Short.toUnsignedInt(data.getShort(i));
 
             // Rows run from the oldest to the newest.
-            if (age >= previous || !isValidRow(rows, i)) return false;
+            if (age >= previous || !isValidRow(game, rows, i)) return false;
 
             previous = age;
         }
@@ -116,18 +135,23 @@ public record Evidence(int generation, int slot, int map, int mode, long reporte
     }
 
     /**
+     * @param game The game.
      * @param rows The raw samples.
      * @param start Where the row starts.
      * @return Whether its weapons, vehicle and checks exist.
      */
 
-    private static boolean isValidRow(byte[] rows, int start) {
+    private static boolean isValidRow(OnlineGame game, byte[] rows, int start) {
+        boolean arsenal = game == OnlineGame.UP_YOUR_ARSENAL;
+        // Deadlocked has more of both.
+        int lastWeapon = arsenal ? EvidenceConstants.MAX_WEAPON : EvidenceConstants.DEADLOCKED_MAX_WEAPON;
+        int lastVehicle = arsenal ? EvidenceConstants.MAX_VEHICLE : EvidenceConstants.DEADLOCKED_MAX_VEHICLE;
         int vehicle = Byte.toUnsignedInt(rows[start + EvidenceConstants.VEHICLE_OFFSET]);
 
-        return Byte.toUnsignedInt(rows[start + EvidenceConstants.WEAPON_OFFSET]) <= EvidenceConstants.MAX_WEAPON
-                && (vehicle <= EvidenceConstants.MAX_VEHICLE || vehicle == EvidenceConstants.UNKNOWN_VEHICLE)
+        return Byte.toUnsignedInt(rows[start + EvidenceConstants.WEAPON_OFFSET]) <= lastWeapon
+                && (vehicle <= lastVehicle || vehicle == EvidenceConstants.UNKNOWN_VEHICLE)
                 && Byte.toUnsignedInt(rows[start + EvidenceConstants.MASK_OFFSET]) <= EvidenceConstants.MAX_MASK
-                && Byte.toUnsignedInt(rows[start + EvidenceConstants.DAMAGE_WEAPON_OFFSET]) <= EvidenceConstants.MAX_WEAPON;
+                && Byte.toUnsignedInt(rows[start + EvidenceConstants.DAMAGE_WEAPON_OFFSET]) <= lastWeapon;
     }
 
     /**

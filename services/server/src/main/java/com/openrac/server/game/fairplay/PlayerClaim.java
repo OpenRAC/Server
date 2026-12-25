@@ -1,8 +1,8 @@
 package com.openrac.server.game.fairplay;
 
+import com.openrac.common.model.games.OnlineGame;
 import com.openrac.common.net.packets.model.InputBuffer;
 import com.openrac.common.system.constants.EvidenceConstants;
-import com.openrac.server.system.constants.FairPlayConstants;
 
 /**
  * What one player reports of another: which player, where, which checks failed and the samples.
@@ -30,14 +30,14 @@ record PlayerClaim(int target, int slot, int overlay, int mode, int mask, int ro
 
     /**
      * Compares the reporter's game with the one the server runs.
+     * @param game The game of the party.
      * @param map The map the settings name.
      * @param mode The mode the settings name.
      * @return Whether both are the same game.
      */
 
-    boolean isFrom(int map, int mode) {
-        return Flags.isMultiplayerMap(overlay) && overlay % FairPlayConstants.MAPS_PER_MODE == map % FairPlayConstants.MAPS_PER_MODE
-                && this.mode == mode;
+    boolean isFrom(OnlineGame game, int map, int mode) {
+        return game.isProgramOf(overlay, map) && this.mode == mode;
     }
 
     /**

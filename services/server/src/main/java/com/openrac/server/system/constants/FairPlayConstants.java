@@ -8,11 +8,6 @@ import java.util.concurrent.TimeUnit;
  */
 
 public final class FairPlayConstants {
-    // The multiplayer maps, and the overlays loaded for them.
-    public static final int FIRST_MAP = 40;
-    public static final int LAST_MAP = 55;
-    public static final int MAPS_PER_MODE = 10; // An overlay and its map share the last digit.
-    public static final int LAST_MODE = 2;
     public static final int WHOLE_CONSOLE = -1; // In place of a slot, when no single player is meant.
 
     // Reports, after the generation.

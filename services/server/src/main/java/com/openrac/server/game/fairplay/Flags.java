@@ -1,6 +1,7 @@
 package com.openrac.server.game.fairplay;
 
 import com.openrac.common.model.fairplay.Evidence;
+import com.openrac.common.model.games.OnlineGame;
 import com.openrac.common.net.packets.Opcodes;
 import com.openrac.common.net.packets.Packets;
 import com.openrac.common.net.packets.model.InputBuffer;
@@ -86,7 +87,7 @@ public final class Flags {
 
     public void movement(Party party, Session session, int map, int mode, long now) {
         // Only a running game on a multiplayer map has a steady stream.
-        if (generation == 0 || !isMultiplayerMap(map) || session.isAway()) return;
+        if (generation == 0 || !OnlineGame.get(party.getFamily()).isMap(map) || session.isAway()) return;
 
         long gap = traffic.movement(session.getId(), now);
 
@@ -108,7 +109,7 @@ public final class Flags {
 
     public void receive(Party party, Session sender, int map, int mode, int opcode, InputBuffer body, long now) {
         // The sender must play the game the report names.
-        if (!isPlaying(party, sender) || !isGame(map, mode) || body.size() < Integer.BYTES || body.readInt() != generation) {
+        if (!isPlaying(party, sender) || !isGame(party, map, mode) || body.size() < Integer.BYTES || body.readInt() != generation) {
             drop(sender, FairPlayConstants.WHOLE_CONSOLE, "generation");
             return;
         }
@@ -171,7 +172,7 @@ public final class Flags {
         Session subject = findMember(party, claim.target());
 
         // Both must play in this game and see each other.
-        if (subject == null || !isWitness(party, sender, subject, claim.slot()) || !claim.isFrom(map, mode)) {
+        if (subject == null || !isWitness(party, sender, subject, claim.slot()) || !claim.isFrom(OnlineGame.get(party.getFamily()), map, mode)) {
             drop(sender, claim.slot(), "audience");
             return;
         }
@@ -183,7 +184,7 @@ public final class Flags {
         }
 
         // The samples must back the checks they name.
-        if (!Evidence.isValid(claim.mask(), claim.samples())) {
+        if (!Evidence.isValid(OnlineGame.get(party.getFamily()), claim.mask(), claim.samples())) {
             drop(sender, claim.slot(), "evidence");
             return;
         }
@@ -307,22 +308,16 @@ public final class Flags {
     }
 
     /**
+     * @param party The party, of a game whose frames the server reads.
      * @param map The map the settings name.
      * @param mode The mode the settings name.
-     * @return Whether both belong to a multiplayer game.
+     * @return Whether both belong to its game.
      */
 
-    private static boolean isGame(int map, int mode) {
-        return isMultiplayerMap(map) && mode >= 0 && mode <= FairPlayConstants.LAST_MODE;
-    }
+    private static boolean isGame(Party party, int map, int mode) {
+        OnlineGame game = OnlineGame.get(party.getFamily());
 
-    /**
-     * @param map A map or overlay number.
-     * @return Whether multiplayer games are played on it.
-     */
-
-    static boolean isMultiplayerMap(int map) {
-        return map >= FairPlayConstants.FIRST_MAP && map <= FairPlayConstants.LAST_MAP;
+        return game.isMap(map) && game.isMode(mode);
     }
 
     /**
