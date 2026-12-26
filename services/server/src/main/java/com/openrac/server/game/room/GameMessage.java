@@ -69,6 +69,15 @@ public record GameMessage(RelayKind kind, ByteBuffer body) {
 
     /**
      * @param offset The body offset.
+     * @return The little endian float at the offset.
+     */
+
+    public float getFloat(int offset) {
+        return body.getFloat(offset);
+    }
+
+    /**
+     * @param offset The body offset.
      * @return The int at the offset read as big endian, as the envelope writes it.
      */
 

@@ -69,6 +69,7 @@ public final class Rac4Constants {
     public static final int SHORT_VEHICLE_BYTES = 0x12; // Without its turret.
     public static final int VEHICLE_CATEGORY = 2; // In the last byte of its id.
     public static final int MINE_KIND = 14; // A damage event of a mine, laid out differently.
+    public static final int FIRST_DAMAGE_KIND = 6; // Without the top bit.
     public static final int DAMAGE_KIND_OFFSET = 26;
     public static final int EVENT_HEADER_BYTES = 12; // Of a network object's event, before its arguments.
     public static final int KILL_WEAPONS = 26;
@@ -77,6 +78,21 @@ public final class Rac4Constants {
     public static final int FIRST_KILL_LINE = 0x58E;
     public static final int LAST_KILL_LINE = 0x59F;
     public static final int MAX_JOIN_ANSWER = 7;
+
+    // The rest of a hit claim.
+    public static final int CLAIM_WEAPON_OFFSET = 4;
+    public static final int LAST_CLAIM_WEAPON = 3; // The wrench, the Dual Vipers and the Magma Cannon.
+    public static final int CLAIM_BITS_OFFSET = 5;
+    public static final int CLAIM_BITS = 3; // It pushes, and it hits the target's vehicle.
+    public static final int CLAIM_FLAGS_OFFSET = 14;
+    public static final int CLAIM_FLAGS = 0x0081FDE1; // Those the game sets for the three weapons.
+    public static final int CLAIM_DAMAGE_OFFSET = 18;
+    public static final int CLAIM_PUSH_OFFSET = 26;
+    public static final int CLAIM_PUSH_FLOATS = 4;
+    public static final int CLAIM_PLACE_OFFSET = 42;
+    public static final int CLAIM_PLACE_FLOATS = 3;
+    public static final float CLAIM_LIMIT = 10_000; // No damage and no push is that large.
+    public static final float MAP_LENGTH = 1_024;
 
     // The host's rules, in its advert and its rules packet.
     public static final int RULES_BYTES = 0x58;
