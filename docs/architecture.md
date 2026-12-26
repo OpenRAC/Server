@@ -10,8 +10,9 @@ A network consists of clients (the games), a hub, game servers and, for the webs
   moderation and telemetry, and connects to the hub over a pinned or CA-verified TLS channel. The
   hub verifies the API's Ed25519 proof. Game servers never connect to the API.
 - **A game server** (`:server`, default port 7770, TCP and UDP) runs the lobbies and game rooms:
-  parties, adverts, relays. It links players and forwards their traffic without reading the game
-  data, and the host's game is authoritative. See [game-server.md](game-server.md).
+  parties, adverts, relays. It forwards opaque game data and checks supported relay messages
+  against the room, sender and game rules. The host's game remains authoritative for play.
+  See [game-server.md](game-server.md).
 - **A client** is a game running on OpenRAC. It reaches a hub through the launcher's server setting
   (`OPENRAC_SERVER`, host and port), by default `hub.openrac.dev:7177`.
 

@@ -804,8 +804,11 @@ keeps UDP. A reply to the current probe within 1000 ms permits
 uplink UDP for two seconds from probe transmission. The server requires its
 single-use challenge back from the same endpoint within two seconds and times
 downlink eligibility from the challenge's issue. An endpoint change clears that
-proof. Renewal of BIND alone cannot sustain movement. A failed local write or
-expired proof selects TCP 22 on that leg. The other leg and every other recipient
+proof. Renewal of BIND alone cannot sustain movement. Without repeats, a failed
+local write or expired proof selects TCP 22 on that leg. With repeats, the server
+can keep trying a previously proven path for up to ten seconds after the challenge
+while the bind stays fresh. [Unanswered movement](#repeated-movement) also travels
+over TCP. The other leg and every other recipient
 make independent decisions. Keep probing to recover. No switch affects audio
 reliability or moves reliable game events to UDP.
 
@@ -857,8 +860,8 @@ gets only generations it was told. Clients without the extension get only the cu
 
 **TCP.** Samples over TCP 22 count as handled too. When a leg's UDP path is lost, the unconfirmed
 samples go once over TCP, in order. When it is back, the next bundle has those that are still
-unconfirmed, as it may overtake them. Probes notice a lost path only after 2 seconds, so the samples
-go over TCP too when no newer ack came for 250 ms.
+unconfirmed, as it may overtake them. Samples also go over TCP when no newer ack
+has arrived for 250 ms, even if the server is still trying UDP.
 
 **Events.** Copies of some reliable events travel in the bundles too, so a lost TCP segment does not
 hold them up: channels 0, 1, 3, 14 and 15, and hit claims. The event itself goes over TCP as ever.
@@ -873,8 +876,9 @@ message). In byte 0x17 its bits 0x0C are 0x08, and the top bits tell the ticks: 
 its ack, unless the part has a full state (bit 0x01), which no other has.
 
 A part with one or three ticks and no full state is spare: it only saves a tick of waiting. It goes
-only while one way, UDP or TCP, carries the movement, in parties of up to 8, and not while the line
-is crowded. The state goes with the part of two ticks then. The server sends parts only to
+only while one way, UDP or TCP, carries the movement and the line has room. The long form
+sends spare parts in parties of up to eight players. The short form sends them for
+[wanted players](#short-movement) in parties of any size. The state goes with the part of two ticks then. The server sends parts only to
 games with repeats and takes them only as stamped movement: a part in packet 7 is refused. Fair play
 and reports count a part as movement, so one whose whole packet never follows hides nothing.
 

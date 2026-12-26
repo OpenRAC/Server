@@ -19,6 +19,11 @@ before the channel closes. The listener waits for a successful TLS handshake or 
 allowed legacy prefix before writing the frame. The refused connection cannot route
 requests and does not consume an address slot.
 
+A 24-player party can span many addresses. For a LAN sharing one public address, size
+`MAX_CONNECTIONS_PER_ADDRESS` for simultaneous consoles, open hub connections,
+map downloads and reconnects. The defaults cannot admit 24 separate game connections
+from one address.
+
 ## The game server
 
 Each connection has a rate per packet kind: a short burst, then a steady rate.
@@ -48,8 +53,10 @@ A packet over its rate is dropped and counts as a strike. A connection may run u
 
 ### Relayed frames
 
-A game sends far less than these: Up Your Arsenal's channel 9 is about 15 frames a second per
-local player, two per console at most, plus events and objects, in rooms of up to 24.
+Up Your Arsenal's channel 9 sends about 15 whole frames a second per local player,
+or up to 60 samples with parts. Two local players can send 120 samples a second from
+one console, plus events and objects. The movement budget applies to the sending
+session regardless of the number of recipients.
 
 One session shares these budgets across RELAY and both carriers of RELAY_STATE.
 Authenticated UDP never adds strikes. A movement datagram has room for 1150 bytes

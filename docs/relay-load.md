@@ -15,7 +15,8 @@ Other rate limits use stock settings. Allow at least 512 open file descriptors.
 
 The arguments are players (2, 8, 24 or 100), speakers per room (0 through 4) and
 seconds (1 through 30). The optional fourth word `voice` omits movement. The default is
-`100 2 4`. The 24-player run enables a wide test room for the benchmark process only.
+`100 2 4`. The benchmark sets the RAC3 family cap to 24 and advertises width 24 for
+the 24-player run. Smaller rooms advertise width eight.
 A 100-player run seats twelve rooms of eight and one room of four.
 
 Each client sends one 48-byte movement update to its next seat every 40 ms. Speakers
@@ -97,6 +98,9 @@ remains above the 10% goal.
 `movementLoad` plays matches the way the game does: every player sends movement and events to all
 others, with acks and repeats over UDP, reliable events over TCP and a line that can lose, delay and
 shuffle datagrams. The server runs in a process of its own, so its CPU and memory are its own.
+The tables below record earlier runs. Their scheduler delay was sampled once per batch.
+New runs measure each task when it executes and report zero delay for an empty histogram.
+Read the arrival count alongside each percentile.
 
 ```sh
 ./gradlew :api:movementLoad --args="players=24 line=2,45,15"
