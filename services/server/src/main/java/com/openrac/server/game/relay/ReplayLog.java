@@ -73,31 +73,31 @@ public final class ReplayLog {
         entries.add(entry);
         bytes += entry.getCost();
 
-        int limit = getLimit();
-
-        while (bytes > limit || entry.time() - entries.getFirst().time() > RelayConstants.REPLAY_MILLIS)
-            bytes -= entries.removeFirst().getCost();
+        trim(entry.time());
     }
 
     /**
-     * @return The bytes to keep, more when more players send some.
+     * Applies both limits even when no new frame has arrived.
+     * @param now The time in milliseconds since startup.
      */
 
-    private int getLimit() {
-        Party party = session.getParty();
-        // Outside a party only a little can come.
-        int players = party == null ? 0 : party.getPlayers();
+    private void trim(long now) {
+        int limit = getLimit();
 
-        return RelayConstants.REPLAY_PLAYER_BYTES * Math.max(players, RelayConstants.REPLAY_LEAST_PLAYERS);
+        while (!entries.isEmpty() && (bytes > limit || now - entries.getFirst().time() > RelayConstants.REPLAY_MILLIS))
+            bytes -= entries.removeFirst().getCost();
     }
 
     /**
      * Takes out everything the client did not get. The numbers go on from what it has.
      * @param count How many RELAY packets it says it received.
+     * @param now The time of the resume in milliseconds since startup.
      * @return The frames to send again, oldest first.
      */
 
-    synchronized List<RelayFrame> take(int count) {
+    synchronized List<RelayFrame> take(int count, long now) {
+        trim(now);
+
         List<RelayFrame> lost = entries.stream().filter(entry -> entry.number() > count).map(Entry::frame).toList();
 
         forget();
@@ -121,6 +121,18 @@ public final class ReplayLog {
 
     synchronized void countReceived() {
         received++;
+    }
+
+    /**
+     * @return The bytes to keep, more when more players send some.
+     */
+
+    private int getLimit() {
+        Party party = session.getParty();
+        // Outside a party only a little can come.
+        int players = party == null ? 0 : party.getPlayers();
+
+        return RelayConstants.REPLAY_PLAYER_BYTES * Math.max(players, RelayConstants.REPLAY_LEAST_PLAYERS);
     }
 
     /**

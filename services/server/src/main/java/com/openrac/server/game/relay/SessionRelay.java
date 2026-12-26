@@ -2,6 +2,7 @@ package com.openrac.server.game.relay;
 
 import io.netty.channel.Channel;
 
+import com.openrac.common.utils.Clock;
 import com.openrac.server.game.session.Session;
 
 import java.util.List;
@@ -45,7 +46,7 @@ public final class SessionRelay {
 
         // Every frame counts for the old connection or for this one.
         synchronized (log) {
-            List<RelayFrame> lost = log.take(received);
+            List<RelayFrame> lost = log.take(received, Clock.now());
 
             // Older games go on without what the old connection lost.
             if (received >= 0) lost.forEach(next::add);

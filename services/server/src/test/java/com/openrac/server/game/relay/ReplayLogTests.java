@@ -3,10 +3,12 @@ package com.openrac.server.game.relay;
 import io.netty.channel.embedded.EmbeddedChannel;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 import com.openrac.common.net.packets.model.relay.RelayKind;
 import com.openrac.common.net.packets.model.relay.RoomChannel;
+import com.openrac.common.utils.Clock;
 import com.openrac.server.game.party.Party;
 import com.openrac.server.game.session.Session;
 import com.openrac.server.system.constants.RelayConstants;
@@ -35,43 +37,14 @@ class ReplayLogTests {
         log.addMissed(shot);
         log.addMissed(unit);
 
-        Assertions.assertEquals(List.of(unit, request, unit), log.take(3));
+        Assertions.assertEquals(List.of(unit, request, unit), log.take(3, Clock.now()));
 
         // The next packet is the fourth again.
         log.addSent(shot);
         log.addSent(request);
 
-        Assertions.assertEquals(List.of(request), log.take(4));
-        Assertions.assertEquals(List.of(), log.take(4));
-    }
-
-    @Test
-    @DisplayName("Tiny frames count for more than their payload, and the newest stay")
-    void testLimit() {
-        int limit = RelayConstants.REPLAY_LEAST_PLAYERS * RelayConstants.REPLAY_PLAYER_BYTES / (RelayConstants.REPLAY_FRAME_BYTES + 1);
-        RelayFrame old = new RelayFrame(sender, new byte[] {(byte) RelayKind.REPLAY.ordinal()});
-        RelayFrame last = new RelayFrame(sender, new byte[] {(byte) RelayKind.REPLAY.ordinal()});
-
-        for (int i = 0; i < 3 * limit; i++) log.addSent(old);
-
-        log.addSent(last);
-
-        List<RelayFrame> kept = log.take(0);
-
-        Assertions.assertEquals(limit, kept.size());
-        Assertions.assertSame(last, kept.getLast());
-    }
-
-    @Test
-    @DisplayName("A full room's events are kept for as long as those of eight")
-    void testRoom() {
-        checkRoom(1);
-    }
-
-    @Test
-    @DisplayName("A second local player gets the same replay allowance")
-    void testSplitScreen() {
-        checkRoom(2);
+        Assertions.assertEquals(List.of(request), log.take(4, Clock.now()));
+        Assertions.assertEquals(List.of(), log.take(4, Clock.now()));
     }
 
     /**
@@ -93,6 +66,53 @@ class ReplayLogTests {
         Assertions.assertEquals(24, party.getPlayers());
         for (int i = 0; i < 10_000; i++) own.addMissed(event);
 
-        Assertions.assertEquals(24 * RelayConstants.REPLAY_PLAYER_BYTES / size, own.take(0).size());
+        Assertions.assertEquals(24 * RelayConstants.REPLAY_PLAYER_BYTES / size, own.take(0, Clock.now()).size());
+    }
+
+    /**
+     * Checks how much of the past survives a broken connection.
+     */
+
+    @Nested
+    @DisplayName("Replay limits")
+    class LimitTests {
+        @Test
+        @DisplayName("A quiet connection forgets old events even without newer frames")
+        void testQuiet() {
+            RelayFrame unit = new RelayFrame(sender, RelayPayloads.createRoom(RoomChannel.UNIT_MESSAGE, 3));
+
+            log.addSent(unit);
+            log.addMissed(unit);
+            Assertions.assertTrue(log.take(0, Clock.now() + RelayConstants.REPLAY_MILLIS + 1).isEmpty());
+        }
+
+        @Test
+        @DisplayName("Tiny frames count for more than their payload, and the newest stay")
+        void testLimit() {
+            int limit = RelayConstants.REPLAY_LEAST_PLAYERS * RelayConstants.REPLAY_PLAYER_BYTES / (RelayConstants.REPLAY_FRAME_BYTES + 1);
+            RelayFrame old = new RelayFrame(sender, new byte[] {(byte) RelayKind.REPLAY.ordinal()});
+            RelayFrame last = new RelayFrame(sender, new byte[] {(byte) RelayKind.REPLAY.ordinal()});
+
+            for (int i = 0; i < 3 * limit; i++) log.addSent(old);
+
+            log.addSent(last);
+
+            List<RelayFrame> kept = log.take(0, Clock.now());
+
+            Assertions.assertEquals(limit, kept.size());
+            Assertions.assertSame(last, kept.getLast());
+        }
+
+        @Test
+        @DisplayName("A full room's events are kept for as long as those of eight")
+        void testRoom() {
+            checkRoom(1);
+        }
+
+        @Test
+        @DisplayName("A second local player gets the same replay allowance")
+        void testSplitScreen() {
+            checkRoom(2);
+        }
     }
 }
