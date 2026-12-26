@@ -14,9 +14,9 @@ public final class RepeatConstants {
     public static final long UNANSWERED_NANOS = 250_000_000L; // This long without a newer ack: use TCP too.
     public static final int SPARE_MEMBERS = 8; // In a larger party a sample per tick costs too much.
 
-    // A line whose answers stay late fills up and gets less.
-    public static final long CROWDED_NANOS = 60_000_000L; // This much later than the best answer is late.
-    public static final long CROWDED_LATE_NANOS = 150_000_000L; // Late for this long means a full line.
+    // A line whose answers all stay late fills up and gets less.
+    public static final long CROWDED_NANOS = 100_000_000L; // This much later than the best answer is late.
+    public static final long CROWDED_LATE_NANOS = 1_000_000_000L; // Late for this long means a full line.
     public static final long CROWDED_FIRST_NANOS = 60_000_000_000L; // How long it gets less the first time.
     public static final long CROWDED_MOST_NANOS = 600_000_000_000L; // The longest it ever gets less.
     public static final int CROWDED_GROWTH = 4; // Each time lasts this many times the one before.

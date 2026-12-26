@@ -180,7 +180,7 @@ class RepeatQueueTests extends SessionTestCase {
             int sequence = 10 * round;
 
             // One late ack is only a spike.
-            for (long took : new long[] {50, 111, 50, 111, 111}) {
+            for (long took : new long[] {50, 151, 50, 151, 151}) {
                 queue.add(createSample(source, ++sequence, 40, now));
                 now += took * 1_000_000L;
                 queue.confirm(1, sequence, now);
@@ -188,7 +188,7 @@ class RepeatQueueTests extends SessionTestCase {
             }
 
             queue.add(createSample(source, ++sequence, 40, now));
-            now += 125_000_000L;
+            now += 900_000_000L;
             queue.confirm(1, sequence, now);
             Assertions.assertTrue(queue.isCrowded(now + pause - 1));
 
