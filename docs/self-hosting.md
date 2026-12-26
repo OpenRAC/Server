@@ -87,6 +87,9 @@ one-jar services and run them with the scripts, from the repository root:
 ./scripts/run_server.sh                  # or ./scripts/run_server.sh --port 9000
 ```
 
+Each jar carries `.env.defaults`, so it also starts alone from any folder with `java -jar`. A
+`.env.defaults` in the folder it starts from replaces the one inside, and a `.env` there overrides both.
+
 The scripts run the jars with ZGC and compact object headers. How a service shuts down is in
 [architecture.md](architecture.md#modes).
 
