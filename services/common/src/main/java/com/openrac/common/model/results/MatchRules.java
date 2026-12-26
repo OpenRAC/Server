@@ -39,6 +39,19 @@ public final class MatchRules {
     }
 
     /**
+     * @param match A match of capture the flag.
+     * @return The team that reached the capture limit, or NOBODY.
+     */
+
+    private static int findCaptureWinner(Match match) {
+        // The game checks the blue team first.
+        if (match.blue() >= match.limit()) return 0;
+
+        // Nobody wins while both are short of it.
+        return match.red() >= match.limit() ? 1 : ResultConstants.NOBODY;
+    }
+
+    /**
      * Tells whether a match can have ended as it says. func_L39_00670438 uses separate end conditions
      * for the three game modes.
      * @param match A complete match.
@@ -56,18 +69,5 @@ public final class MatchRules {
                     && match.winner() == findCaptureWinner(match);
             default -> match.winner() == decideWinner(match.mode(), match.reason(), match.blue(), match.red(), match.winner(), match.roster());
         };
-    }
-
-    /**
-     * @param match A match of capture the flag.
-     * @return The team that reached the capture limit, or NOBODY.
-     */
-
-    private static int findCaptureWinner(Match match) {
-        // The game checks the blue team first.
-        if (match.blue() >= match.limit()) return 0;
-
-        // Nobody wins while both are short of it.
-        return match.red() >= match.limit() ? 1 : ResultConstants.NOBODY;
     }
 }

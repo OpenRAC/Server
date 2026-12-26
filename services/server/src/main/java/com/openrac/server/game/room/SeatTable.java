@@ -80,6 +80,7 @@ public final class SeatTable {
     private boolean assign(int slot, Session holder, int team) {
         // An unchanged seat needs no update.
         if (holders[slot] == holder && teams[slot] == team) return false;
+
         // A new occupant does not inherit the old player's object.
         if (holders[slot] != holder) players[slot] = 0;
 
@@ -180,6 +181,7 @@ public final class SeatTable {
         for (int slot = 0; slot < holders.length; slot++) {
             // Only the member's own slots count.
             if (holders[slot] != member) continue;
+
             // A console shares a team only when all its seats agree.
             if (teams[slot] < 0 || team != MessageConstants.NO_TEAM && team != teams[slot]) return MessageConstants.NO_TEAM;
 

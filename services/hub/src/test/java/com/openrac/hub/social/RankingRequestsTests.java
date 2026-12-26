@@ -1,13 +1,13 @@
 package com.openrac.hub.social;
 
-import com.openrac.SignedResults;
-import com.openrac.common.ranking.GameRankings;
-import com.openrac.common.utils.auth.TestKeys;
-
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+
+import com.openrac.SignedResults;
+import com.openrac.common.ranking.GameRankings;
+import com.openrac.common.utils.auth.TestKeys;
 
 import java.security.GeneralSecurityException;
 import java.util.List;

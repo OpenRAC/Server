@@ -50,6 +50,7 @@ final class SeatReader {
 
             // An unset seat has no client.
             if (client == Rac3Constants.UNSET_SHORT) continue;
+
             // Seats must name clients and slots inside the party.
             if (client >= size || slot >= size) return null;
 
@@ -66,6 +67,7 @@ final class SeatReader {
 
             // A client fills only its own players' seats.
             if (++seated[client] > member.getPlayers() || locked && holder != null && holder != member) return null;
+
             // Seat values must stay inside the game's ranges.
             if (!row.isValid()) return null;
 

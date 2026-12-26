@@ -30,6 +30,7 @@ public final class Rac3Advert {
 
         // The host's range must leave room in its own party.
         if (least < 0 || least > most || most < 1 || most > MessageConstants.MAX_CLIENTS || least > ceiling) return 0;
+
         // A damaged row would show nonsense in every client's list.
         if (!hasValidGame(settings) || !hasName(advert) || !hasValidRows(advert)) return 0;
 

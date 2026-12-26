@@ -96,6 +96,7 @@ final class RoomPacketLayout {
 
         // Type 3 always carries one word.
         if (type == 3) return count == 4;
+
         // Events 5 to 8 of type 0 carry two bytes.
         if (type == 0 && event >= 5 && event <= 8) return count == 2;
 
@@ -128,6 +129,7 @@ final class RoomPacketLayout {
 
             // A set value must name a team or a skin.
             if (team >= Rac3Constants.DEATHMATCH_TEAMS && !unsetTeam || skin >= MessageConstants.SKINS && skin != Rac3Constants.UNSET_SHORT) return false;
+
             // Names are drawn up to their zero byte.
             if (!message.isTerminated(50 + MessageConstants.NAME_BYTES * i, MessageConstants.NAME_BYTES)) return false;
         }

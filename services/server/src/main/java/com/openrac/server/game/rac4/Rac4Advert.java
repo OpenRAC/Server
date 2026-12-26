@@ -44,6 +44,7 @@ public final class Rac4Advert {
 
             // The game draws up to the zero byte.
             if (letter == 0) return i > 0;
+
             // Its fonts have the plain letters alone.
             if (letter < ' ' || letter > '~') return false;
         }

@@ -43,6 +43,7 @@ final class ArenaSeats {
 
             // An unset seat has no client.
             if (client == MessageConstants.UNSET_BYTE) continue;
+
             // A small party has fewer slots than the layout.
             if (slot >= size) return null;
 

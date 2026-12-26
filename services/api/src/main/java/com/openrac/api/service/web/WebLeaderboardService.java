@@ -38,41 +38,6 @@ public final class WebLeaderboardService {
 
     /**
      * @param viewer Who reads it.
-     * @param game The game.
-     * @param board The board, one the game has.
-     * @param search Part of a name or tag, or empty.
-     * @return Every matching place, highest first. Ranks ignore the search.
-     */
-
-    public List<WebStandingResponse> getStandings(WebViewer viewer, OnlineGame game, Leaderboard board, String search) {
-        // A longer text matches no name or tag.
-        if (search.length() > WebDirectoryConstants.MAX_SEARCH_LENGTH) throw ApiException.invalid();
-
-        List<Entry> players = findPlayers(viewer, viewer.getGames().findScores(game, board.getMode(game)));
-
-        // The clan board adds up the players of the overall board.
-        List<Entry> entries = board == Leaderboard.CLANS ? findClans(viewer, players) : players;
-        return rank(entries.stream().sorted(highestFirst).toList(), search.toLowerCase(Locale.ROOT));
-    }
-
-    /**
-     * @param viewer Who reads it.
-     * @param accountId A player whose profile the reader may see.
-     * @return Its totals on every board of every game, zeros included.
-     */
-
-    public WebStatsResponse getTotals(WebViewer viewer, long accountId) {
-        Map<Leaderboard, WebScoreResponse> arsenal = findTotals(viewer, accountId, OnlineGame.UP_YOUR_ARSENAL);
-        Map<Leaderboard, WebScoreResponse> deadlocked = findTotals(viewer, accountId, OnlineGame.DEADLOCKED);
-
-        return new WebStatsResponse(arsenal.get(Leaderboard.OVERALL), arsenal.get(Leaderboard.SIEGE), arsenal.get(Leaderboard.CTF),
-                arsenal.get(Leaderboard.DEATHMATCH), new WebDeadlockedStatsResponse(deadlocked.get(Leaderboard.OVERALL), deadlocked.get(Leaderboard.CONQUEST),
-                deadlocked.get(Leaderboard.CTF), deadlocked.get(Leaderboard.DEATHMATCH), deadlocked.get(Leaderboard.KING_OF_THE_HILL),
-                deadlocked.get(Leaderboard.JUGGERNAUT)));
-    }
-
-    /**
-     * @param viewer Who reads it.
      * @param accountId A player.
      * @param game A game.
      * @return Its totals on each of the game's boards.
@@ -154,6 +119,41 @@ public final class WebLeaderboardService {
         }
 
         return standings;
+    }
+
+    /**
+     * @param viewer Who reads it.
+     * @param game The game.
+     * @param board The board, one the game has.
+     * @param search Part of a name or tag, or empty.
+     * @return Every matching place, highest first. Ranks ignore the search.
+     */
+
+    public List<WebStandingResponse> getStandings(WebViewer viewer, OnlineGame game, Leaderboard board, String search) {
+        // A longer text matches no name or tag.
+        if (search.length() > WebDirectoryConstants.MAX_SEARCH_LENGTH) throw ApiException.invalid();
+
+        List<Entry> players = findPlayers(viewer, viewer.getGames().findScores(game, board.getMode(game)));
+
+        // The clan board adds up the players of the overall board.
+        List<Entry> entries = board == Leaderboard.CLANS ? findClans(viewer, players) : players;
+        return rank(entries.stream().sorted(highestFirst).toList(), search.toLowerCase(Locale.ROOT));
+    }
+
+    /**
+     * @param viewer Who reads it.
+     * @param accountId A player whose profile the reader may see.
+     * @return Its totals on every board of every game, zeros included.
+     */
+
+    public WebStatsResponse getTotals(WebViewer viewer, long accountId) {
+        Map<Leaderboard, WebScoreResponse> arsenal = findTotals(viewer, accountId, OnlineGame.UP_YOUR_ARSENAL);
+        Map<Leaderboard, WebScoreResponse> deadlocked = findTotals(viewer, accountId, OnlineGame.DEADLOCKED);
+
+        return new WebStatsResponse(arsenal.get(Leaderboard.OVERALL), arsenal.get(Leaderboard.SIEGE), arsenal.get(Leaderboard.CTF),
+                arsenal.get(Leaderboard.DEATHMATCH), new WebDeadlockedStatsResponse(deadlocked.get(Leaderboard.OVERALL), deadlocked.get(Leaderboard.CONQUEST),
+                deadlocked.get(Leaderboard.CTF), deadlocked.get(Leaderboard.DEATHMATCH), deadlocked.get(Leaderboard.KING_OF_THE_HILL),
+                deadlocked.get(Leaderboard.JUGGERNAUT)));
     }
 
     /**

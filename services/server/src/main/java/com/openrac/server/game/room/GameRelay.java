@@ -268,6 +268,7 @@ public abstract class GameRelay extends RoomState {
 
         // Nobody publishes under another client's name.
         if (!isOwn(send)) return false;
+
         // Settings belong to the whole party, a player to its console.
         if (isPlayer(message)) return createPlayer(send);
 
@@ -315,10 +316,13 @@ public abstract class GameRelay extends RoomState {
     private boolean applySettings(GameMessage message, WideHalves waiting, int target) {
         // The revision never moves back, or an old copy would win.
         if (!settings.canFollow(message)) return false;
+
         // A custom map plays in the place of its base map.
         if (!party.getSettings().getMap().fits(settings.readMap(message))) return false;
+
         // A settings id may not reuse a player's id.
         if (seats.hasPlayer(message.getNetworkInt(0))) return false;
+
         // A wide party sends its second half first.
         if (isWide() && !(waiting.isFor(message, target) && isSameEdition(message, waiting.settings()))) return false;
 

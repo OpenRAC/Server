@@ -40,6 +40,7 @@ public final class PadStream {
 
                 // A stop bit ends the field early.
                 if (stop != 0) break;
+
                 // Three continuations signal four more literal bits.
                 if (i == 2) bits += 4;
             }

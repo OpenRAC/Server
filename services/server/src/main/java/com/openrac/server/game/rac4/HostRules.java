@@ -73,7 +73,9 @@ record HostRules(byte[] bytes) {
 
     boolean isIndividual(int mode) {
         return switch (GameMode.get(mode)) {
+            // Nodes and flags belong to teams.
             case CONQUEST, CAPTURE_THE_FLAG -> false;
+            // One hunts, everybody else is hunted.
             case JUGGERNAUT -> true;
             case DEATHMATCH, KING_OF_THE_HILL -> read(Rac4Constants.TEAMS_RULE) == 0;
         };
