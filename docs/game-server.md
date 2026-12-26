@@ -218,6 +218,9 @@ still works. A blocked player sends and receives movement over the TCP relay.
 [Repeats](protocol.md#repeated-movement) bring back what a lost datagram carried. The statistics line
 counts the samples that came again (`repeats`) and those a later datagram brought (`repaired`).
 
+On Linux several sockets can share the port (`UDP_SOCKETS`), and the system keeps each client's address on one of
+them. So the players of a room can be read by different event loops, and what they share has a lock.
+
 Movement keeps a player present. Probes and BIND do not, as the game's network thread sends them
 even while the game hangs. Loading players announce it, and send `TIME`.
 

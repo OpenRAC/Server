@@ -22,7 +22,7 @@ import java.util.concurrent.TimeUnit;
  * Finds whose datagram arrived on the one UDP socket and hands its contents on. A plain one names
  * its session and carries the token the session was given over TCP; an encrypted one proves its
  * sender by its tag. Anything else is dropped without an answer or a strike, so forged datagrams
- * can never close a real session. Everything here runs on the datagram loop.
+ * can never close a real session. Everything here runs on a datagram loop.
  */
 
 public class DatagramController {

@@ -19,7 +19,7 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * Finds a session by its id, for the datagrams that name theirs, and answers its clock. Sessions
  * are added on hello and removed on disconnect from any worker thread and looked up from the
- * datagram loop, so they sit in a concurrent map. Only a login takes this class's own monitor.
+ * datagram loops, so they sit in a concurrent map. Only a login takes this class's own monitor.
  */
 
 public class SessionController {

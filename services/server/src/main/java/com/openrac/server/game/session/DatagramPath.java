@@ -15,7 +15,7 @@ import java.util.concurrent.TimeUnit;
 
 /**
  * How datagrams reach one session: the address and token of its plain UDP, and the encrypted link
- * of a client that negotiated one. The datagram loop writes the address and spends the budget;
+ * of a client that negotiated one. A datagram loop writes the address and spends the budget;
  * other members' threads read them.
  */
 
@@ -24,7 +24,7 @@ public final class DatagramPath {
     private static final SecureRandom random = new SecureRandom();
 
     private final long token = random.nextLong(); // Proves a datagram came from this session's client.
-    private final RateLimit budget = new RateLimit(RelayConstants.DATA_BURST, RelayConstants.DATA_PER_SECOND); // Datagram loop only.
+    private final RateLimit budget = new RateLimit(RelayConstants.DATA_BURST, RelayConstants.DATA_PER_SECOND); // Guarded by its own monitor.
 
     private volatile InetSocketAddress address; // Null until a valid datagram arrives.
     private volatile long heardAt; // System.nanoTime() of the last valid datagram.
@@ -79,7 +79,10 @@ public final class DatagramPath {
      */
 
     public boolean take() {
-        return budget.take();
+        // A client that moves can reach two loops.
+        synchronized (budget) {
+            return budget.take();
+        }
     }
 
     /**

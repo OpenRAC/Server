@@ -1,6 +1,7 @@
 package com.openrac.server.net.netty.handlers;
 
 import io.netty.buffer.ByteBuf;
+import io.netty.channel.ChannelHandler.Sharable;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.SimpleChannelInboundHandler;
 import io.netty.channel.socket.DatagramPacket;
@@ -13,10 +14,11 @@ import com.openrac.server.controllers.DatagramController;
 import java.nio.BufferUnderflowException;
 
 /**
- * Handles the server's one UDP socket. It tells plain datagrams from encrypted ones and hands them
- * to the {@link DatagramController}.
+ * Handles the server's UDP sockets. It tells plain datagrams from encrypted ones and hands them to
+ * the {@link DatagramController}. It keeps nothing, so all sockets share one.
  */
 
+@Sharable
 public class DatagramHandler extends SimpleChannelInboundHandler<DatagramPacket> {
     /**
      * Checks a datagram's size and reads it, dropping any that is cut short.
@@ -51,7 +53,7 @@ public class DatagramHandler extends SimpleChannelInboundHandler<DatagramPacket>
     }
 
     /**
-     * Logs an error without closing the socket every session shares.
+     * Logs an error without closing the socket, which many sessions share.
      * @param ctx The channel handler context.
      * @param cause The exception that occurred.
      */

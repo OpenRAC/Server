@@ -8,7 +8,7 @@ import java.util.Map;
 /**
  * Limits how many players of one audience speak at once. A newcomer takes the place of whoever has
  * spoken longest without a pause, and a displaced player has to pause before it competes again.
- * Only the datagram loop touches it.
+ * The players can be on different datagram loops, so it has a lock.
  */
 
 public final class SpeakerSlots {
@@ -24,7 +24,7 @@ public final class SpeakerSlots {
      * @return True when the session may speak now.
      */
 
-    public boolean take(int id, long now) {
+    public synchronized boolean take(int id, long now) {
         int free = -1;
         int oldest = 0;
 

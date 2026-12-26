@@ -8,6 +8,7 @@ import io.netty.channel.ChannelOption;
 import io.netty.channel.EventLoopGroup;
 import io.netty.channel.MultiThreadIoEventLoopGroup;
 import io.netty.channel.nio.NioIoHandler;
+import io.netty.channel.socket.nio.NioChannelOption;
 import io.netty.channel.socket.nio.NioDatagramChannel;
 import io.netty.channel.socket.nio.NioServerSocketChannel;
 import io.netty.util.concurrent.Future;
@@ -16,8 +17,12 @@ import com.openrac.common.net.tls.ServerTls;
 import com.openrac.server.database.ModSetStore;
 import com.openrac.server.net.http.HttpChannelInitializer;
 import com.openrac.server.net.netty.handlers.DatagramHandler;
+import com.openrac.server.system.constants.DatagramConstants;
 
 import java.net.InetSocketAddress;
+import java.net.StandardSocketOptions;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * The server's listening ports: game traffic over TCP and UDP on one port, and the launcher's
@@ -32,7 +37,7 @@ public final class GameServer {
     private final ServerTls tls;
 
     private Channel gameChannel;
-    private Channel datagramChannel; // The one socket every session shares.
+    private final List<Channel> datagramChannels = new ArrayList<>(); // Every session is on one of them.
     private Channel httpChannel; // The launcher's mod sets.
 
     /**
@@ -55,13 +60,20 @@ public final class GameServer {
         gameChannel = bind(host, port, tls.secure(new GameChannelInitializer(), false));
 
         // Game state may also travel over UDP, on the same port.
-        datagramChannel = new Bootstrap()
+        Bootstrap datagrams = new Bootstrap()
                 .group(workerGroup)
                 .channel(NioDatagramChannel.class)
-                .handler(new DatagramHandler())
-                .bind(host, port)
-                .sync()
-                .channel();
+                .handler(new DatagramHandler());
+
+        // Alone, the port refuses a second server as before.
+        if (DatagramConstants.UDP_SOCKETS > 1) datagrams.option(NioChannelOption.of(StandardSocketOptions.SO_REUSEPORT), true);
+
+        datagramChannels.add(datagrams.bind(host, port).sync().channel());
+
+        // Port 0 lets the system choose, once for all of them.
+        int bound = ((InetSocketAddress) datagramChannels.getFirst().localAddress()).getPort();
+
+        while (datagramChannels.size() < DatagramConstants.UDP_SOCKETS) datagramChannels.add(datagrams.bind(host, bound).sync().channel());
     }
 
     /**
@@ -105,7 +117,7 @@ public final class GameServer {
         // A failed bind leaves no channel to close.
         if (gameChannel != null) gameChannel.close().syncUninterruptibly();
         // The same for the datagram port.
-        if (datagramChannel != null) datagramChannel.close().syncUninterruptibly();
+        for (Channel channel : datagramChannels) channel.close().syncUninterruptibly();
         // Tests start without the HTTP port.
         if (httpChannel != null) httpChannel.close().syncUninterruptibly();
     }

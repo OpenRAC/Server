@@ -229,6 +229,20 @@ waits for 120 seconds.
 | 24 | 90 | 2,147 | 755 → 0 |
 | 24 | 119 | 2,868 | 1,478 → 0 |
 
+### Several UDP sockets
+
+One thread reads the UDP port. With `UDP_SOCKETS=4` Linux spreads the players over four. All rows are
+matches of 24 with `compact=true near=8 seconds=12`, one socket → four.
+
+| Rooms | Server CPU, % | Movement that arrived, % | Movement p95, ms | Event p99, ms |
+|---:|---:|---:|---:|---:|
+| 1 | 22.8 → 26.1 | 100 → 100 | 4.6 → 4.6 | 1.9 → 1.4 |
+| 4 | 71.2 → 104.8 | 100 → 100 | 4.3 → 8.1 | 1.3 → 8.2 |
+| 8 | 157.5 → 161.5 | 95.0 → 99.8 | 83.5 → 28.4 | 49.9 → 11.2 |
+
+The last row has two runs that counted instead of three. A thread that wakes others costs more than it saves
+until one alone is full, which is why one socket is the default.
+
 ### Measured and left as it is
 
 Late repeats have 64 KiB and 160 KiB per second for all sources of a recipient. Three times as much

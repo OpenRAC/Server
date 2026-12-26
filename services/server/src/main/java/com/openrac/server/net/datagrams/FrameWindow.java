@@ -3,8 +3,8 @@ package com.openrac.server.net.datagrams;
 import com.openrac.server.system.constants.VoiceConstants;
 
 /**
- * Limits one speaker's voice frames in a sliding window, short bursts included. Only the datagram
- * loop uses it.
+ * Limits one speaker's voice frames in a sliding window, short bursts included. The link's
+ * lock guards it.
  */
 
 final class FrameWindow {

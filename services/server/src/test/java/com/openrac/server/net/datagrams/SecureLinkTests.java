@@ -1,5 +1,7 @@
 package com.openrac.server.net.datagrams;
 
+import io.netty.buffer.ByteBuf;
+import io.netty.buffer.Unpooled;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -18,6 +20,10 @@ import com.openrac.server.system.constants.RelayConstants;
 import java.net.InetSocketAddress;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
+import java.util.List;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Stream;
 
 /**
  * Checks the encrypted datagram path: its setup over TLS, its bindings and probes, and when movement
@@ -51,6 +57,31 @@ class SecureLinkTests extends SecureTestCase {
             peer.send(old);
             Assertions.assertNull(udp.readOutbound());
             peer.bind(1);
+        }
+
+        @Test
+        @DisplayName("Of two copies that reach two loops at once only one counts")
+        void testLoops() throws Exception {
+            SecurePeer peer = new SecurePeer();
+            SecureLink link = peer.session.getDatagrams().getSecure();
+
+            for (int i = 1; i <= 500; i++) {
+                byte[] wire = peer.seal(0, i, new byte[]{1});
+                AtomicInteger taken = new AtomicInteger();
+                CyclicBarrier together = new CyclicBarrier(2);
+                List<Thread> loops = Stream.generate(() -> Thread.ofPlatform().unstarted(() -> {
+                    ByteBuf datagram = Unpooled.wrappedBuffer(wire);
+                    SecureHeader header = SecureHeader.read(datagram);
+
+                    Assertions.assertDoesNotThrow(() -> together.await());
+                    // Decrypting takes both about as long.
+                    if (link.open(header, datagram, Unpooled.buffer(1))) taken.incrementAndGet();
+                })).limit(2).toList();
+
+                loops.forEach(Thread::start);
+                for (Thread loop : loops) loop.join();
+                Assertions.assertEquals(1, taken.get());
+            }
         }
 
         @Test

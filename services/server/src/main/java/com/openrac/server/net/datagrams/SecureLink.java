@@ -28,9 +28,9 @@ import java.util.function.Supplier;
 
 /**
  * One session's encrypted UDP link: its keys, the endpoint the client bound and the proof that the
- * way back to it works. The UDP loop owns the replay windows, endpoint changes and probes. State
- * sends can also come from TCP, so everything that sends or moves the endpoint takes this link's
- * own lock, which guards the outgoing nonce counters as well.
+ * way back to it works. A client that moves can reach another UDP loop, and state sends can also
+ * come from TCP. So everything but decrypting takes this link's own lock, which guards the outgoing
+ * nonce counters as well.
  */
 
 public final class SecureLink {
@@ -124,6 +124,16 @@ public final class SecureLink {
         // Only the client's own keys open it.
         if (!cipher.decrypt(header, wire, body)) return false;
 
+        return isNew(header);
+    }
+
+    /**
+     * Takes a datagram's number, once. A bind's must be the highest so far.
+     * @param header An authentic header.
+     * @return Whether the number was not seen before.
+     */
+
+    private synchronized boolean isNew(SecureHeader header) {
         ReplayWindow window = received[header.kind().ordinal()];
 
         // A late bind would move the endpoint back.
@@ -209,7 +219,7 @@ public final class SecureLink {
      * @param code The feedback code.
      */
 
-    public void sendStatus(Channel udp, long now, VoiceStatus code) {
+    public synchronized void sendStatus(Channel udp, long now, VoiceStatus code) {
         // A talking player sends dozens of frames a second.
         if (statusAt != 0 && now - statusAt < VoiceConstants.STATUS_INTERVAL_NANOS) return;
 
@@ -285,7 +295,7 @@ public final class SecureLink {
      * @return Whether the frame may be routed.
      */
 
-    public boolean takeVoice(long now) {
+    public synchronized boolean takeVoice(long now) {
         return isListening(now) && frames.take(now);
     }
 
@@ -311,7 +321,7 @@ public final class SecureLink {
      * @return Whether the client bound that address and still keeps it bound.
      */
 
-    public boolean isBoundTo(InetSocketAddress from, long now) {
+    public synchronized boolean isBoundTo(InetSocketAddress from, long now) {
         return from.equals(address) && now - boundAt < DatagramConstants.BIND_LIFETIME_NANOS;
     }
 
@@ -348,7 +358,7 @@ public final class SecureLink {
      * @return Whether the client listens to voice and its bind is still fresh.
      */
 
-    public boolean isListening(long now) {
+    public synchronized boolean isListening(long now) {
         return listening && now - boundAt < DatagramConstants.BIND_LIFETIME_NANOS;
     }
 

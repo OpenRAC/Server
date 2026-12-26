@@ -23,8 +23,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Forwards the voice of one party or public room. The audience is published whole, under the
- * party's own lock or, for a room, the membership lock; the datagram loop only reads the current
- * one and never takes either. The speaker slots belong to that loop alone.
+ * party's own lock or, for a room, the membership lock; the datagram loops only read the current
+ * one and never take either. The speaker slots have a lock of their own.
  */
 
 public final class VoiceRouter {

@@ -201,6 +201,7 @@ What these limits do is in [limits.md](limits.md).
 | `MAX_CONNECTIONS_PER_ADDRESS` | `8` hub, `16` game | both | Open connections per address, shared within one process. An explicit setting overrides both defaults |
 | `HELLO_TIMEOUT_SECONDS` | `10` | both | Seconds a connection has to say hello (or register) |
 | `UDP_TIMEOUT_SECONDS` | `15` | game server | Seconds without a valid datagram before a session's state goes back to TCP |
+| `UDP_SOCKETS` | `1` | game server | Sockets that share the UDP port, each with an event loop of its own, at most one per processor. Only on Linux, which keeps every client on one of them. More than one [pays off](relay-load.md#several-udp-sockets) with about eight full rooms of 24 |
 | `RESUME_SECONDS` | `120` | game server | Seconds a dropped player's slot waits for it |
 | `PARTY_IDLE_SECONDS` | `5` | game server | Silence that counts as a drop, for clients that come back |
 | `KEEP_ALIVE_IDLE_SECONDS` | `30` | game server | Silence after which a client that promised `TIME` (client bit 2) is dropped |

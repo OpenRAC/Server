@@ -16,7 +16,7 @@ import javax.crypto.spec.SecretKeySpec;
 
 /**
  * The two keys of one encrypted link. Each datagram's kind and number make its nonce, so a key is
- * never used twice with the same one. Decrypting belongs to the datagram loop alone. Encrypting
+ * never used twice with the same one. Decrypting shares nothing, so any loop may do it. Encrypting
  * reuses its cipher and nonce, so the owning link's lock guards it.
  */
 
