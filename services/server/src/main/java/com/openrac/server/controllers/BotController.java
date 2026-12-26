@@ -95,7 +95,7 @@ public class BotController {
             }
 
             session.getClient().setOwner(ticket.owner());
-            session.identify(chooseName(ticket.party()), "", PlayerKeys.hash(secret), 0);
+            session.identify(chooseName(ticket), "", PlayerKeys.hash(secret), 0);
             // Whoever runs the bot gave the server's password.
             session.getAccess().setUnlocked(true);
         }
@@ -183,12 +183,15 @@ public class BotController {
     }
 
     /**
-     * @param party The party a bot joins.
-     * @return The first name none of its members has.
+     * A bot is named at its login, before it joins, so bots still on their way count too.
+     * @param ticket The ticket a bot logs in with.
+     * @return The first name nobody in its party and no other bot of its owner has.
      */
 
-    private static String chooseName(Party party) {
-        List<String> taken = party.getMembers().stream().map(Session::getName).toList();
+    private static String chooseName(BotTicket ticket) {
+        Party party = ticket.party();
+        List<String> taken = SessionController.getSessions().stream()
+                .filter(session -> session.getParty() == party || session.getClient().getOwner() == ticket.owner()).map(Session::getName).toList();
 
         return BotConstants.NAMES.stream().map(name -> BotConstants.NAME_PREFIX + name).filter(name -> !taken.contains(name)).findFirst()
                 .orElse(BotConstants.NAME_PREFIX + party.getPlayers());

@@ -149,6 +149,22 @@ class BotControllerTests extends SessionTestCase {
     }
 
     @Test
+    @DisplayName("Bots that log in before the first one joins have names of their own")
+    void testNames() {
+        String firstTicket = ask(host), secondTicket = ask(host);
+        Session first = logIn(firstTicket);
+
+        // A real login follows a hello, which registers the session.
+        SessionController.add(first);
+        Session second = logIn(secondTicket);
+        SessionController.remove(first);
+
+        Assertions.assertTrue(first.getClient().isBot());
+        Assertions.assertTrue(second.getClient().isBot());
+        Assertions.assertNotEquals(first.getName(), second.getName());
+    }
+
+    @Test
     @DisplayName("A bot gives its place to a player, also in a running match")
     void testMakesRoom() {
         Session first = addBot(), second = addBot(), player = openGame(), late = openGame();
