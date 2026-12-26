@@ -141,7 +141,7 @@ public final class Engine implements AutoCloseable {
         try {
             roleSocket = new RoleSocket(new RoleManager(storage, services.getStaffServices().getMembers()));
         } catch (IOException | UnsupportedOperationException unavailable) {
-            Log.warning("Local role socket unavailable. Check the API identity directory.");
+            Log.warning("Local role socket unavailable, so scripts/admin.sh cannot reach this service: " + unavailable + ".");
         }
     }
 

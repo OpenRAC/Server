@@ -81,6 +81,7 @@ class NetworkTests {
             network = running;
             network.register("Operator", "Player", "Staff", "Subject", "Webowner", "Watcher");
             String session = network.createSession(PLAYER);
+            leaveSocket();
             network.start();
 
             checkHostCommand();
@@ -105,6 +106,15 @@ class NetworkTests {
             checkBannedSession(session);
             checkNameRemoval();
         }
+    }
+
+    /**
+     * Leaves the role socket's file behind, as a killed service does.
+     */
+
+    private void leaveSocket() throws IOException {
+        Path folder = Files.createDirectories(root.resolve("api").resolve("local"));
+        Files.createFile(folder.resolve("roles.sock"));
     }
 
     /**

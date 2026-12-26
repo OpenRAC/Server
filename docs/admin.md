@@ -193,7 +193,8 @@ Player addresses stay masked unless authorized personal-data access and
 `reveal=true` are both present. Reveals are audited. Keep private information
 out of notices, notes, reasons and game names. PostgreSQL persists staff,
 audit and recovery state across restarts. The local API socket in memory
-mode reaches only the running store.
+mode reaches only the running store. Without it the service runs as usual, but
+`scripts/admin.sh` cannot name the first owner. The log then says why.
 
 ## Signed ban lists
 

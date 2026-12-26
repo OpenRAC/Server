@@ -13,7 +13,15 @@ import java.nio.channels.ServerSocketChannel;
 import java.nio.channels.SocketChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.AclEntry;
+import java.nio.file.attribute.AclEntryFlag;
+import java.nio.file.attribute.AclEntryPermission;
+import java.nio.file.attribute.AclEntryType;
+import java.nio.file.attribute.AclFileAttributeView;
+import java.nio.file.attribute.PosixFileAttributeView;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.util.EnumSet;
+import java.util.List;
 
 /**
  * Lets the host command reach a service that keeps everything in memory. Only the service's own user
@@ -35,7 +43,9 @@ public final class RoleSocket implements AutoCloseable {
     public RoleSocket(RoleManager roles) throws IOException {
         this.roles = roles;
         Files.createDirectories(path.getParent());
-        Files.setPosixFilePermissions(path.getParent(), PosixFilePermissions.fromString(OWNER_ONLY));
+        restrict(path.getParent());
+        // A killed service leaves its socket behind, which blocks the next one.
+        Files.deleteIfExists(path);
         server = ServerSocketChannel.open(StandardProtocolFamily.UNIX);
         server.bind(UnixDomainSocketAddress.of(path));
         Thread.startVirtualThread(this::listen);
@@ -62,6 +72,29 @@ public final class RoleSocket implements AutoCloseable {
             command.write(new DataOutputStream(Channels.newOutputStream(channel)));
             return new DataInputStream(Channels.newInputStream(channel)).readUTF();
         }
+    }
+
+    /**
+     * Leaves a folder, and what is created in it, to its owner alone.
+     * @param folder The folder of the socket.
+     */
+
+    private static void restrict(Path folder) throws IOException {
+        PosixFileAttributeView posix = Files.getFileAttributeView(folder, PosixFileAttributeView.class);
+
+        // Windows has no POSIX permissions, only access lists.
+        if (posix != null) {
+            posix.setPermissions(PosixFilePermissions.fromString(OWNER_ONLY));
+            return;
+        }
+
+        AclFileAttributeView access = Files.getFileAttributeView(folder, AclFileAttributeView.class);
+
+        // Anybody who reaches the socket can name an owner.
+        if (access == null) throw new IOException("The folder cannot be restricted to its owner");
+
+        access.setAcl(List.of(AclEntry.newBuilder().setType(AclEntryType.ALLOW).setPrincipal(access.getOwner())
+                .setPermissions(EnumSet.allOf(AclEntryPermission.class)).setFlags(AclEntryFlag.FILE_INHERIT, AclEntryFlag.DIRECTORY_INHERIT).build()));
     }
 
     /**
