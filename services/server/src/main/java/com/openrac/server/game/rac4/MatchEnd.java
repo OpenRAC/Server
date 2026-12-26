@@ -73,11 +73,11 @@ final class MatchEnd {
     /**
      * @param data The packet.
      * @param offset Where the count is.
-     * @return The count.
+     * @return The count. The game keeps it signed, and a report has none below zero.
      */
 
     private static int readShort(ByteBuffer data, int offset) {
-        return Short.toUnsignedInt(data.getShort(offset));
+        return Math.max(0, data.getShort(offset));
     }
 
     /**

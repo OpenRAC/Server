@@ -50,7 +50,7 @@ final class MatchValidator {
         boolean identified = PlayerKeys.isValid(match.issuer()) && !match.issuer().equals(SignedResult.GUEST)
                 && match.id().version() == 4 && match.id().variant() == 2;
         boolean playable = match.game().isMap(match.map()) && match.game().isMode(match.mode())
-                && (!match.individual() || !isTeamMode())
+                && (!match.individual() || !isTeamMode()) && (match.individual() || match.game() != OnlineGame.DEADLOCKED || !DeadlockedRules.isAlwaysAlone(match.mode()))
                 && match.limit() >= 0 && match.limit() <= ResultConstants.MAX_LIMIT;
         boolean timed = match.start() > 0 && match.end() > match.start() && match.end() <= now + ResultConstants.CLOCK_SKEW_MS
                 && match.getDuration() <= ResultConstants.MAX_DURATION_MS;
@@ -144,7 +144,8 @@ final class MatchValidator {
      */
 
     private boolean isPlayPlausible(RosterEntry player) {
-        return player.played() >= 0 && player.played() <= match.getDuration() && player.score().isPlausible(player.played(), match.game());
+        return player.played() >= 0 && player.played() <= match.getDuration() && player.score().isPlausible(player.played(), match.game())
+                && (match.game() != OnlineGame.DEADLOCKED || DeadlockedRules.isTimePlausible(match, player.score()));
     }
 
     /**

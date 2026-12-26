@@ -33,6 +33,8 @@ public class ResultConstants {
     public static final int RULE_NODES = 4; // Conquest ends with most nodes held.
     public static final int CONQUEST_STEP = 10; // Points one step of its limit is worth.
     public static final int HILL_STEP = 30; // Seconds.
+    public static final int LEAVER_POINTS = 21; // Since his last checkpoint, which is 20 seconds old at most.
+    public static final int OBJECTIVE_SLACK = 3; // Seconds the game's clock and the server's may differ.
 
     public static final int NOBODY = -1; // The winner of a draw, or of a match without a final.
 

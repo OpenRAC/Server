@@ -3,9 +3,11 @@ package com.openrac.common.model.results;
 import com.openrac.common.net.packets.values.Participation;
 import com.openrac.common.system.constants.ResultConstants;
 
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.IntStream;
 
 /**
  * What each side of a match scored together. A side is a team, or a slot when everybody plays alone.
@@ -62,6 +64,26 @@ final class SideTally {
         }
 
         return tied ? ResultConstants.NOBODY : leader;
+    }
+
+    /**
+     * Names the best team of a deathmatch. The game compares all its teams, so one without players
+     * ties with one that scored nothing.
+     * @param teams The score of each team.
+     * @return The team with the most points, then the fewest deaths, or NOBODY for a tie.
+     */
+
+    int findLeader(List<Integer> teams) {
+        int most = Collections.max(teams);
+
+        // Nobody leads with nothing.
+        if (most <= 0) return ResultConstants.NOBODY;
+
+        List<Integer> best = IntStream.range(0, teams.size()).filter(team -> teams.get(team) == most).boxed().toList();
+        int fewest = best.stream().mapToInt(team -> deaths.getOrDefault(team, 0)).min().orElse(0);
+        List<Integer> leaders = best.stream().filter(team -> deaths.getOrDefault(team, 0) == fewest).toList();
+
+        return leaders.size() == 1 ? leaders.getFirst() : ResultConstants.NOBODY;
     }
 
     /**

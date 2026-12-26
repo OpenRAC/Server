@@ -21,8 +21,10 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
 
 /**
  * Follows one started match to its result. The host reports the scores, and the end only counts
@@ -83,24 +85,12 @@ public final class MatchTracker {
     }
 
     /**
-     * Freezes a player's seat. A session is a console, so only its first local player can own the
-     * account.
-     * @param seat The seat the settings gave it.
+     * @param seat The seat the settings gave somebody.
      * @return The seat in the result.
      */
 
     private Seat createSeat(Party.Seat seat) {
-        Attendance player = players.values().stream()
-                .filter(other -> other.getSession().getId() == seat.session())
-                .findFirst()
-                .orElseThrow();
-        Session member = player.getSession();
-        boolean ranked = seat.local() == 0 && member.getAccountId() > 0 && !member.getPlayerKey().isEmpty();
-
-        Log.debug("Result member match=" + id + " session=" + member.getId() + " client=" + player.getClient() + " slot=" + seat.slot() + ".");
-
-        return new Seat(seat.slot(), player.getClient(), seat.local(), seat.team(), ranked ? member.getAccountId() : 0,
-                ranked ? member.getPlayerKey() : SignedResult.GUEST);
+        return players.values().stream().filter(player -> player.getSession().getId() == seat.session()).findFirst().orElseThrow().createSeat(seat);
     }
 
     /**
@@ -220,8 +210,10 @@ public final class MatchTracker {
     public boolean observe(Session sender, boolean terminal, ByteBuffer data, long now) {
         // Only the present host reports, and only during the match.
         if (finished || sender != host || sender.isAway() || !findPlayer(sender).isPresent()) return false;
+
         // A report has one size for this party.
         if (data.remaining() != MatchConstants.REPORT_HEADER_BYTES + Observation.getSize(width, game)) return false;
+
         // It must name this match and the current host.
         if (!id.equals(new UUID(data.getLong(), data.getLong())) || hosts.getLast().epoch() != data.getInt()) return false;
 
@@ -233,7 +225,7 @@ public final class MatchTracker {
         Observation report = Observation.read(data, width, game);
 
         // Only the end the game told every player counts.
-        if (terminal && (!report.isEnd(game) || !report.isConfirmedBy(broadcast))) {
+        if (terminal && (!report.isEnd(game) || !report.isConfirmedBy(broadcast, getTakenSlots()))) {
             conflicting = true;
             return false;
         }
@@ -284,7 +276,7 @@ public final class MatchTracker {
         Match result = createMatch(end, now);
 
         // Nobody would accept a result that cannot have happened.
-        if (!result.isPlausible(wallStart + now - start)) return false;
+        if (!end.isWonBy(result) || !result.isPlausible(wallStart + now - start)) return false;
 
         // The host emptied the match just before its end.
         if (isLateAction(now)) {
@@ -380,6 +372,14 @@ public final class MatchTracker {
         }
 
         return true;
+    }
+
+    /**
+     * @return The slots of the players still in the match.
+     */
+
+    private Set<Integer> getTakenSlots() {
+        return roster.stream().filter(seat -> players.get(seat.client()).isPresent()).map(Seat::slot).collect(Collectors.toSet());
     }
 
     /**

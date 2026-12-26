@@ -1,6 +1,10 @@
 package com.openrac.server.game.match;
 
+import com.openrac.common.model.results.Seat;
+import com.openrac.common.model.results.SignedResult;
 import com.openrac.common.net.packets.values.Participation;
+import com.openrac.common.utils.logger.Log;
+import com.openrac.server.game.party.Party;
 import com.openrac.server.game.session.Session;
 import com.openrac.server.system.constants.MatchConstants;
 
@@ -26,6 +30,21 @@ final class Attendance {
     Attendance(Session session, int client) {
         this.session = session;
         this.client = client;
+    }
+
+    /**
+     * Freezes a player's seat. A session is a console, so only its first local player can own the
+     * account.
+     * @param seat The seat the settings gave it.
+     * @return The seat in the result.
+     */
+
+    Seat createSeat(Party.Seat seat) {
+        boolean ranked = seat.local() == 0 && session.getAccountId() > 0 && !session.getPlayerKey().isEmpty();
+
+        Log.debug("Result member session=" + session.getId() + " client=" + client + " slot=" + seat.slot() + ".");
+
+        return new Seat(seat.slot(), client, seat.local(), seat.team(), ranked ? session.getAccountId() : 0, ranked ? session.getPlayerKey() : SignedResult.GUEST);
     }
 
     /**
