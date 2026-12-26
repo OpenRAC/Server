@@ -208,6 +208,9 @@ The host lists the room with an ADVERT of five bytes. While it is broken nobody 
 | 2 | u8 | difficulty, 0 to 4 |
 | 3 | u16 | mission, as the game numbers it. The server passes it on |
 
+Whoever follows an invitation or comes back learns from the last byte of
+[SLOTS](protocol.md#party-opcodes) that the room plays the campaign.
+
 Places, players and whether the campaign started are in the row that the server writes.
 
 ### Messages

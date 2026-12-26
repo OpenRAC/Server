@@ -1,6 +1,7 @@
 package com.openrac.server.game.party;
 
 import com.openrac.common.net.packets.model.OutputBuffer;
+import com.openrac.common.system.constants.CapabilityConstants;
 import com.openrac.server.game.session.Session;
 
 import java.util.List;
@@ -60,10 +61,12 @@ public final class PartySerializer {
     /**
      * Writes each member's stable slot, which stays the member's while it is in the party.
      * @param party The party.
-     * @return The member count, each member's id and slot, then the party's size.
+     * @param reader The member it is for.
+     * @return The member count, each member's id and slot, then the party's size. Clients that know
+     * the campaign get one more byte: whether the party plays it, as an invitation does not say.
      */
 
-    public static OutputBuffer serializeSlots(Party party) {
+    public static OutputBuffer serializeSlots(Party party, Session reader) {
         OutputBuffer buffer = new OutputBuffer();
 
         buffer.writeUnsignedByte(party.getMembers().size());
@@ -76,6 +79,9 @@ public final class PartySerializer {
 
         // Newer readers learn the capacity here.
         buffer.writeUnsignedByte(party.getSize());
+
+        // Older readers get what they always got.
+        if (reader.getClient().hasExtension(CapabilityConstants.EXT_CAMPAIGN)) buffer.writeUnsignedByte(party.getSettings().isCampaign() ? 1 : 0);
 
         return buffer;
     }

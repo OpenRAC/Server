@@ -137,7 +137,7 @@ Behaviour: [game-server.md](game-server.md#parties).
 | 11 | `KICK` | client → server | member id int; from the host only (else `NOT_HOST`) |
 | 12 | `KICKED` | server → member | none; the host removed it from the party |
 | 13 | `ADVERT` | client → server | opaque bytes to the end of the frame, at most `MAX_ADVERT_LENGTH` (512); from the host only (else `NOT_HOST`, or `NOT_IN_PARTY` outside a party) |
-| 14 | `SLOTS` | server → members that read it | count byte, then id int + slot byte per member, then the party's size byte; only to clients that set [client bit](#hello-client-bits) 1 (2) |
+| 14 | `SLOTS` | server → members that read it | count byte, then id int + slot byte per member, then the party's size byte, then, to clients that ask for EXT_CAMPAIGN, the kind of room: 0 a match, 1 a [campaign](deadlocked.md#campaign-together); only to clients that set [client bit](#hello-client-bits) 1 (2) |
 | 15 | `STATE` | client → server | state byte (0 `STAGING`, 1 `STARTED`), then a flags byte, optional (bit 0, `STATE_ADMITS_JOINS`: a started match still takes newcomers); from the host only (else `NOT_HOST`); no answer. An unknown state closes the connection |
 | 16 | `LOADING` | client → server | seconds short: the client may be silent that long (at most `LOAD_IDLE_SECONDS`, 120), as while it loads a map; 0 ends it; no answer |
 

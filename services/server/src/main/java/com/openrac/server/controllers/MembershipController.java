@@ -121,7 +121,7 @@ public class MembershipController {
         MapController.describe(session, party);
 
         // Shipped clients close on an unknown opcode.
-        if (session.getClient().canReadSlots()) session.send(new PartyPacket(Opcodes.Party.SLOTS, PartySerializer.serializeSlots(party)));
+        if (session.getClient().canReadSlots()) session.send(new PartyPacket(Opcodes.Party.SLOTS, PartySerializer.serializeSlots(party, session)));
 
         party.admit(session);
         EvidenceController.logEvent(party.getMembers(), Opcodes.Party.JOINED, session.getId(), party.getSlot(session));
@@ -151,10 +151,9 @@ public class MembershipController {
      */
 
     static void sendSlots(Party party, Session skipped) {
-        PartyPacket packet = new PartyPacket(Opcodes.Party.SLOTS, PartySerializer.serializeSlots(party));
-
         // Shipped clients close on an unknown opcode.
-        for (Session member : party.getMembers()) if (member.getClient().canReadSlots() && member != skipped) member.send(packet);
+        for (Session member : party.getMembers())
+            if (member.getClient().canReadSlots() && member != skipped) member.send(new PartyPacket(Opcodes.Party.SLOTS, PartySerializer.serializeSlots(party, member)));
     }
 
     /**

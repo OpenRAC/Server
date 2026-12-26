@@ -26,9 +26,11 @@ import com.openrac.server.game.party.AdmissionStage;
 import com.openrac.server.game.party.Party;
 import com.openrac.server.game.party.PartyListing;
 import com.openrac.server.game.party.PartyPolicy;
+import com.openrac.server.game.party.PartySerializer;
 import com.openrac.server.game.session.Session;
 
 import java.nio.BufferUnderflowException;
+import java.nio.ByteBuffer;
 import java.util.Set;
 
 /**
@@ -190,6 +192,26 @@ class CampaignRoomTests extends SessionTestCase {
             byte[] row = PartyListing.serialize(party, viewer, 1, Clock.now()).toByteArray();
 
             Assertions.assertEquals(denial.ordinal(), row[row.length - 1]);
+        }
+
+        @Test
+        @DisplayName("Clients that know the campaign are told the kind of room, others get the bytes they know")
+        void testKind() {
+            Session host = openPlayer();
+            Session older = openPlayer();
+            Party campaign = new Party("COOP", host, "", CampaignConstants.FAMILY, 4);
+            Party match = new Party("ARENA", host, "", "rac4-60-1", 10);
+
+            older.getClient().setExtensions(CapabilityConstants.EXT_FILTERS);
+
+            byte[] known = ByteBuffer.allocate(7).put((byte) 1).putInt(host.getId()).put((byte) 0).put((byte) 4).array();
+
+            Assertions.assertArrayEquals(known, PartySerializer.serializeSlots(campaign, older).toByteArray());
+            Assertions.assertArrayEquals(ByteBuffer.allocate(8).put(known).put((byte) 1).array(), PartySerializer.serializeSlots(campaign, host).toByteArray());
+
+            known[6] = 10;
+            Assertions.assertArrayEquals(known, PartySerializer.serializeSlots(match, older).toByteArray());
+            Assertions.assertArrayEquals(ByteBuffer.allocate(8).put(known).put((byte) 0).array(), PartySerializer.serializeSlots(match, host).toByteArray());
         }
 
         @Test
