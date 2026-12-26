@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 import com.openrac.common.net.packets.Opcodes;
+import com.openrac.common.net.packets.out.HelloPacket;
 import com.openrac.common.net.packets.out.PartyPacket;
 import com.openrac.common.system.constants.CapabilityConstants;
 import com.openrac.server.Client;
@@ -107,6 +108,83 @@ class AdmissionRulesTests extends ClientTestCase {
             Assertions.assertEquals(older, member.receiveParty(Opcodes.Party.INFO).readString());
 
             connect("Angela").join(newer, 2);
+        }
+    }
+
+    @Nested
+    @DisplayName("Game Tests")
+    class GameTests {
+        private static final String ARENA = "rac4-60-1";
+
+        @Test
+        @DisplayName("Nobody opens, enters or lists a room of the other online game")
+        void testFamilies() {
+            Client gladiator = connectGame("Ratchet", "rac4-online-1");
+            Client ranger = connectGame("Clank", "rac3-online-1");
+
+            // Clients that name no game are older than Deadlocked's.
+            check(connect("Qwark"), ARENA);
+            check(ranger, ARENA);
+
+            // The families of old builds are Up Your Arsenal's too.
+            for (String family : new String[] {FAMILY, "rac3-pal-1", "rac3-ntsc-1"}) check(connectGame("Slim", "rac4-online-1"), family);
+
+            String code = createRoom(gladiator, "Arena", ARENA);
+            Client other = connectGame("Angela", "rac4-online-1");
+
+            other.send(PartyRequests.join(code, ARENA));
+            Assertions.assertEquals(code, other.receiveParty(Opcodes.Party.INFO).readString());
+        }
+
+        /**
+         * @param client A client.
+         * @param family Another game's family, which every request has to be refused for.
+         */
+
+        private void check(Client client, String family) {
+            for (PartyPacket request : new PartyPacket[] {PartyRequests.create("Room", family), PartyRequests.join("ABCDEF", family),
+                    PartyRequests.find(family), PartyRequests.list(family, 0)}) {
+                client.send(request);
+                readError(client, Opcodes.Error.OTHER_GAME);
+            }
+        }
+
+        /**
+         * @param name A display name.
+         * @param version The version its game names.
+         * @return The client, its greeting read.
+         */
+
+        private Client connectGame(String name, String version) {
+            Client client = open();
+
+            client.send(new HelloPacket(version, name, CapabilityConstants.CLIENT_RESUMES));
+            client.readGreeting();
+
+            return client;
+        }
+
+        @Test
+        @DisplayName("A token gives a seat back to the same game only")
+        void testResume() {
+            Client host = connectGame("Ratchet", "rac4-online-1");
+            Client member = connectGame("Clank", "rac4-online-1");
+            String code = createRoom(host, "Arena", ARENA);
+
+            member.send(PartyRequests.join(code, ARENA));
+            member.receiveParty(Opcodes.Party.INFO);
+            member.channel.close();
+
+            Client stranger = connectGame("Clank", "rac3-online-1");
+
+            stranger.send(PartyRequests.resume(code, member.id, member.resumeToken));
+            Assertions.assertEquals(Opcodes.Error.RESUME_REFUSED, stranger.receiveError());
+
+            Client back = connectGame("Clank", "rac4-online-1");
+
+            back.send(PartyRequests.resume(code, member.id, member.resumeToken));
+            back.readGreeting();
+            Assertions.assertEquals(member.id, back.id);
         }
     }
 }

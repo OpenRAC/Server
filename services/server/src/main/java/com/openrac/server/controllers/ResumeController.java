@@ -279,7 +279,7 @@ public class ResumeController {
      */
 
     private static boolean isSameClient(ClientProfile fresh, ClientProfile held) {
-        return fresh.canReadSlots() && fresh.getProtocol() == held.getProtocol() && fresh.getWidth() == held.getWidth()
+        return fresh.canReadSlots() && fresh.getGame() == held.getGame() && fresh.getProtocol() == held.getProtocol() && fresh.getWidth() == held.getWidth()
                 && fresh.getExtensions() == held.getExtensions() && fresh.hasDataChecks() == held.hasDataChecks();
     }
 
@@ -294,6 +294,9 @@ public class ResumeController {
     private static boolean canResume(Session fresh, Session held, Party party, long token) {
         // Compared whole: only the token keeps a stranger out of the slot.
         if (!held.getPresence().isResumedBy(token)) return false;
+
+        // Its party plays another game.
+        if (held.getClient().getGame() != fresh.getClient().getGame()) return false;
 
         // A newer slot is not given back to an older connection.
         if (held.getClient().canReconnect() && !fresh.getClient().canReconnect() || isRefused(fresh, held)) return false;

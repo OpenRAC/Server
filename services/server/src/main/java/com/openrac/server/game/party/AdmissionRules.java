@@ -67,6 +67,9 @@ public final class AdmissionRules {
         int protocol = party.getHost().getClient().getProtocol();
         boolean unsaid = session.getClient().getWidth() == 0;
 
+        // Nor can another game read them.
+        if (!isOfGame(session, party.getFamily())) return new ErrorPacket(Opcodes.Error.OTHER_GAME, party.getFamily());
+
         // Games of different protocols cannot read each other's frames.
         if (session.getClient().getProtocol() != protocol) return new ErrorPacket(Opcodes.Error.INCOMPATIBLE, "protocol " + protocol);
 
@@ -78,6 +81,20 @@ public final class AdmissionRules {
         if (party.getSettings().getMap().isCustom() && !session.getClient().hasMaps()) return new ErrorPacket(Opcodes.Error.INCOMPATIBLE, "custom maps");
 
         return null;
+    }
+
+    /**
+     * Tells whether a client may name a family. Games without online rooms of their own never say
+     * which they are, so any of theirs will do.
+     * @param session A session.
+     * @param family The family it names.
+     * @return Whether the family is not another online game's.
+     */
+
+    public static boolean isOfGame(Session session, String family) {
+        OnlineGame game = OnlineGame.get(family);
+
+        return game == null || game == session.getClient().getGame();
     }
 
     /**

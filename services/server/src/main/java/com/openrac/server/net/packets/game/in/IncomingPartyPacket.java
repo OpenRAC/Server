@@ -106,6 +106,9 @@ public class IncomingPartyPacket extends IncomingPacket {
         // A broken field closed the connection.
         if (family == null || players < 0) return;
 
+        // No game can play in another's rooms.
+        if (PartyFields.refuseOther(connection.getSession(), PartyFields.orDefault(family))) return;
+
         PartyController.create(connection.getSession(), description, PartyFields.orDefault(family), players, size);
     }
 
@@ -122,6 +125,9 @@ public class IncomingPartyPacket extends IncomingPacket {
 
         // A broken field closed the connection.
         if (family == null || players < 0) return;
+
+        // No game can play in another's rooms.
+        if (PartyFields.refuseOther(connection.getSession(), PartyFields.orDefault(family))) return;
 
         // A client from before families is told only what it can read.
         MembershipController.join(connection.getSession(), code, family.isEmpty() ? null : family, players);
@@ -140,6 +146,9 @@ public class IncomingPartyPacket extends IncomingPacket {
         // A broken field closed the connection.
         if (family == null || players < 0) return;
 
+        // No game can play in another's rooms.
+        if (PartyFields.refuseOther(connection.getSession(), PartyFields.orDefault(family))) return;
+
         MembershipController.find(connection.getSession(), PartyFields.orDefault(family), players);
     }
 
@@ -156,7 +165,7 @@ public class IncomingPartyPacket extends IncomingPacket {
         int flags = payload.size() > 0 ? payload.readUnsignedByte() : 0;
 
         // A broken family closed the connection.
-        if (family == null) return;
+        if (family == null || PartyFields.refuseOther(connection.getSession(), PartyFields.orDefault(family))) return;
 
         ListingController.send(connection.getSession(), PartyFields.orDefault(family), (flags & RoomConstants.LIST_ADVERTS) != 0);
     }
