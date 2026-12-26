@@ -37,6 +37,10 @@ never has, and the other two have them when the host's rules say so.
 
 ## Players of a room
 
+The server refuses a client that names one game a room of the other with `OTHER_GAME`: opening,
+joining, finding and listing one, and taking a seat back. Clients that name none count as Up Your
+Arsenal's, and the families of its old builds are its own too.
+
 A party holds up to 24 (`FAMILY_PARTY_SIZES`). A game says in its HELLO how many it can hold and is
 refused by wider rooms, so builds that hold the disc's ten play among themselves.
 
@@ -53,7 +57,7 @@ game's, from its first byte. Everything in a message is little-endian.
 | Channel | Bytes | Checks |
 |---|---|---|
 | 0, 10 | 28, 32 | the sender holds the slot in byte 0 |
-| 1 | 28 | every id names a player of the room; a mine's (kind 14) also its owner |
+| 1 | 28 | every id names a player of the room; a mine's (kind 14) also its owner; any other kind is 6 or more without its top bit |
 | 2 | 3 | |
 | 3 | 24, or 18 with bit 2 of byte 0 | a vehicle's id |
 | 4 | 24 | weapon, text and line exist, and the sender holds the victim in byte 2 |
@@ -61,9 +65,9 @@ game's, from its first byte. Everything in a message is little-endian.
 | 9 | 24 + 8 + packed pad, 17 more with the extension | the sender holds the local player |
 | 11 | 8 | |
 | 12 | 12 + the count in bits 4 to 9 of its first word | the object's creator can be in the room |
-| 13 | 52 | shooter and target hold their slots; sent to the target's console only |
+| 13 | 52 | shooter and target are two players who hold their slots; sent to the target's console only. The weapon (byte 4) is 1 to 3, byte 5 has two bits, the word at 14 only bits of `0x0081FDE1`, the damage (float at 18) is above 0 and below 10,000, each of the four push floats at 26 is below 10,000 either way, and the place at 42 lies in 0 to 1,024 |
 | 14, 15 | 40, 16 | the sender holds the shooter; the pushed player is in the room |
-| 16, 17 | 1 | a player or 255; 17 is the host's |
+| 16, 17 | 1 | a player or 255; 17 is the host's. The game reads the low four bits, so only rooms of more than 16 check the whole byte |
 | 19 | 88 | to the host only, for as many players as the sender registered |
 | 20 | 32 | slot and state in range; a member speaks for its own slot, the host for all |
 | 21 | 248 | host only, answers 1 to 7 |
@@ -77,9 +81,22 @@ Net objects are kind 2 with four 32-bit words (id, type, owner, creator) and the
 for a player, with the slot at +0x54, and 452 for the settings. An id's high half is its creator's
 client number plus one. A new host takes the settings over with their old id and creator.
 
-Kind 4 is the settings' id and 14 rows, a column at a time: names of 16 bytes, clans of 8, then
-skin, team, client and state of one byte each and the two rank floats. Kind 5 is the room's width,
+Kind 4 is 564 bytes, the settings' id and 14 rows, a column at a time:
+
+| Offset | Bytes for each row | Column |
+|---:|---:|---|
+| 0 | 4 in all | the settings' id |
+| 4 | 16 | name |
+| 228 | 8 | clan |
+| 340, 354, 368, 382 | 1 each | skin, team, client, state |
+| 396 | 8 | the two rank floats |
+| 508 | 4 | account id, which the server passes on as it is |
+
+A seat's team is below the room's width and never above 9. Kind 5 is the room's width,
 then every score table of channel 5 for the players past the tenth.
+
+Whoever comes back to a room gets [what it missed](protocol.md#relay-payloads) but for channels 0, 3,
+9, 13, 14, 15 and 22, which are of no use later. Channel 19 is a request to join here and is kept.
 
 Rooms are listed with an advert of 126 bytes that holds the rules at +38. The rules on channel 23
 replace the advert's from then on.
@@ -111,12 +128,21 @@ observation. Its numbers are big-endian like the rest of the packet:
 | for each slot | kills, deaths and suicides u16, captures and saves u8, objective u16 |
 
 The objective is Conquest's points, or the whole seconds on the hill or as the Juggernaut. The
-fraction is cut off. The server compares every row with the host's own broadcast on channel 5 whose
-event byte (+0x0C) is 0x82, and the team scores where the broadcast has them, in Conquest.
+fraction is cut off, and nobody has more of them than the match had. The server compares the report
+with the host's own broadcast on channel 5 whose event byte (+0x0C) is 0x82:
+
+* Every row of a player who is still there has to be the same. Counts below zero read as 0. The game
+  leaves old numbers in free slots, which a report has as 0.
+* The team scores have to be the same where the broadcast has them, in Conquest.
+* Everywhere else a team's score is the sum of its players' captures, seconds or kills without
+  suicides. Whoever left counts on for the team, up to 21 above his last row. A team without players
+  has 0, and so has every team when everybody plays alone.
+* The winner is worked out from the scores when the time was up. A broadcast that names another one
+  is refused with the report.
 
 | Reason | The match ended because |
 |---:|---|
-| 1, 10 | the time was up; the higher score wins and a tie has no winner |
+| 1, 10 | the time was up; the higher score wins and a tie has no winner. With the survivor or the nodes rule there is none either: the report has neither who lives nor who holds which nodes |
 | 2 | somebody reached the frag limit |
 | 4, 6 | a team reached Conquest's points, or its nodes |
 | 5 | a team reached the capture limit |
@@ -129,9 +155,12 @@ the family `rac4-60-1`, ten team scores of u16 instead of two, and rows of 10 by
 1 is unchanged, byte for byte. The hub still announces schema 1, which older servers compare
 exactly.
 
+A game gets the results of its own kind only, as it cannot read the other's. The rest wait until the
+player starts the other game or the hub has taken them.
+
 Update the hub before the game servers and the launchers. An older one also refuses the friends'
-status and the game invitations of Deadlocked, which name their game. An older hub cannot read schema 2, and Deadlocked's matches
-wait on their game servers until it can.
+status and the game invitations of Deadlocked, which name their game. It cannot read schema 2, and
+Deadlocked's matches wait on their game servers until it can.
 
 ## Ladders
 
