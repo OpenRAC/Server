@@ -134,10 +134,13 @@ public class Log {
     /**
      * @param text The text to colour.
      * @param colour An ANSI colour code.
-     * @return The text between the colour and the default one.
+     * @return The text between the colour and the default one, or alone where colours do not work.
      */
 
     private static String colour(String text, int colour) {
+        // Some Windows consoles would print the codes.
+        if (!ConsoleColours.enabled) return text;
+
         return "\u001B[" + colour + "m" + text + "\u001B[0m";
     }
 

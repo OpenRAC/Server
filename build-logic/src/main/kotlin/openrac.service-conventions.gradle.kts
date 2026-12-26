@@ -23,6 +23,8 @@ tasks {
         // The merge only sees every copy when duplicates reach it.
         duplicatesStrategy = DuplicatesStrategy.INCLUDE
         mergeServiceFiles()
+        // The logger asks Windows for colours, and Java warns about native calls otherwise.
+        manifest.attributes("Enable-Native-Access" to "ALL-UNNAMED")
     }
 
     // One jar with every dependency inside: buildHubJar, buildApiJar and buildServerJar.

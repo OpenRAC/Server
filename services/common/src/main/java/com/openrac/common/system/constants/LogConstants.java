@@ -15,6 +15,9 @@ public class LogConstants {
     public static final boolean DEBUGGING = Boolean.parseBoolean(getSetting("DEBUGGING", "false"));
 
     public static final int TIME_COLOUR = 35; // The timestamp's ANSI colour code.
+    public static final int WINDOWS_OUTPUT = -11; // STD_OUTPUT_HANDLE of the Windows console.
+    public static final int WINDOWS_ANSI_MODE = 4; // ENABLE_VIRTUAL_TERMINAL_PROCESSING of the Windows console.
+    public static final String TERMINAL = System.getenv("TERM"); // Null in a plain Windows console.
 
     // The timestamp that opens each line, shared by every thread.
     public static final DateTimeFormatter TIME_FORMAT = DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm:ss").withZone(ZoneId.systemDefault());
