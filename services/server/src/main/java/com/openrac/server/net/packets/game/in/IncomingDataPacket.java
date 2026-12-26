@@ -1,7 +1,7 @@
 package com.openrac.server.net.packets.game.in;
 
 import com.openrac.common.net.packets.model.InputBuffer;
-import com.openrac.server.controllers.RelayController;
+import com.openrac.server.controllers.ForwardController;
 import com.openrac.server.net.Connection;
 import com.openrac.server.net.packets.model.IncomingPacket;
 
@@ -26,6 +26,6 @@ public class IncomingDataPacket extends IncomingPacket {
 
     @Override
     public void handle(Connection connection, InputBuffer payload) {
-        RelayController.forward(connection.getSession(), payload.readInt(), payload.readRemainingBytes());
+        ForwardController.forward(connection.getSession(), payload.readInt(), payload.readRemainingBytes());
     }
 }

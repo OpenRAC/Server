@@ -88,7 +88,7 @@ public class DatagramController {
         int target = payload.readInt();
         byte[] state = payload.readRemainingBytes();
 
-        RelayController.forwardState(udp, session, target, state);
+        ForwardController.forwardState(udp, session, target, state);
     }
 
     /**
