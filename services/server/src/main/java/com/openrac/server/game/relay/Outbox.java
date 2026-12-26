@@ -16,7 +16,6 @@ import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 /**
  * What a receiver's connection gets of the relay when it stops reading (a map load, a hitch): its
@@ -35,7 +34,7 @@ public class Outbox {
     private final ReplayLog log;
 
     private final Deque<RelayFrame> waiting = new ArrayDeque<>(); // Handed in, oldest first.
-    private final Set<RelayFrame> held = new LinkedHashSet<>(); // Replaceable frames, oldest first.
+    private final LinkedHashSet<RelayFrame> held = new LinkedHashSet<>(); // Replaceable frames, oldest first.
     private final Map<Long, Deque<RelayFrame>> heldByKey = new HashMap<>(); // The same by sender, channel and player.
     private long heldBytes;
 
@@ -205,13 +204,26 @@ public class Outbox {
         heldBytes += frame.getLength();
 
         // The oldest is the one the game misses least.
-        while (same.size() > getLimit(frame)) {
-            RelayFrame stale = same.removeFirst();
+        while (same.size() > getLimit(frame)) discard(same);
 
-            held.remove(stale);
-            heldBytes -= stale.getLength();
-            dropped.put(stale, DropReason.REPLACED);
-        }
+        // Quiet players can still hold their earlier, larger shares.
+        while (held.size() > RelayConstants.HELD_SAMPLES) discard(heldByKey.get(held.getFirst().getKey()));
+    }
+
+    /**
+     * Drops the oldest sample of one player from both queues.
+     * @param samples That player's held samples.
+     */
+
+    private void discard(Deque<RelayFrame> samples) {
+        RelayFrame stale = samples.removeFirst();
+
+        // A departed player may never send again.
+        if (samples.isEmpty()) heldByKey.remove(stale.getKey());
+
+        held.remove(stale);
+        heldBytes -= stale.getLength();
+        dropped.put(stale, DropReason.REPLACED);
     }
 
     /**

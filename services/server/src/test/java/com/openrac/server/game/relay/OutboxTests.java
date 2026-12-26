@@ -94,6 +94,33 @@ class OutboxTests extends ClientTestCase {
     }
 
     @Test
+    @DisplayName("Quiet senders still count towards the shared limit")
+    void testUnevenRoom() {
+        EmbeddedChannel channel = new EmbeddedChannel();
+        Session receiver = new Session(channel, "Ratchet", true, true, true);
+        int full = RelayConstants.HELD_SAMPLES / RelayConstants.MAX_HELD_SAMPLES;
+
+        channel.unsafe().outboundBuffer().setUserDefinedWritability(1, false);
+
+        // Each sender fills its share before the next one starts.
+        for (int i = 0; i <= full; i++) {
+            Session sender = new Session(new EmbeddedChannel(), "Clank", true, true, true);
+
+            for (int j = 0; j < RelayConstants.MAX_HELD_SAMPLES; j++)
+                receiver.getRelay().submit(new RelayFrame(sender, RelayPayloads.createMovement(0, j)));
+        }
+
+        channel.unsafe().outboundBuffer().setUserDefinedWritability(1, true);
+        receiver.getRelay().drain();
+        channel.runPendingTasks();
+
+        Assertions.assertEquals(RelayConstants.HELD_SAMPLES, channel.outboundMessages().size());
+        long replaced = receiver.getRelay().getStats().getDrops(DropReason.REPLACED);
+        Assertions.assertEquals((full + 1) * RelayConstants.MAX_HELD_SAMPLES, channel.outboundMessages().size() + replaced);
+        channel.finishAndReleaseAll();
+    }
+
+    @Test
     @DisplayName("One sender's event does not release another sender's held movement")
     void testSenders() {
         Client host = connect("Ratchet");
