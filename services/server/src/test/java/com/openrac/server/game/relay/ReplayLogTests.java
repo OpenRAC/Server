@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 
 import com.openrac.common.net.packets.model.relay.RelayKind;
 import com.openrac.common.net.packets.model.relay.RoomChannel;
+import com.openrac.server.game.party.Party;
 import com.openrac.server.game.session.Session;
 import com.openrac.server.system.constants.RelayConstants;
 
@@ -19,7 +20,7 @@ import java.util.List;
 @DisplayName("Replay Log Tests")
 class ReplayLogTests {
     private final Session sender = new Session(new EmbeddedChannel(), "Ratchet", true, true, true);
-    private final ReplayLog log = new ReplayLog();
+    private final ReplayLog log = new ReplayLog(new Session(new EmbeddedChannel(), "Clank", true, true, true));
 
     @Test
     @DisplayName("Every packet is counted, and only what still matters later is kept")
@@ -47,7 +48,7 @@ class ReplayLogTests {
     @Test
     @DisplayName("Tiny frames count for more than their payload, and the newest stay")
     void testLimit() {
-        int limit = RelayConstants.REPLAY_BYTES / (RelayConstants.REPLAY_FRAME_BYTES + 1);
+        int limit = RelayConstants.REPLAY_LEAST_PLAYERS * RelayConstants.REPLAY_PLAYER_BYTES / (RelayConstants.REPLAY_FRAME_BYTES + 1);
         RelayFrame old = new RelayFrame(sender, new byte[] {(byte) RelayKind.REPLAY.ordinal()});
         RelayFrame last = new RelayFrame(sender, new byte[] {(byte) RelayKind.REPLAY.ordinal()});
 
@@ -59,5 +60,20 @@ class ReplayLogTests {
 
         Assertions.assertEquals(limit, kept.size());
         Assertions.assertSame(last, kept.getLast());
+    }
+    @Test
+    @DisplayName("A full room's events are kept for as long as those of eight")
+    void testRoom() {
+        Session session = new Session(new EmbeddedChannel(), "Clank", true, true, true);
+        Party party = new Party("ABC", session, "", "rac3-60-1", 24);
+        ReplayLog own = new ReplayLog(session);
+        RelayFrame event = new RelayFrame(sender, RelayPayloads.createRoom(RoomChannel.UNIT_MESSAGE, 1));
+        int size = RelayConstants.REPLAY_FRAME_BYTES + event.getLength();
+
+        session.setParty(party);
+        for (int i = 1; i < 24; i++) party.add(new Session(new EmbeddedChannel(), "Qwark", true, true, true));
+        for (int i = 0; i < 10_000; i++) own.addMissed(event);
+
+        Assertions.assertEquals(24 * RelayConstants.REPLAY_PLAYER_BYTES / size, own.take(0).size());
     }
 }

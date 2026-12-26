@@ -214,6 +214,27 @@ were counted by player and shared a limit of 256.
 | 8 | 112 → 112 | 6,384 → 6,384 | 0.39 → 0.19 |
 | 24 | 368 → 253 | 20,976 → 14,421 | 0.77 → 0.16 |
 
+### A player who comes back
+
+What eight real clients sent in a room of eight, with random input for a minute, given to the log
+that a dropped player gets again. Rooms of 24 play the same recordings from other moments. A slot
+waits for 120 seconds.
+
+| Players | Away, s | Events that matter later | Lost before → after |
+|---|---:|---:|---:|
+| 2 | 119 | 310 | 0 → 0 |
+| 8 | 119 | 1,020 | 0 → 0 |
+| 24 | 30 | 700 | 0 → 0 |
+| 24 | 60 | 1,448 | 58 → 0 |
+| 24 | 90 | 2,147 | 755 → 0 |
+| 24 | 119 | 2,868 | 1,478 → 0 |
+
+### Measured and left as it is
+
+Late repeats have 64 KiB and 160 KiB per second for all sources of a recipient. Three times as much
+changes nothing for 24 players with `line=5,180,40 compact=true near=8`: 99.998 % of the far players'
+movement arrives either way, p99 is 449.9 and 450.5 ms, and the line carries 1,941 and 1,907 kbit/s.
+
 ## Two-client movement comparison
 
 ```sh

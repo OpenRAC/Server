@@ -17,7 +17,7 @@ public final class SessionRelay {
     private final RelayBudget budget = new RelayBudget();
     private final RelayStats stats = new RelayStats();
 
-    private final ReplayLog log = new ReplayLog();
+    private final ReplayLog log;
 
     private volatile Outbox outbox; // Replaced with the channel, under the log's lock.
 
@@ -29,6 +29,7 @@ public final class SessionRelay {
 
     public SessionRelay(Session session, Channel channel) {
         this.session = session;
+        this.log = new ReplayLog(session);
         this.outbox = new Outbox(channel, session, log);
     }
 

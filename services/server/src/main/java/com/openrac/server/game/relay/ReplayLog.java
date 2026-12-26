@@ -2,6 +2,8 @@ package com.openrac.server.game.relay;
 
 import com.openrac.common.net.packets.model.relay.RoomChannel;
 import com.openrac.common.utils.Clock;
+import com.openrac.server.game.party.Party;
+import com.openrac.server.game.session.Session;
 import com.openrac.server.system.constants.RelayConstants;
 
 import java.util.ArrayDeque;
@@ -25,9 +27,19 @@ public final class ReplayLog {
             RoomChannel.HIT_CLAIM, RoomChannel.WEAPON_FIRE, RoomChannel.KNOCKBACK, RoomChannel.TALKING_FLAG);
 
     private final ArrayDeque<Entry> entries = new ArrayDeque<>(); // Oldest first.
+    private final Session session; // Whose connection may break.
     private int bytes;
     private int sent; // RELAY packets written to the client, over all its connections.
     private int received; // RELAY packets it sent, likewise.
+
+    /**
+     * Starts with nothing to send again.
+     * @param session The session whose connection may break.
+     */
+
+    ReplayLog(Session session) {
+        this.session = session;
+    }
 
     /**
      * Notes a frame the moment it is written to the connection.
@@ -61,8 +73,20 @@ public final class ReplayLog {
         entries.add(entry);
         bytes += entry.getCost();
 
-        while (bytes > RelayConstants.REPLAY_BYTES || entry.time() - entries.getFirst().time() > RelayConstants.REPLAY_MILLIS)
+        while (bytes > getLimit() || entry.time() - entries.getFirst().time() > RelayConstants.REPLAY_MILLIS)
             bytes -= entries.removeFirst().getCost();
+    }
+
+    /**
+     * @return The bytes to keep, more when more players send some.
+     */
+
+    private int getLimit() {
+        Party party = session.getParty();
+        // Outside a party only a little can come.
+        int players = party == null ? 0 : party.getMembers().size();
+
+        return RelayConstants.REPLAY_PLAYER_BYTES * Math.max(players, RelayConstants.REPLAY_LEAST_PLAYERS);
     }
 
     /**

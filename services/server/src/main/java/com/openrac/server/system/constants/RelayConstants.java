@@ -54,7 +54,8 @@ public class RelayConstants {
     public static final int LEAST_HELD_SAMPLES = 4;
 
     // Relayed frames kept per player for a connection that breaks.
-    public static final int REPLAY_BYTES = 131_072;
+    public static final int REPLAY_PLAYER_BYTES = 16_384; // For each player in the party.
+    public static final int REPLAY_LEAST_PLAYERS = 8; // A smaller party gets as much as this many.
     public static final int REPLAY_FRAME_BYTES = 64; // What each takes of that besides its payload.
     public static final long REPLAY_MILLIS = 120_000L;
 
