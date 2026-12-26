@@ -161,6 +161,16 @@ public record RelayState(SecureLink link, int generation, int sequence, long now
         }
 
         /**
+         * @param ack What the recipient says it handled.
+         * @return Whether this delivery reached or passed that stamp.
+         */
+
+        boolean covers(StateBundle.Ack ack) {
+            // Sequence numbers start over with each generation.
+            return generation == ack.generation() ? sequence - ack.sequence() >= 0 : generation - ack.generation() > 0;
+        }
+
+        /**
          * @param stampedGeneration A movement generation.
          * @param stampedSequence A movement sequence.
          * @return How far the stamp is past this sample's, or -1 for an older one.

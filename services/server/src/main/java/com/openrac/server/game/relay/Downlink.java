@@ -70,7 +70,10 @@ public final class Downlink {
             RepeatQueue queue = queues.get(ack.source());
 
             // The source may have left meanwhile.
-            if (queue != null) queue.confirm(ack.generation(), ack.sequence(), now);
+            if (queue == null) continue;
+
+            // Acknowledgments cannot cover samples still waiting for their first flush.
+            if (queue.canConfirm(ack)) queue.confirm(ack.generation(), ack.sequence(), now);
         }
     }
 

@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 
 import com.openrac.common.system.constants.CapabilityConstants;
 import com.openrac.server.SecureTestCase;
+import com.openrac.server.game.relay.Downlink;
 import com.openrac.server.game.relay.RelayFrame;
 import com.openrac.server.game.relay.RelayPayloads;
 import com.openrac.server.game.relay.RelayState;
@@ -68,10 +69,13 @@ class CrowdedLineTests extends SecureTestCase {
      */
 
     private void answer(Session source, Session recipient, long took, long length) {
+        Downlink downlink = ledger.getDownlink(recipient);
+
         for (long end = now + length; now <= end;) {
             byte[] data = RelayPayloads.createMovement(0, 0);
 
-            ledger.getDownlink(recipient).add(new RelayState(null, 1, ++sequence, now, true).new Delivery(new RelayFrame(source, data), data, 0));
+            downlink.add(new RelayState(null, 1, ++sequence, now, true).new Delivery(new RelayFrame(source, data), data, 0));
+            downlink.take(null, now);
             now += took;
             ledger.confirm(recipient, List.of(new StateBundle.Ack(source.getId(), 1, sequence)), now);
         }

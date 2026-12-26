@@ -66,6 +66,29 @@ class MovementRelayTests extends SecureTestCase {
     }
 
     @Test
+    @DisplayName("An ack before the first send cannot cancel a pending datagram")
+    void testEarlyAck() throws Exception {
+        List<SecurePeer> peers = createPeers(10);
+        SecurePeer member = peers.getLast();
+        SecurePeer source = peers.getFirst();
+        int generation = start(source, peers.subList(1, peers.size()).toArray(SecurePeer[]::new));
+        MovementRelay movement = member.session.getParty().getRelay().getMovement();
+
+        openPath(member);
+        source.fallback(createMovement(generation, 1, member.id));
+        Assertions.assertEquals(List.of(source.id), getSources(member));
+
+        // Both samples wait for the same scheduled send.
+        peers.get(1).fallback(createMovement(generation, 1, member.id));
+        peers.get(2).fallback(createMovement(generation, 1, member.id));
+        Assertions.assertNull(udp.readOutbound());
+        movement.confirm(member.session, List.of(new StateBundle.Ack(peers.get(1).id, generation, 1)), now);
+        advance();
+
+        Assertions.assertEquals(List.of(peers.get(1).id, peers.get(2).id), getSources(member));
+    }
+
+    @Test
     @DisplayName("In a party of eight nobody waits")
     void testSmall() throws Exception {
         List<SecurePeer> peers = createPeers(8);

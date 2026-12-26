@@ -17,6 +17,7 @@ public final class RepeatQueue {
     private final ArrayDeque<RelayState.Delivery> samples = new ArrayDeque<>(); // Oldest first.
     private final LineLoad line; // The recipient's, for all sources together.
     private int overTcp; // How many of the oldest went over TCP too.
+    private RelayState.Delivery sent; // Newer samples still await the next flush.
     private RelayState.Delivery copy; // The last one with a datagram of its own.
     private int ackGeneration; // The newest ack's stamp.
     private int ackSequence;
@@ -151,6 +152,8 @@ public final class RepeatQueue {
         // The newest sample matters most.
         while (length > room && samples.size() > 1) length -= Short.BYTES + form.apply(removeOldest()).length;
 
+        sent = getNewest();
+
         return samples.stream().skip(samples.size() - countAffordable(form)).map(form).toList();
     }
 
@@ -193,6 +196,8 @@ public final class RepeatQueue {
     List<RelayState.Delivery> takeForTcp(boolean only) {
         List<RelayState.Delivery> taken = samples.stream().skip(overTcp).filter(sample -> !sample.isCopy() && (only || !sample.isSpare())).toList();
         overTcp = samples.size();
+        sent = samples.peekLast();
+
         return taken;
     }
 
@@ -204,6 +209,15 @@ public final class RepeatQueue {
     private RelayState.Delivery removeOldest() {
         overTcp = Math.max(0, overTcp - 1);
         return samples.removeFirst();
+    }
+
+    /**
+     * @param ack What the recipient says it handled.
+     * @return Whether the stamp could have reached it before the pending flush.
+     */
+
+    boolean canConfirm(StateBundle.Ack ack) {
+        return sent != null && sent.covers(ack);
     }
 
     /**
