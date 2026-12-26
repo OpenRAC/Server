@@ -2,6 +2,7 @@ package com.openrac.server.game.party;
 
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 import com.openrac.common.system.constants.CapabilityConstants;
@@ -32,32 +33,40 @@ class CrowdedLineTests extends SecureTestCase {
     private int sequence;
     private long now;
 
-    @Test
-    @DisplayName("First the spare ticks go, then every part but the ones with a state")
-    void testParts() throws Exception {
-        Session source = new SecurePeer(REPEATS).session;
-        Session other = new SecurePeer(REPEATS).session;
-        Session recipient = new SecurePeer(REPEATS).session;
+    /**
+     * Checks which parts survive changes in line quality.
+     */
 
-        ledger.begin(1, List.of(source, other, recipient));
-        answer(source, recipient, 40 * MILLI, 40 * MILLI);
-        Assertions.assertTrue(isDue(recipient, other, ONE_TICK));
+    @Nested
+    @DisplayName("Part delivery")
+    class PartTests {
+        @Test
+        @DisplayName("First the spare ticks go, then every part but the ones with a state")
+        void testParts() throws Exception {
+            Session source = new SecurePeer(REPEATS).session;
+            Session other = new SecurePeer(REPEATS).session;
+            Session recipient = new SecurePeer(REPEATS).session;
 
-        // One player's late acks speak for the whole line.
-        answer(source, recipient, 200 * MILLI, RepeatConstants.CROWDED_LATE_NANOS);
-        Assertions.assertFalse(isDue(recipient, other, ONE_TICK));
-        Assertions.assertTrue(isDue(recipient, other, TWO_TICKS));
+            ledger.begin(1, List.of(source, other, recipient));
+            answer(source, recipient, 40 * MILLI, 40 * MILLI);
+            Assertions.assertTrue(isDue(recipient, other, ONE_TICK));
 
-        answer(source, recipient, 200 * MILLI, RepeatConstants.CROWDED_SETTLE_NANOS + RepeatConstants.CROWDED_LATE_NANOS);
-        Assertions.assertFalse(isDue(recipient, other, TWO_TICKS));
-        Assertions.assertTrue(isDue(recipient, other, TWO_TICKS | 1));
+            // One player's late acks speak for the whole line.
+            answer(source, recipient, 200 * MILLI, RepeatConstants.CROWDED_LATE_NANOS);
+            Assertions.assertFalse(isDue(recipient, other, ONE_TICK));
+            Assertions.assertTrue(isDue(recipient, other, TWO_TICKS));
 
-        // It goes back the same way.
-        now += RepeatConstants.CROWDED_FIRST_NANOS;
-        Assertions.assertTrue(isDue(recipient, other, TWO_TICKS));
-        Assertions.assertFalse(isDue(recipient, other, ONE_TICK));
-        now += RepeatConstants.CROWDED_FIRST_NANOS;
-        Assertions.assertTrue(isDue(recipient, other, ONE_TICK));
+            answer(source, recipient, 200 * MILLI, RepeatConstants.CROWDED_SETTLE_NANOS + RepeatConstants.CROWDED_LATE_NANOS);
+            Assertions.assertFalse(isDue(recipient, other, TWO_TICKS));
+            Assertions.assertTrue(isDue(recipient, other, TWO_TICKS | 1));
+
+            // It goes back the same way.
+            now += RepeatConstants.CROWDED_FIRST_NANOS;
+            Assertions.assertTrue(isDue(recipient, other, TWO_TICKS));
+            Assertions.assertFalse(isDue(recipient, other, ONE_TICK));
+            now += RepeatConstants.CROWDED_FIRST_NANOS;
+            Assertions.assertTrue(isDue(recipient, other, ONE_TICK));
+        }
     }
 
     /**

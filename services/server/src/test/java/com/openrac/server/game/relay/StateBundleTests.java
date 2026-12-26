@@ -2,6 +2,7 @@ package com.openrac.server.game.relay;
 
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 import java.nio.ByteBuffer;
@@ -31,34 +32,42 @@ class StateBundleTests {
         Assertions.assertEquals(List.of(), StateBundle.read(StateBundle.serialize(null, List.of(first))).acks());
     }
 
-    @Test
-    @DisplayName("A bundle holds one window even with tiny samples")
-    void testWindow() {
-        byte[] sample = createSample(3, 1, 13);
+    /**
+     * Rejects malformed or excessive input as one unit.
+     */
 
-        Assertions.assertEquals(32, StateBundle.read(StateBundle.serialize(null, Collections.nCopies(32, sample))).samples().size());
-        Assertions.assertNull(StateBundle.read(StateBundle.serialize(null, Collections.nCopies(33, sample))));
-    }
+    @Nested
+    @DisplayName("Input bounds")
+    class InputTests {
+        @Test
+        @DisplayName("A bundle holds one window even with tiny samples")
+        void testWindow() {
+            byte[] sample = createSample(3, 1, 13);
 
-    @Test
-    @DisplayName("A malformed bundle is refused whole")
-    void testMalformed() {
-        byte[] body = StateBundle.serialize(new StateBundle.Ack(0, 3, 1), List.of(createSample(3, 8, 20)));
+            Assertions.assertEquals(32, StateBundle.read(StateBundle.serialize(null, Collections.nCopies(32, sample))).samples().size());
+            Assertions.assertNull(StateBundle.read(StateBundle.serialize(null, Collections.nCopies(33, sample))));
+        }
 
-        for (int length = 0; length < body.length; length++) Assertions.assertNull(StateBundle.read(Arrays.copyOf(body, length)), "Cut to " + length);
+        @Test
+        @DisplayName("A malformed bundle is refused whole")
+        void testMalformed() {
+            byte[] body = StateBundle.serialize(new StateBundle.Ack(0, 3, 1), List.of(createSample(3, 8, 20)));
 
-        // One stray byte is no sample.
-        Assertions.assertNull(StateBundle.read(Arrays.copyOf(body, body.length + 1)));
-        Assertions.assertNull(StateBundle.read(StateBundle.serialize(null, List.of(createSample(3, 8, 12)))));
-        Assertions.assertNull(StateBundle.read(StateBundle.serialize(null, List.of(createSample(3, 8, 1156)))));
-        Assertions.assertNotNull(StateBundle.read(StateBundle.serialize(null, List.of(createSample(3, 8, 1155)))));
+            for (int length = 0; length < body.length; length++) Assertions.assertNull(StateBundle.read(Arrays.copyOf(body, length)), "Cut to " + length);
 
-        byte[] acks = ByteBuffer.allocate(5 + 25 * 12 + 2 + 20).put(4, (byte) 25).putShort(5 + 25 * 12, (short) 20).array();
-        Assertions.assertNull(StateBundle.read(acks));
+            // One stray byte is no sample.
+            Assertions.assertNull(StateBundle.read(Arrays.copyOf(body, body.length + 1)));
+            Assertions.assertNull(StateBundle.read(StateBundle.serialize(null, List.of(createSample(3, 8, 12)))));
+            Assertions.assertNull(StateBundle.read(StateBundle.serialize(null, List.of(createSample(3, 8, 1156)))));
+            Assertions.assertNotNull(StateBundle.read(StateBundle.serialize(null, List.of(createSample(3, 8, 1155)))));
 
-        byte[] generation = body.clone();
-        generation[3] = 1;
-        Assertions.assertNull(StateBundle.read(generation));
+            byte[] acks = ByteBuffer.allocate(5 + 25 * 12 + 2 + 20).put(4, (byte) 25).putShort(5 + 25 * 12, (short) 20).array();
+            Assertions.assertNull(StateBundle.read(acks));
+
+            byte[] generation = body.clone();
+            generation[3] = 1;
+            Assertions.assertNull(StateBundle.read(generation));
+        }
     }
 
     /**

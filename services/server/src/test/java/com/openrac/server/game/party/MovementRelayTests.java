@@ -3,6 +3,7 @@ package com.openrac.server.game.party;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 import com.openrac.common.net.packets.Packets;
@@ -68,46 +69,54 @@ class MovementRelayTests extends SecureTestCase {
         Assertions.assertEquals(List.of(peers.get(1).id, peers.get(1).id), getSources(member));
     }
 
-    @Test
-    @DisplayName("An ack before the first send cannot cancel a pending datagram")
-    void testEarlyAck() throws Exception {
-        List<SecurePeer> peers = createPeers(10);
-        SecurePeer member = peers.getLast();
-        SecurePeer source = peers.getFirst();
-        int generation = start(source, peers.subList(1, peers.size()).toArray(SecurePeer[]::new));
-        MovementRelay movement = member.session.getParty().getRelay().getMovement();
+    /**
+     * A queued update can outlive the connection that requested it.
+     */
 
-        openPath(member);
-        relay(source, createMovement(generation, 1, member.id));
-        Assertions.assertEquals(List.of(source.id), getSources(member));
+    @Nested
+    @DisplayName("Pending datagrams")
+    class PendingTests {
+        @Test
+        @DisplayName("An ack before the first send cannot cancel a pending datagram")
+        void testEarlyAck() throws Exception {
+            List<SecurePeer> peers = createPeers(10);
+            SecurePeer member = peers.getLast();
+            SecurePeer source = peers.getFirst();
+            int generation = start(source, peers.subList(1, peers.size()).toArray(SecurePeer[]::new));
+            MovementRelay movement = member.session.getParty().getRelay().getMovement();
 
-        // Both samples wait for the same scheduled send.
-        relay(peers.get(1), createMovement(generation, 1, member.id));
-        relay(peers.get(2), createMovement(generation, 1, member.id));
-        Assertions.assertNull(udp.readOutbound());
-        movement.confirm(member.session, member.session.getDatagrams().getSecure(), List.of(new StateBundle.Ack(peers.get(1).id, generation, 1)), now);
-        advance();
+            openPath(member);
+            relay(source, createMovement(generation, 1, member.id));
+            Assertions.assertEquals(List.of(source.id), getSources(member));
 
-        Assertions.assertEquals(List.of(peers.get(1).id, peers.get(2).id), getSources(member));
-    }
+            // Both samples wait for the same scheduled send.
+            relay(peers.get(1), createMovement(generation, 1, member.id));
+            relay(peers.get(2), createMovement(generation, 1, member.id));
+            Assertions.assertNull(udp.readOutbound());
+            movement.confirm(member.session, member.session.getDatagrams().getSecure(), List.of(new StateBundle.Ack(peers.get(1).id, generation, 1)), now);
+            advance();
 
-    @Test
-    @DisplayName("Replacing the link discards a pending datagram for its old endpoint")
-    void testReplacedLink() throws Exception {
-        List<SecurePeer> peers = createPeers(10);
-        SecurePeer member = peers.getLast();
-        SecurePeer host = peers.getFirst();
-        int generation = start(host, peers.subList(1, peers.size()).toArray(SecurePeer[]::new));
+            Assertions.assertEquals(List.of(peers.get(1).id, peers.get(2).id), getSources(member));
+        }
 
-        openPath(member);
-        relay(host, createMovement(generation, 1, member.id));
-        Assertions.assertEquals(List.of(host.id), getSources(member));
-        relay(host, createMovement(generation, 2, member.id));
-        Assertions.assertNull(udp.readOutbound());
+        @Test
+        @DisplayName("Replacing the link discards a pending datagram for its old endpoint")
+        void testReplacedLink() throws Exception {
+            List<SecurePeer> peers = createPeers(10);
+            SecurePeer member = peers.getLast();
+            SecurePeer host = peers.getFirst();
+            int generation = start(host, peers.subList(1, peers.size()).toArray(SecurePeer[]::new));
 
-        member.session.getDatagrams().setSecure(null);
-        advance();
-        Assertions.assertNull(udp.readOutbound());
+            openPath(member);
+            relay(host, createMovement(generation, 1, member.id));
+            Assertions.assertEquals(List.of(host.id), getSources(member));
+            relay(host, createMovement(generation, 2, member.id));
+            Assertions.assertNull(udp.readOutbound());
+
+            member.session.getDatagrams().setSecure(null);
+            advance();
+            Assertions.assertNull(udp.readOutbound());
+        }
     }
 
     @Test

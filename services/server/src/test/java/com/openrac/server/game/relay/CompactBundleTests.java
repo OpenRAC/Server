@@ -2,6 +2,7 @@ package com.openrac.server.game.relay;
 
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 import java.nio.ByteBuffer;
@@ -51,57 +52,65 @@ class CompactBundleTests {
                 HexFormat.of().formatHex(CompactBundle.serialize(null, List.of(sample))));
     }
 
-    @Test
-    @DisplayName("A bundle that is cut, too long or from a seat no room has is refused whole")
-    void testMalformed() {
-        for (int length = 0; length < BODY.length; length++) {
-            // The first sample ends there, which is a shorter bundle.
-            if (length == BODY.length - 8) continue;
+    /**
+     * Checks truncated samples, the repeat window and arbitrary input.
+     */
 
-            Assertions.assertNull(CompactBundle.read(Arrays.copyOf(BODY, length)), "Cut to " + length);
+    @Nested
+    @DisplayName("Input bounds")
+    class InputTests {
+        @Test
+        @DisplayName("A bundle that is cut, too long or from a seat no room has is refused whole")
+        void testMalformed() {
+            for (int length = 0; length < BODY.length; length++) {
+                // The first sample ends there, which is a shorter bundle.
+                if (length == BODY.length - 8) continue;
+
+                Assertions.assertNull(CompactBundle.read(Arrays.copyOf(BODY, length)), "Cut to " + length);
+            }
+
+            Assertions.assertNull(CompactBundle.read(Arrays.copyOf(BODY, BODY.length + 1)));
+            Assertions.assertNull(CompactBundle.read(new byte[1163]));
+
+            byte[] generation = BODY.clone();
+            generation[3] = 1;
+            Assertions.assertNull(CompactBundle.read(generation));
+
+            byte[] seat = BODY.clone();
+            seat[10] = 1;
+            Assertions.assertNull(CompactBundle.read(seat));
+
+            byte[] length = BODY.clone();
+            length[19] = 5;
+            Assertions.assertNull(CompactBundle.read(length));
         }
 
-        Assertions.assertNull(CompactBundle.read(Arrays.copyOf(BODY, BODY.length + 1)));
-        Assertions.assertNull(CompactBundle.read(new byte[1163]));
+        @Test
+        @DisplayName("A short bundle holds one window even with tiny samples")
+        void testWindow() {
+            ByteBuffer body = ByteBuffer.allocate(14 + 33 * 8).putInt(0).put((byte) 0x81).put((byte) 1).putLong(0);
 
-        byte[] generation = BODY.clone();
-        generation[3] = 1;
-        Assertions.assertNull(CompactBundle.read(generation));
+            for (int i = 1; i <= 33; i++) body.putShort((short) 6).putShort((short) 1).putShort((short) i).putShort((short) 9);
 
-        byte[] seat = BODY.clone();
-        seat[10] = 1;
-        Assertions.assertNull(CompactBundle.read(seat));
+            Assertions.assertEquals(32, CompactBundle.read(Arrays.copyOf(body.array(), 14 + 32 * 8)).samples().size());
+            Assertions.assertNull(CompactBundle.read(body.array()));
+        }
 
-        byte[] length = BODY.clone();
-        length[19] = 5;
-        Assertions.assertNull(CompactBundle.read(length));
-    }
+        @Test
+        @DisplayName("Random bytes never break the reader")
+        void testRandom() {
+            Random random = new Random(5);
 
-    @Test
-    @DisplayName("A short bundle holds one window even with tiny samples")
-    void testWindow() {
-        ByteBuffer body = ByteBuffer.allocate(14 + 33 * 8).putInt(0).put((byte) 0x81).put((byte) 1).putLong(0);
+            for (int round = 0; round < 20_000; round++) {
+                byte[] body = Arrays.copyOf(BODY, random.nextInt(60));
 
-        for (int i = 1; i <= 33; i++) body.putShort((short) 6).putShort((short) 1).putShort((short) i).putShort((short) 9);
+                for (int i = random.nextInt(4); i >= 0 && body.length > 5; i--) body[5 + random.nextInt(body.length - 5)] = (byte) random.nextInt();
 
-        Assertions.assertEquals(32, CompactBundle.read(Arrays.copyOf(body.array(), 14 + 32 * 8)).samples().size());
-        Assertions.assertNull(CompactBundle.read(body.array()));
-    }
+                CompactBundle bundle = CompactBundle.read(body);
 
-    @Test
-    @DisplayName("Random bytes never break the reader")
-    void testRandom() {
-        Random random = new Random(5);
-
-        for (int round = 0; round < 20_000; round++) {
-            byte[] body = Arrays.copyOf(BODY, random.nextInt(60));
-
-            for (int i = random.nextInt(4); i >= 0 && body.length > 5; i--) body[5 + random.nextInt(body.length - 5)] = (byte) random.nextInt();
-
-            CompactBundle bundle = CompactBundle.read(body);
-
-            // What it takes has at least one sample with a channel.
-            if (bundle != null) for (CompactBundle.Sample sample : bundle.samples()) Assertions.assertTrue(sample.data().length >= 4);
+                // What it takes has at least one sample with a channel.
+                if (bundle != null) for (CompactBundle.Sample sample : bundle.samples()) Assertions.assertTrue(sample.data().length >= 4);
+            }
         }
     }
 

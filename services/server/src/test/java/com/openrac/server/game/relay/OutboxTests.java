@@ -4,6 +4,7 @@ import io.netty.channel.embedded.EmbeddedChannel;
 
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 import com.openrac.common.net.packets.Opcodes;
@@ -71,53 +72,61 @@ class OutboxTests extends ClientTestCase {
         Assertions.assertEquals(2, SessionController.get(party[1].id).getRelay().getStats().getDrops(DropReason.REPLACED));
     }
 
-    @Test
-    @DisplayName("In a full room a long stall keeps only the newest samples of each player")
-    void testHeldRoom() {
-        EmbeddedChannel channel = new EmbeddedChannel();
-        Session receiver = new Session(channel, "Ratchet", true, true, true);
-        List<Session> senders = Stream.generate(() -> new Session(new EmbeddedChannel(), "Clank", true, true, true)).limit(23).toList();
+    /**
+     * Checks the global limit under balanced and uneven traffic.
+     */
 
-        channel.unsafe().outboundBuffer().setUserDefinedWritability(1, false);
+    @Nested
+    @DisplayName("Shared allowance")
+    class AllowanceTests {
+        @Test
+        @DisplayName("In a full room a long stall keeps only the newest samples of each player")
+        void testHeldRoom() {
+            EmbeddedChannel channel = new EmbeddedChannel();
+            Session receiver = new Session(channel, "Ratchet", true, true, true);
+            List<Session> senders = Stream.generate(() -> new Session(new EmbeddedChannel(), "Clank", true, true, true)).limit(23).toList();
 
-        // Two seconds of whole packets.
-        for (int i = 0; i < 30; i++) for (Session sender : senders) receiver.getRelay().submit(new RelayFrame(sender, RelayPayloads.createMovement(0, i)));
+            channel.unsafe().outboundBuffer().setUserDefinedWritability(1, false);
 
-        channel.unsafe().outboundBuffer().setUserDefinedWritability(1, true);
-        receiver.getRelay().drain();
-        channel.runPendingTasks();
+            // Two seconds of whole packets.
+            for (int i = 0; i < 30; i++) for (Session sender : senders) receiver.getRelay().submit(new RelayFrame(sender, RelayPayloads.createMovement(0, i)));
 
-        int kept = RelayConstants.HELD_SAMPLES / senders.size();
+            channel.unsafe().outboundBuffer().setUserDefinedWritability(1, true);
+            receiver.getRelay().drain();
+            channel.runPendingTasks();
 
-        Assertions.assertEquals(senders.size() * kept, channel.outboundMessages().size());
-        Assertions.assertEquals(senders.size() * (30 - kept), receiver.getRelay().getStats().getDrops(DropReason.REPLACED));
-    }
+            int kept = RelayConstants.HELD_SAMPLES / senders.size();
 
-    @Test
-    @DisplayName("Quiet senders still count towards the shared limit")
-    void testUnevenRoom() {
-        EmbeddedChannel channel = new EmbeddedChannel();
-        Session receiver = new Session(channel, "Ratchet", true, true, true);
-        int full = RelayConstants.HELD_SAMPLES / RelayConstants.MAX_HELD_SAMPLES;
-
-        channel.unsafe().outboundBuffer().setUserDefinedWritability(1, false);
-
-        // Each sender fills its share before the next one starts.
-        for (int i = 0; i <= full; i++) {
-            Session sender = new Session(new EmbeddedChannel(), "Clank", true, true, true);
-
-            for (int j = 0; j < RelayConstants.MAX_HELD_SAMPLES; j++)
-                receiver.getRelay().submit(new RelayFrame(sender, RelayPayloads.createMovement(0, j)));
+            Assertions.assertEquals(senders.size() * kept, channel.outboundMessages().size());
+            Assertions.assertEquals(senders.size() * (30 - kept), receiver.getRelay().getStats().getDrops(DropReason.REPLACED));
         }
 
-        channel.unsafe().outboundBuffer().setUserDefinedWritability(1, true);
-        receiver.getRelay().drain();
-        channel.runPendingTasks();
+        @Test
+        @DisplayName("Quiet senders still count towards the shared limit")
+        void testUnevenRoom() {
+            EmbeddedChannel channel = new EmbeddedChannel();
+            Session receiver = new Session(channel, "Ratchet", true, true, true);
+            int full = RelayConstants.HELD_SAMPLES / RelayConstants.MAX_HELD_SAMPLES;
 
-        Assertions.assertEquals(RelayConstants.HELD_SAMPLES, channel.outboundMessages().size());
-        long replaced = receiver.getRelay().getStats().getDrops(DropReason.REPLACED);
-        Assertions.assertEquals((full + 1) * RelayConstants.MAX_HELD_SAMPLES, channel.outboundMessages().size() + replaced);
-        channel.finishAndReleaseAll();
+            channel.unsafe().outboundBuffer().setUserDefinedWritability(1, false);
+
+            // Each sender fills its share before the next one starts.
+            for (int i = 0; i <= full; i++) {
+                Session sender = new Session(new EmbeddedChannel(), "Clank", true, true, true);
+
+                for (int j = 0; j < RelayConstants.MAX_HELD_SAMPLES; j++)
+                    receiver.getRelay().submit(new RelayFrame(sender, RelayPayloads.createMovement(0, j)));
+            }
+
+            channel.unsafe().outboundBuffer().setUserDefinedWritability(1, true);
+            receiver.getRelay().drain();
+            channel.runPendingTasks();
+
+            Assertions.assertEquals(RelayConstants.HELD_SAMPLES, channel.outboundMessages().size());
+            long replaced = receiver.getRelay().getStats().getDrops(DropReason.REPLACED);
+            Assertions.assertEquals((full + 1) * RelayConstants.MAX_HELD_SAMPLES, channel.outboundMessages().size() + replaced);
+            channel.finishAndReleaseAll();
+        }
     }
 
     @Test
