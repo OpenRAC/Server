@@ -127,10 +127,10 @@ public final class RelayLoad implements AutoCloseable {
         }
     }
 
-    /** The settings of a server that knows nobody and takes many players from one address. */
+    /** The settings of a server that knows nobody, not even a hub, and takes many players from one address. */
 
     static String[] getSettings(int port, Path directory, int connections, int rooms) {
-        return new String[]{"--mode", "standalone", "--port", Integer.toString(port), "--max-connections-per-address", Integer.toString(connections),
+        return new String[]{"--mode", "standalone", "--hub-address", "127.0.0.1:1", "--port", Integer.toString(port), "--max-connections-per-address", Integer.toString(connections),
                 "--max-games-per-ip", Integer.toString(rooms), "--lan-announce", "false",
                 "--keep-alive-idle-seconds", "60", "--family-party-sizes", "rac3-60-1:24", "--tls-directory", directory.toString(), "--tls-key", "", "--tls-cert", "",
                 "--database-url", "", "--result-file", directory.resolve("results.mv").toString(), "--names-index", directory.resolve("names.mv").toString(),
