@@ -129,6 +129,9 @@ public final class AdmissionRules {
      */
 
     private static ErrorPacket checkPolicy(Party party, Session session, AdmissionStage stage) {
+        // Its owner passed the same rules.
+        if (session.getClient().isBot()) return null;
+
         Denial denial = party.getSettings().getPolicy().getDenial(session, party.getHost(), Clock.now());
         boolean measured = denial == Denial.MEASURING || denial == Denial.PING;
 
@@ -169,16 +172,47 @@ public final class AdmissionRules {
      */
 
     private static ErrorPacket checkRoom(Party party, Session session, int players) {
-        // Only older clients can join a match that runs, anybody a campaign.
-        if (party.getState() == MatchState.STARTED && !party.getSettings().isCampaign() && (party.getSettings().isVersioned() || session.hasFilters() || !party.getMatch().isOpen()))
+        // A campaign always takes players, a running match not everywhere.
+        if (party.getState() == MatchState.STARTED && !party.getSettings().isCampaign() && !takesNewcomer(party, session))
             return new ErrorPacket(Opcodes.Error.MATCH_STARTED);
 
-        int taken = party.getPlayers() + ReservationController.getReserved(party, session, Clock.now());
+        int taken = party.getPlayers() + ReservationController.getReserved(party, session, Clock.now()) - getBotPlaces(party, session);
 
         // Every player needs a place, and the console its own slot.
-        if (taken + players > party.getSettings().getAdmissionSize() || !party.hasFreeSlot()) return new ErrorPacket(Opcodes.Error.PARTY_FULL);
+        if (taken + players > party.getSettings().getAdmissionSize() || !party.hasFreeSlot() && getBotPlaces(party, session) == 0)
+            return new ErrorPacket(Opcodes.Error.PARTY_FULL);
 
         return null;
+    }
+
+    /**
+     * @param party A party.
+     * @param session A session that looks at it.
+     * @return How many places bots would give up for the session.
+     */
+
+    static int getBotPlaces(Party party, Session session) {
+        // A bot never takes another's place.
+        if (session.getClient().isBot()) return 0;
+
+        return (int) party.getMembers().stream().filter(member -> member.getClient().isBot()).count();
+    }
+
+    /**
+     * @param party A party whose match runs.
+     * @param session The session asking.
+     * @return Whether the match can take the session in.
+     */
+
+    public static boolean takesNewcomer(Party party, Session session) {
+        // The host closes the door with its own option.
+        if (!party.getMatch().isOpen()) return false;
+
+        // Older clients could always join each other.
+        if (!party.getSettings().isVersioned() && !session.hasFilters()) return true;
+
+        // One game that does not know newcomers would stop.
+        return session.getClient().canJoinLate() && party.getMembers().stream().allMatch(member -> member.getClient().canJoinLate());
     }
 
     /**
@@ -191,6 +225,10 @@ public final class AdmissionRules {
     private static boolean isKnownTo(Party party, Session session, AdmissionStage stage) {
         // A verified creator renewing its own seat needs no invitation.
         boolean eligible = stage == AdmissionStage.REOPENING || party.getSettings().getPolicy().permits(session);
+        Session owner = session.getClient().getOwner();
+
+        // A bot plays in its owner's game or nowhere.
+        if (owner != null) eligible = owner.getParty() == party;
 
         // Whoever the server, the host or the rules bar learns nothing.
         if (!isAdmitted(session) || isExpelled(party, session) || !eligible) return false;
@@ -231,7 +269,7 @@ public final class AdmissionRules {
         if (ServerListing.getPolicy().locked() && !session.getAccess().isUnlocked()) return false;
 
         // A server can name the only players it takes.
-        if (!AdmissionConstants.SERVER_ALLOW_KEYS.isEmpty() && !AdmissionConstants.SERVER_ALLOW_KEYS.contains(session.getPlayerKey())) return false;
+        if (!session.getClient().isBot() && !AdmissionConstants.SERVER_ALLOW_KEYS.isEmpty() && !AdmissionConstants.SERVER_ALLOW_KEYS.contains(session.getPlayerKey())) return false;
 
         // Newer clients log in before anything else.
         return (!session.hasFilters() || session.canChat()) && session.getAccess().refresh();

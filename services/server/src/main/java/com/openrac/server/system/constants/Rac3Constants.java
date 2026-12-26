@@ -81,6 +81,10 @@ public final class Rac3Constants {
     public static final int LAST_HOST_SLOT_STATE = 4;
     public static final int IN_GAME_SLOT_STATE = 8;
 
+    // The match as it stands: request number, part number, part count, data.
+    public static final int WORLD_HEADER_BYTES = 6;
+    public static final int WORLD_PART_BYTES = 1024;
+
     // A host's list advert: the version byte, then the game's settings.
     public static final int ADVERT_VERSION = 1;
     public static final int MIN_ADVERT_BYTES = 361;

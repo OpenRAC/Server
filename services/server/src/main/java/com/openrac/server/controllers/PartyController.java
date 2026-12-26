@@ -117,6 +117,7 @@ public class PartyController {
         session.send(new PartyPacket(Opcodes.Party.INFO, PartySerializer.serializeInfo(party)));
         MembershipController.sendSlots(party, null);
         party.publishRoster();
+        BotController.offer(session);
     }
 
     /**

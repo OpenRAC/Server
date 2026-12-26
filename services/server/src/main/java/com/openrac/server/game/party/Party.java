@@ -264,7 +264,7 @@ public class Party {
      * @return Whether a slot is neither held nor kept by the running match.
      */
 
-    boolean hasFreeSlot() {
+    public boolean hasFreeSlot() {
         return members.getFreeSlot() >= 0;
     }
 

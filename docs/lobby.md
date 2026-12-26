@@ -65,11 +65,13 @@ that byte to ROOMS. The two routers never dispatch to one another.
 | INVITE 30 | client 0 | destination session i32 |
 | | client 1 or 2 | grant id i64 followed by local player count u8 on accept (1), id alone on decline (2) |
 | | client 3 or 4 | friend session i32 or page cursor i32, followed by local player count u8 |
+| | client 5 or 6 | [bots](protocol.md#bots): ask for a ticket, or for the bot's own place. No fields |
 | | server 0 | id i64, seconds u8, sender session i32, name string, account i64, players u8, capacity u8, advert size u16 and advert |
 | | server 1 | removed grant id i64 |
 | | server 2 | result u8, sent 0 or unavailable 1 |
 | | server 3 | more u8, count u8 up to 64, then session i32, name string, account i64, contact key string and joinable code string per row |
 | | server 4 | one private LIST2 row, followed by a separate PARTY RESERVED challenge |
+| | server 5 or 6 | how many bots the host's room may have u8, or a bot's ticket string |
 
 Live room chat uses CHAT2 channel 0. ROSTER and PARTY ROLES give cards and contact keys.
 Switches allow two immediate attempts and replenish one every two seconds. Whispers

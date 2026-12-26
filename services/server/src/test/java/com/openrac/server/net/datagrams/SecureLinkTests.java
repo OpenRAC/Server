@@ -151,13 +151,13 @@ class SecureLinkTests extends SecureTestCase {
         @Test
         @DisplayName("The short form needs repeats, the extension and the operator's leave")
         void testCompact() {
-            SecurePeer peer = new SecurePeer(0x28005);
+            SecurePeer peer = new SecurePeer(0x88005);
 
             Assertions.assertTrue(peer.session.getDatagrams().getSecure().isCompact());
             Assertions.assertFalse(new SecurePeer(0x8005).session.getDatagrams().getSecure().isCompact());
             Assertions.assertEquals(0x8005, LinkExtensions.negotiate(peer.session, true, false));
             Assertions.assertEquals(5, LinkExtensions.negotiate(peer.session, false, true));
-            peer.session.getClient().setExtensions(0x20005);
+            peer.session.getClient().setExtensions(0x80005);
             Assertions.assertEquals(5, LinkExtensions.negotiate(peer.session, true, true));
         }
 

@@ -8,6 +8,7 @@ import com.openrac.common.net.packets.Opcodes;
 import com.openrac.common.net.packets.model.InputBuffer;
 import com.openrac.common.system.constants.NetworkConstants;
 import com.openrac.common.utils.logger.Log;
+import com.openrac.server.game.relay.StateBundle;
 import com.openrac.server.game.session.DatagramPath;
 import com.openrac.server.game.session.Session;
 import com.openrac.server.game.voice.VoiceRouter;
@@ -15,7 +16,6 @@ import com.openrac.server.net.datagrams.SecureHeader;
 import com.openrac.server.net.datagrams.SecureLink;
 
 import java.net.InetSocketAddress;
-import java.nio.ByteBuffer;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -88,7 +88,7 @@ public class DatagramController {
         int target = payload.readInt();
         byte[] state = payload.readRemainingBytes();
 
-        RelayController.forwardState(udp, session, target, state);
+        ForwardController.forwardState(udp, session, target, state);
     }
 
     /**
@@ -208,8 +208,11 @@ public class DatagramController {
             sender.getPresence().touch();
 
             // No generation is zero, so a zero starts a bundle.
-            if (link.hasRepeats() && state.length > Integer.BYTES && ByteBuffer.wrap(state).getInt() == 0) {
-                RelayController.relayBundle(sender, link, state, now);
+            if (link.hasRepeats() && StateBundle.isBundle(state)) {
+                // A console's bots share one stream.
+                if (StateBundle.isOfBots(state)) RelayController.relayBots(sender, udp, state, now);
+                else RelayController.relayBundle(sender, link, state, now);
+
                 return;
             }
 

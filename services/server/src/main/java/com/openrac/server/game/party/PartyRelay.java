@@ -11,7 +11,6 @@ import com.openrac.server.game.relay.RelayFrame;
 import com.openrac.server.game.room.GameRelay;
 import com.openrac.server.game.session.Session;
 import com.openrac.server.game.voice.VoiceRouter;
-import com.openrac.server.net.datagrams.SecureLink;
 
 import java.util.HashSet;
 import java.util.List;
@@ -78,11 +77,11 @@ public final class PartyRelay {
             if (rules != null && frame.getKind() == RelayKind.KINDS) typed.add(sender);
 
             // Legacy members only need a rewritten frame in mixed rooms.
-            boolean mixed = rules != null && hasState(sender) && frame.getKind() == RelayKind.TYPED && typed.size() < party.getMembers().size();
+            boolean mixed = rules != null && sender.getDatagrams().hasState() && frame.getKind() == RelayKind.TYPED && typed.size() < party.getMembers().size();
             RelayFrame legacy = mixed ? frame.createLegacy(data) : frame;
 
             // Typed or negotiated recipients keep the original frame.
-            deliver(sender, target, member -> member.getRelay().submit(typed.contains(member) || hasState(member) ? frame : legacy));
+            deliver(sender, target, member -> member.getRelay().submit(typed.contains(member) || member.getDatagrams().hasState() ? frame : legacy));
 
             return true;
         }
@@ -220,9 +219,7 @@ public final class PartyRelay {
 
     public boolean canReach(Session sender, int target) {
         synchronized (party) {
-            for (Session member : party.getMembers()) if (isRecipient(sender, member, target)) return true;
-
-            return false;
+            return party.getMembers().stream().anyMatch(member -> isRecipient(sender, member, target));
         }
     }
 
@@ -253,17 +250,6 @@ public final class PartyRelay {
 
     Session getMember(int seat) {
         return party.getMembers().stream().filter(member -> party.getSlot(member) == seat).findFirst().orElse(null);
-    }
-
-    /**
-     * @param member A member.
-     * @return Whether its secure link negotiated stamped movement.
-     */
-
-    static boolean hasState(Session member) {
-        SecureLink link = member.getDatagrams().getSecure();
-
-        return link != null && link.hasState();
     }
 
     /**

@@ -2,9 +2,8 @@ package com.openrac.server.controllers;
 
 import io.netty.channel.Channel;
 
-import com.openrac.common.net.datagrams.OutgoingDatagram;
+import com.openrac.common.net.packets.Opcodes;
 import com.openrac.common.net.packets.model.InputBuffer;
-import com.openrac.common.net.packets.out.DataPacket;
 import com.openrac.common.system.constants.NetworkConstants;
 import com.openrac.common.utils.logger.Log;
 import com.openrac.server.game.campaign.CampaignChannel;
@@ -19,116 +18,24 @@ import com.openrac.server.game.relay.RelayState;
 import com.openrac.server.game.relay.RelayStats;
 import com.openrac.server.game.relay.StateBundle;
 import com.openrac.server.game.session.Session;
-import com.openrac.server.game.session.SessionMetrics.Counter;
 import com.openrac.server.net.Connection;
 import com.openrac.server.net.datagrams.SecureLink;
 import com.openrac.server.system.constants.RelayConstants;
 
 import java.nio.ByteBuffer;
-import java.util.function.Consumer;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 
 /**
- * Passes game traffic between a party's members, whichever way it arrived. DATA and its datagrams
- * follow the party's links unread. A relayed frame is checked first: replaceable movement draws
- * from the relay rate and may be dropped over it, while events and objects are never rate dropped.
- * Every frame draws from flood limits no game reaches, and every drop is counted and logged. This
- * class holds no state: the sender's budgets and the party's relay each have a lock of their own.
+ * Relays game frames between a party's members, whichever way they arrived. Each is checked
+ * first: replaceable movement draws from the relay rate and may be dropped over it, while events
+ * and objects are never rate dropped. Every frame draws from flood limits no game reaches, and
+ * every drop is counted and logged. This class holds no state: the sender's budgets and the
+ * party's relay each have a lock of their own.
  */
 
 public class RelayController {
-    /**
-     * Forwards game data along the party's links, unread.
-     * @param session The session that sent the data.
-     * @param target From the host, a member's session id or the broadcast target.
-     * @param data The data.
-     */
-
-    public static void forward(Session session, int target, byte[] data) {
-        Party party = session.getParty();
-
-        // Data sent outside a party has nowhere to go.
-        if (party == null) return;
-
-        // Game data flows every frame, so only build the line when shown.
-        if (Log.isVerbose()) Log.verbose("Data from session " + session.getId() + " to " + target + " in party " + party.getCode() + ": " + data.length + " bytes.");
-
-        DataPacket packet = new DataPacket(session.getId(), data);
-
-        forward(party, session, target, member -> member.send(packet));
-    }
-
-    /**
-     * Forwards game state that arrived in a datagram, over UDP where a recipient has bound it.
-     * @param udp The server's datagram channel.
-     * @param session The session that sent the state.
-     * @param target From the host, a member's session id or the broadcast target.
-     * @param state The state.
-     */
-
-    public static void forwardState(Channel udp, Session session, int target, byte[] state) {
-        Party party = session.getParty();
-
-        // State sent outside a party has nowhere to go.
-        if (party == null) return;
-
-        // State flows every frame, so only build the line when shown.
-        if (Log.isVerbose())
-            Log.verbose("State from session " + session.getId() + " to " + target + " in party " + party.getCode() + ": " + state.length + " bytes.");
-
-        byte[] datagram = new OutgoingDatagram(session.getId(), state).toByteArray();
-        DataPacket fallback = new DataPacket(session.getId(), state);
-
-        forward(party, session, target, member -> deliverState(udp, member, datagram, fallback));
-    }
-
-    /**
-     * Hands game data the server never reads to each recipient, along the party's links. It takes
-     * no lock, as nothing about the data has to agree with the members.
-     * @param party The sender's party.
-     * @param sender The member that sent the data.
-     * @param target From the host, a member's session id or the broadcast target.
-     * @param delivery Sends the data to one recipient.
-     */
-
-    private static void forward(Party party, Session sender, int target, Consumer<Session> delivery) {
-        Session host = party.getHost();
-
-        // A member's data only ever goes to the authoritative host.
-        if (sender != host) {
-            // A host that dropped receives nothing until it is back.
-            if (!host.isAway()) delivery.accept(host);
-
-            return;
-        }
-
-        for (Session member : party.getMembers()) {
-            // The host has its own data, and a dropped member hears nothing.
-            if (member == host || member.isAway()) continue;
-
-            // Broadcast reaches everyone, otherwise only the named member.
-            if (target == NetworkConstants.BROADCAST || member.getId() == target) delivery.accept(member);
-        }
-    }
-
-    /**
-     * Sends game state over UDP once a member has bound an address, otherwise over TCP.
-     * @param udp The server's datagram channel.
-     * @param member The recipient.
-     * @param datagram The encoded STATE datagram.
-     * @param fallback The same state as a data packet.
-     */
-
-    private static void deliverState(Channel udp, Session member, byte[] datagram, DataPacket fallback) {
-        // The hub hears how much of a player's traffic each way carries.
-        if (member.getDatagrams().send(udp, datagram)) {
-            member.getMetrics().count(Counter.DATAGRAMS);
-            return;
-        }
-
-        member.getMetrics().count(Counter.FALLBACKS);
-        member.send(fallback);
-    }
-
     /**
      * Relays an event, an object or movement from one member to another, or to every other.
      * @param connection The connection that sent it.
@@ -227,15 +134,56 @@ public class RelayController {
 
         StateBundle.Sample newest = bundle.samples().getLast();
 
-        for (StateBundle.Sample sample : bundle.samples()) {
-            RelayState state = new RelayState(link, sample.getGeneration(), sample.getSequence(), now, true);
-            InputBuffer payload = new InputBuffer(ByteBuffer.wrap(sample.body(), 2 * Integer.BYTES, sample.body().length - 2 * Integer.BYTES));
-
-            // Only a lost datagram leaves an older sample to deliver.
-            if (relaySample(session, payload, state, sample != newest) == null && sample != newest) session.getRelay().getStats().repaired();
-        }
+        // Only a lost datagram leaves an older sample to deliver.
+        for (StateBundle.Sample sample : bundle.samples())
+            if (relaySample(session, link, sample, now, true, sample != newest) == null && sample != newest) session.getRelay().getStats().repaired();
 
         flush(session, now);
+    }
+
+    /**
+     * Relays the movement of a player's bots, which their own console passes on in one stream. Each
+     * sample goes through the checks and the rates of its bot, and the console hears at once what
+     * was handled.
+     * @param owner The player whose console runs the bots.
+     * @param udp The server's datagram channel, or null when the samples came over TCP.
+     * @param body The body, which starts with a bundle's zero.
+     * @param now The receive time in nanoseconds.
+     */
+
+    public static void relayBots(Session owner, Channel udp, byte[] body, long now) {
+        List<StateBundle.BotSample> samples = StateBundle.readBots(body);
+        Party party = owner.getParty();
+
+        // Half a body could move something by accident.
+        if (samples == null) {
+            owner.getRelay().getStats().reject(owner, "UDP", "bots");
+            return;
+        }
+
+        // The console may have left the game a moment ago.
+        if (party == null) return;
+
+        Map<Integer, Session> bots = new HashMap<>();
+
+        for (Session member : party.getMembers()) if (member.getClient().getOwner() == owner) bots.put(member.getId(), member);
+
+        for (StateBundle.BotSample sample : samples) {
+            Session bot = bots.get(sample.bot());
+
+            // A bot that left still has samples on the way.
+            if (bot != null) relaySample(bot, bot.getDatagrams().getSecure(), sample.sample(), now, udp != null, true);
+        }
+
+        flush(owner, now);
+
+        // TCP loses nothing.
+        if (udp == null) return;
+
+        List<StateBundle.Ack> acks = party.getRelay().getMovement().getReceipts(bots.values());
+        SecureLink link = owner.getDatagrams().getSecure();
+
+        if (!acks.isEmpty() && link != null) link.send(Opcodes.Datagram.STATE, () -> StateBundle.serialize(acks), now);
     }
 
     /**
@@ -269,6 +217,24 @@ public class RelayController {
 
         // It may have left meanwhile.
         if (party != null) party.getRelay().getMovement().flush(now);
+    }
+
+    /**
+     * Relays one sample of a bundle unless it was handled before.
+     * @param session The session whose movement it is.
+     * @param link That session's secure link.
+     * @param sample The sample.
+     * @param now The receive time in nanoseconds.
+     * @param udp Whether it came over UDP.
+     * @param repeated Whether a newer sample came along with it.
+     * @return Why it was not relayed, or null when it was.
+     */
+
+    private static DropReason relaySample(Session session, SecureLink link, StateBundle.Sample sample, long now, boolean udp, boolean repeated) {
+        RelayState state = new RelayState(link, sample.getGeneration(), sample.getSequence(), now, udp);
+        InputBuffer payload = new InputBuffer(ByteBuffer.wrap(sample.body(), 2 * Integer.BYTES, sample.body().length - 2 * Integer.BYTES));
+
+        return relaySample(session, payload, state, repeated);
     }
 
     /**

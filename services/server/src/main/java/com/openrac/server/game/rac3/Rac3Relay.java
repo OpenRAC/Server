@@ -102,19 +102,47 @@ public final class Rac3Relay extends GameRelay {
     }
 
     /**
+     * @param send A send for staging or for a late player.
+     * @return Whether the send follows the rules.
+     */
+
+    @Override
+    protected boolean acceptOwn(RelaySend send) {
+        return switch (send.message().kind()) {
+            case WORLD_REQUEST, WORLD -> acceptWorld(send);
+            default -> acceptStaging(send);
+        };
+    }
+
+    /**
      * Judges the host's roster and what the others ask of it.
      * @param send The send.
      * @return Whether the send follows the rules.
      */
 
-    @Override
-    protected boolean acceptStaging(RelaySend send) {
+    private boolean acceptStaging(RelaySend send) {
         // Only the host publishes the roster.
         if (send.message().kind() == RelayKind.ROOM_STATE) return send.host() && rosterRules.isCurrent(send.message());
 
         // A member asks the host to change its own players while staging.
         return !send.host() && send.target() == party.getHost().getId() && seats.hasSeat(send.sender(), send.message().getByte(1))
                 && party.getState() == MatchState.STAGING;
+    }
+
+    /**
+     * Judges what a late player asks for and what the host answers. Only the host knows the match,
+     * and only while it runs.
+     * @param send The send.
+     * @return Whether the send follows the rules.
+     */
+
+    private boolean acceptWorld(RelaySend send) {
+        if (party.getState() != MatchState.STARTED) return false;
+
+        // The answer goes to the one who asked.
+        if (send.message().kind() == RelayKind.WORLD) return send.host() && !send.isBroadcast();
+
+        return !send.host() && send.target() == party.getHost().getId();
     }
 
     /**

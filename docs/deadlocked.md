@@ -176,7 +176,7 @@ Two to four players play the disc's campaign in rooms of the family `rac4-coop-1
 the same level from the same input, so the server only passes messages on. It does not read them,
 rate the match, check the game data or keep a result.
 
-A game asks for EXT_CAMPAIGN (0x40000) in HELLO, next to EXT_RELAY_STATE and EXT_FILTERS. The server
+A game asks for EXT_CAMPAIGN (0x100000) in HELLO, next to EXT_RELAY_STATE and EXT_FILTERS. The server
 grants it in the bits of SECURE_UDP (packet 20). Without that grant the server has no such rooms,
 and a request that names their family closes the connection.
 

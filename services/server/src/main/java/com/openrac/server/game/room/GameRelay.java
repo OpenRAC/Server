@@ -79,12 +79,12 @@ public abstract class GameRelay extends RoomState {
     protected void note(GameMessage message) {}
 
     /**
-     * Judges the port's own staging sends, which not every game has.
+     * Judges the port's own sends for staging and for late players, which not every game has.
      * @param send The send.
      * @return Whether the send follows the rules.
      */
 
-    protected boolean acceptStaging(RelaySend send) {
+    protected boolean acceptOwn(RelaySend send) {
         return false;
     }
 
@@ -222,7 +222,7 @@ public abstract class GameRelay extends RoomState {
             case OBJECT_RELEASE -> release(message.getNetworkInt(0), sender);
             case OBJECT_WIDE -> acceptWideSettings(send);
             case MATCH_END_WIDE -> acceptWideScores(send);
-            case ROOM_STATE, ROOM_REQUEST -> acceptStaging(send);
+            case ROOM_STATE, ROOM_REQUEST, WORLD_REQUEST, WORLD -> acceptOwn(send);
             // An empty send needs no checking.
             case REPLAY -> true;
             // Only the host may send a non-empty one.

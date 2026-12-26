@@ -20,7 +20,9 @@ public enum RelayKind {
     REPLAY, // Empty: asks the publisher for a directed copy of its current objects.
     KINDS, // Empty or one byte: the sender takes typed room packets.
     /* A room packet with the game's send flags byte ahead of the class byte. */
-    TYPED;
+    TYPED,
+    WORLD_REQUEST, // Asks the host for the running match, for a late player.
+    WORLD; // One part of the host's answer.
 
     /**
      * Resolves a relay kind from its byte.

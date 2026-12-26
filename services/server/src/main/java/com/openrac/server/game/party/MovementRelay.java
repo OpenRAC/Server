@@ -22,6 +22,7 @@ import com.openrac.server.net.datagrams.SecureLink;
 import com.openrac.server.system.constants.RepeatConstants;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
@@ -71,7 +72,7 @@ public final class MovementRelay {
         packet.writeInt(generation);
 
         // Only negotiated links understand the generation packet.
-        for (Session member : party.getMembers()) if (PartyRelay.hasState(member) && !party.isJoining(member)) member.send(packet);
+        for (Session member : party.getMembers()) if (member.getDatagrams().hasState() && !party.isJoining(member)) member.send(packet);
 
         Log.debug("Relay state party=" + party.getCode() + " gen=" + Integer.toUnsignedString(generation) + " host=" + party.getHost().getId() + ".");
     }
@@ -134,6 +135,9 @@ public final class MovementRelay {
             boolean paired = party.isHost(sender) && rules.hasPendingPair();
 
             relay.deliver(sender, target, member -> {
+                // One console hands its own players' movement around itself.
+                if (member.getClient().isBot() || sender.getClient().getOwner() == member) return;
+
                 // An older game knows only the generation it was told last.
                 if (!ledger.isReadable(member, state.generation())) return;
 
@@ -209,6 +213,17 @@ public final class MovementRelay {
         synchronized (party) {
             // A reconnect starts its own queue.
             if (link == member.getDatagrams().getSecure()) ledger.confirm(member, acks, now);
+        }
+    }
+
+    /**
+     * @param bots Members whose movement came in one stream.
+     * @return What was handled of each, leaving out those of whom nothing was.
+     */
+
+    public List<StateBundle.Ack> getReceipts(Collection<Session> bots) {
+        synchronized (party) {
+            return ledger.getReceipts(bots);
         }
     }
 

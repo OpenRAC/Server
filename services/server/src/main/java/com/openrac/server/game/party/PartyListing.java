@@ -1,6 +1,7 @@
 package com.openrac.server.game.party;
 
 import com.openrac.common.net.packets.model.OutputBuffer;
+import com.openrac.common.net.packets.model.party.MatchState;
 import com.openrac.common.net.packets.values.Denial;
 import com.openrac.common.system.constants.RoomConstants;
 import com.openrac.server.controllers.ReservationController;
@@ -88,11 +89,18 @@ public final class PartyListing {
         // Only menus with a quick match mark games, never custom maps.
         if (viewer.getClient().getQuickMatchOffer() != 0 && !party.getSettings().getMap().isCustom() && suits(party.getHost(), viewer)) flags |= RoomConstants.LIST_SUITS;
 
+        // Older menus refuse a flag they do not know.
+        if (viewer.getClient().canJoinLate() && party.getState() == MatchState.STARTED && AdmissionRules.takesNewcomer(party, viewer))
+            flags |= RoomConstants.LIST_OPEN_MATCH;
+
         // The password itself is never part of a list.
         if (policy.password() != null) flags |= RoomConstants.LIST_LOCKED;
 
         // A party short of places or slots is full for this viewer.
-        if (party.getPlayers() + coming > party.getSettings().getAdmissionSize() || !party.hasFreeSlot()) flags |= RoomConstants.LIST_FULL;
+        int bots = AdmissionRules.getBotPlaces(party, viewer);
+
+        // Bots leave as soon as a player needs their places.
+        if (party.getPlayers() - bots + coming > party.getSettings().getAdmissionSize() || !party.hasFreeSlot() && bots == 0) flags |= RoomConstants.LIST_FULL;
 
         return flags;
     }

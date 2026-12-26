@@ -189,7 +189,8 @@ public final class Opcodes {
         PROOF,
         GUEST,
         IDENTITY,
-        REPLY;
+        REPLY,
+        BOT; // A bot logs in at a server with its host's ticket.
 
         /**
          * Resolves an account opcode from its byte.
@@ -349,7 +350,9 @@ public final class Opcodes {
         ACCEPT, // Take an invitation, with the local players coming.
         DECLINE, // Turn an invitation down.
         JOIN, // Join a friend's open game.
-        DIRECTORY; // List the players online, after a session id.
+        DIRECTORY, // List the players online, after a session id.
+        BOT_TICKET, // A host asks for the ticket of one bot.
+        BOT_FOLLOW; // A bot asks for its place in its host's game.
 
         /**
          * Resolves an invite request from its byte.
@@ -371,6 +374,8 @@ public final class Opcodes {
         REMOVED, // An invitation is answered, withdrawn or out of time.
         STATUS, // Whether the player's own invitation went out.
         DIRECTORY, // A page of the players online.
-        GAME // The game an accepted invitation leads to.
+        GAME, // The game an accepted invitation leads to.
+        BOT_LIMIT, // How many bots the host's game may have.
+        BOT_TICKET // One bot's ticket, empty when there is no place.
     }
 }
