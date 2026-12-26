@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.List;
@@ -63,6 +64,10 @@ class CompactBundleTests {
         Assertions.assertNull(CompactBundle.read(Arrays.copyOf(BODY, BODY.length + 1)));
         Assertions.assertNull(CompactBundle.read(new byte[1163]));
 
+        byte[] generation = BODY.clone();
+        generation[3] = 1;
+        Assertions.assertNull(CompactBundle.read(generation));
+
         byte[] seat = BODY.clone();
         seat[10] = 1;
         Assertions.assertNull(CompactBundle.read(seat));
@@ -70,6 +75,17 @@ class CompactBundleTests {
         byte[] length = BODY.clone();
         length[19] = 5;
         Assertions.assertNull(CompactBundle.read(length));
+    }
+
+    @Test
+    @DisplayName("A short bundle holds one window even with tiny samples")
+    void testWindow() {
+        ByteBuffer body = ByteBuffer.allocate(14 + 33 * 8).putInt(0).put((byte) 0x81).put((byte) 1).putLong(0);
+
+        for (int i = 1; i <= 33; i++) body.putShort((short) 6).putShort((short) 1).putShort((short) i).putShort((short) 9);
+
+        Assertions.assertEquals(32, CompactBundle.read(Arrays.copyOf(body.array(), 14 + 32 * 8)).samples().size());
+        Assertions.assertNull(CompactBundle.read(body.array()));
     }
 
     @Test

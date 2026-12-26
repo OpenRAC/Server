@@ -27,7 +27,8 @@ public record CompactBundle(int generation, int wanted, List<Ack> acks, List<Sam
         ByteBuffer buffer = ByteBuffer.wrap(body);
 
         // Half a bundle could confirm something by accident.
-        if (body.length < NetworkConstants.COMPACT_UP_HEADER || body.length > NetworkConstants.MAX_BUNDLE_BYTES || !isCompact(body)) return null;
+        if (body.length < NetworkConstants.COMPACT_UP_HEADER || body.length > NetworkConstants.MAX_BUNDLE_BYTES
+                || buffer.getInt() != 0 || !isCompact(body)) return null;
 
         buffer.position(Integer.BYTES + 1);
 
@@ -45,6 +46,9 @@ public record CompactBundle(int generation, int wanted, List<Ack> acks, List<Sam
             acks.add(new Ack(Integer.numberOfTrailingZeros(seats), Short.toUnsignedInt(buffer.getShort())));
 
         while (buffer.hasRemaining()) {
+            // Tiny samples must still fit the sender's repeat window.
+            if (samples.size() == NetworkConstants.MAX_BUNDLE_SAMPLES) return null;
+
             Sample sample = readSample(buffer);
 
             // One that is cut short spoils the rest.
@@ -55,15 +59,6 @@ public record CompactBundle(int generation, int wanted, List<Ack> acks, List<Sam
 
         // Acks alone are no bundle.
         return samples.isEmpty() ? null : new CompactBundle(generation, wanted, acks, samples);
-    }
-
-    /**
-     * @param body A decrypted datagram that starts with a bundle's zero.
-     * @return Whether a client wrote it in the short form. The longer form has the number of acks there.
-     */
-
-    public static boolean isCompact(byte[] body) {
-        return body.length > Integer.BYTES && Byte.toUnsignedInt(body[Integer.BYTES]) == NetworkConstants.COMPACT_UP;
     }
 
     /**
@@ -107,6 +102,15 @@ public record CompactBundle(int generation, int wanted, List<Ack> acks, List<Sam
         int unused = Integer.SIZE - bits;
 
         return known + (low - known << unused >> unused);
+    }
+
+    /**
+     * @param body A decrypted datagram that starts with a bundle's zero.
+     * @return Whether a client wrote it in the short form. The longer form has the number of acks there.
+     */
+
+    public static boolean isCompact(byte[] body) {
+        return body.length > Integer.BYTES && Byte.toUnsignedInt(body[Integer.BYTES]) == NetworkConstants.COMPACT_UP;
     }
 
     /**

@@ -17,10 +17,6 @@ import java.util.Map;
 final class LoadUplink {
     private static final long OLDEST = 500_000_000L; // Nanoseconds. The game repeats nothing older.
     private static final long UNANSWERED = 250_000_000L; // This long without a new ack, TCP helps.
-    private static final int UP = 0x81; // The short form's fifth byte.
-    private static final int DOWN = 0x82;
-    private static final int EVERYBODY = 0xFF;
-    private static final int UP_HEAD = 14;
     private static final int SHORTER = 10; // Bytes a short sample saves.
 
     private final boolean compact;
@@ -64,6 +60,9 @@ final class LoadUplink {
 
         unconfirmed.removeIf(old -> old.isReplacedBy(sample) || now - old.time() > OLDEST);
         unconfirmed.add(sample);
+
+        // The game has only one repeat window.
+        if (unconfirmed.size() > NetworkConstants.MAX_BUNDLE_SAMPLES) unconfirmed.removeFirst();
     }
 
     /**
@@ -74,7 +73,8 @@ final class LoadUplink {
 
     byte[] pack(List<LoadHearing.Ack> acks) {
         int saved = compact ? SHORTER : 0;
-        int length = compact ? UP_HEAD + acks.size() * Short.BYTES : NetworkConstants.BUNDLE_HEADER + acks.size() * NetworkConstants.ACK_LENGTH;
+        int length = compact ? NetworkConstants.COMPACT_UP_HEADER + acks.size() * Short.BYTES
+                : NetworkConstants.BUNDLE_HEADER + acks.size() * NetworkConstants.ACK_LENGTH;
 
         for (LoadStream.Sent sample : unconfirmed) length += Short.BYTES + sample.body().length - saved;
         // The oldest is the one the others miss least.
@@ -105,13 +105,13 @@ final class LoadUplink {
 
         for (LoadHearing.Ack ack : sorted) mask |= 1 << seats.get(ack.source());
 
-        bundle.put((byte) UP).put((byte) generation).putInt(wanted).putInt(mask);
+        bundle.put((byte) NetworkConstants.COMPACT_UP).put((byte) generation).putInt(wanted).putInt(mask);
         for (LoadHearing.Ack ack : sorted) bundle.putShort((short) ack.sequence());
 
         for (LoadStream.Sent sample : unconfirmed) {
             byte[] body = sample.body();
 
-            bundle.putShort((short) (body.length - SHORTER)).put((byte) EVERYBODY).put(body[3]).putShort((short) sample.sequence());
+            bundle.putShort((short) (body.length - SHORTER)).put((byte) NetworkConstants.COMPACT_EVERYBODY).put(body[3]).putShort((short) sample.sequence());
             // The kind and the class are always the same.
             bundle.put(body[NetworkConstants.STATE_HEADER + 1]).put(body, NetworkConstants.STATE_HEADER + 3, body.length - NetworkConstants.STATE_HEADER - 3);
         }
@@ -133,7 +133,7 @@ final class LoadUplink {
             return;
         }
 
-        boolean isShort = Byte.toUnsignedInt(body.position(Integer.BYTES).get()) == DOWN;
+        boolean isShort = Byte.toUnsignedInt(body.position(Integer.BYTES).get()) == NetworkConstants.COMPACT_DOWN;
 
         LoadBot.require(isShort == compact, "The wrong form");
 

@@ -37,6 +37,9 @@ public record StateBundle(List<Ack> acks, List<Sample> samples) {
         for (int i = 0; i < count; i++) acks.add(new Ack(buffer.getInt(), buffer.getInt(), buffer.getInt()));
 
         while (buffer.hasRemaining()) {
+            // Tiny samples must still fit the sender's repeat window.
+            if (samples.size() == NetworkConstants.MAX_BUNDLE_SAMPLES) return null;
+
             // A length cut short ends no valid bundle.
             if (buffer.remaining() < Short.BYTES) return null;
 

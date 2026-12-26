@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 
 import java.nio.ByteBuffer;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -28,6 +29,15 @@ class StateBundleTests {
         Assertions.assertEquals(4, bundle.samples().getLast().getGeneration());
         Assertions.assertEquals(1, bundle.samples().getLast().getSequence());
         Assertions.assertEquals(List.of(), StateBundle.read(StateBundle.serialize(null, List.of(first))).acks());
+    }
+
+    @Test
+    @DisplayName("A bundle holds one window even with tiny samples")
+    void testWindow() {
+        byte[] sample = createSample(3, 1, 13);
+
+        Assertions.assertEquals(32, StateBundle.read(StateBundle.serialize(null, Collections.nCopies(32, sample))).samples().size());
+        Assertions.assertNull(StateBundle.read(StateBundle.serialize(null, Collections.nCopies(33, sample))));
     }
 
     @Test

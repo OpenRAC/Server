@@ -1,5 +1,6 @@
 package com.openrac.server.game.relay;
 
+import com.openrac.common.system.constants.NetworkConstants;
 import com.openrac.server.system.constants.RepeatConstants;
 
 import java.util.ArrayDeque;
@@ -47,7 +48,7 @@ public final class RepeatQueue {
         samples.add(sample);
 
         // The count bounds what a silent recipient costs.
-        while (samples.size() > RepeatConstants.MAX_REPEATS
+        while (samples.size() > NetworkConstants.MAX_BUNDLE_SAMPLES
                 || sample.getTime() - samples.getFirst().getTime() > RepeatConstants.REPEAT_NANOS) removeOldest();
     }
 

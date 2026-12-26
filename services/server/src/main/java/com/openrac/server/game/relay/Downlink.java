@@ -147,7 +147,7 @@ public final class Downlink {
             }
 
             // Splitting a source's samples would make the older ones useless.
-            if (length > left) {
+            if (length > left || samples.size() + next.size() > NetworkConstants.MAX_BUNDLE_SAMPLES) {
                 bodies.add(serialize(receipt, samples));
                 samples.clear();
                 left = room;
