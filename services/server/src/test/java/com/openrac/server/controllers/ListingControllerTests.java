@@ -177,7 +177,8 @@ class ListingControllerTests extends ClientTestCase {
             payload.readString();
             payload.readString();
             payload.readUnsignedByte();
-            Assertions.assertEquals(24, payload.readUnsignedByte());
+            // Its host says no width, so the room is the disc's.
+            Assertions.assertEquals(PartyConstants.CLASSIC_WIDTH, payload.readUnsignedByte());
         }
     }
 

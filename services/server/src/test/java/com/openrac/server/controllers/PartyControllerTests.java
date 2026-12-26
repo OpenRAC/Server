@@ -223,6 +223,32 @@ class PartyControllerTests extends ClientTestCase {
         }
 
         @Test
+        @DisplayName("A room is as wide as its host's game, and as the disc's when that says nothing")
+        void testWidths() {
+            // Older builds end their HELLO before the width.
+            Assertions.assertEquals(PartyConstants.CLASSIC_WIDTH, getSize(connect("Ratchet"), FAMILY));
+            Assertions.assertEquals(PartyConstants.CLASSIC_WIDTH, getSize(connect("Clank"), "rac3-pal-1"));
+
+            for (int width : new int[] {PartyConstants.CLASSIC_WIDTH, 16, 17, WIDTH})
+                Assertions.assertEquals(width, getSize(connectModern("Qwark", CapabilityConstants.CLIENT_KEEPS_ALIVE, PROTOCOL, width), FAMILY));
+
+            // The other games' rooms stay as they were.
+            Assertions.assertEquals(PartyConstants.MAX_PARTY_SIZE, getSize(connect("Angela"), RAC1));
+        }
+
+        /**
+         * @param host A client without a party.
+         * @param family Its game family.
+         * @return The slots of the party it opens.
+         */
+
+        private int getSize(Client host, String family) {
+            createRoom(host, "Room", family);
+
+            return SessionController.get(host.id).getParty().getSize();
+        }
+
+        @Test
         @DisplayName("Every Up Your Arsenal family holds twenty-four players")
         void testRatchet3Sizes() {
             for (String family : List.of("rac3-60-1", "rac3-pal-1", "rac3-ntsc-1")) Assertions.assertEquals(24, PartyConstants.getPartySize(family));

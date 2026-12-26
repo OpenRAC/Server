@@ -44,6 +44,8 @@ public class PartyConstants {
     // Only these families get voice, markers and movement generations.
     public static final Set<String> RELAYED_FAMILIES = Set.of(VERSIONED_FAMILY, "rac3-pal-1", "rac3-ntsc-1");
 
+    public static final int CLASSIC_WIDTH = 8; // For builds of those families that do not say theirs.
+
     // What a creator may set in a policy's flags.
     public static final int CREATOR_FLAGS = RoomConstants.LIST_HIDDEN | RoomConstants.LIST_VOICE | RoomConstants.LIST_TRUSTED;
 

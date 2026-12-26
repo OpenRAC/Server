@@ -133,7 +133,8 @@ the host of the party it asks for: a different relay protocol, or a room with mo
 game shows, is refused with `INCOMPATIBLE` and what differs. A client that says nothing is protocol
 0, so older clients keep playing with each other, and not with newer builds that relay differently.
 Up Your Arsenal's PAL and NTSC-U discs share one family and both say width 24. An older build that
-says 8 or 16 makes rooms of that size and is kept out of wider ones. Each party's family, size and the protocol, disc and build
+says 8 or 16 makes rooms of that size and is kept out of wider ones, and one that says nothing counts
+as 8, the disc's own. Each party's family, size and the protocol, disc and build
 of each member are logged at create and join.
 
 ## Statistics

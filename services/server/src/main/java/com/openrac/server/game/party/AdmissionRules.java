@@ -14,6 +14,7 @@ import com.openrac.server.controllers.ReservationController;
 import com.openrac.server.game.session.Session;
 import com.openrac.server.net.discovery.ServerListing;
 import com.openrac.server.system.constants.AdmissionConstants;
+import com.openrac.server.system.constants.PartyConstants;
 
 import java.util.Locale;
 
@@ -63,19 +64,35 @@ public final class AdmissionRules {
 
     private static ErrorPacket checkClient(Party party, Session session) {
         int protocol = party.getHost().getClient().getProtocol();
-        int width = session.getClient().getWidth();
+        boolean unsaid = session.getClient().getWidth() == 0;
 
         // Games of different protocols cannot read each other's frames.
         if (session.getClient().getProtocol() != protocol) return new ErrorPacket(Opcodes.Error.INCOMPATIBLE, "protocol " + protocol);
 
-        // An older client names no width, which only versioned parties need.
-        if (width < party.getSize() && (width != 0 || party.getSettings().isVersioned()))
+        // Versioned parties need a client that names its width.
+        if (getWidth(session, party.getFamily()) < party.getSize() || unsaid && party.getSettings().isVersioned())
             return new ErrorPacket(Opcodes.Error.INCOMPATIBLE, "width " + party.getSize());
 
         // An older game would load the disc's map instead.
         if (party.getSettings().getMap().isCustom() && !session.getClient().hasMaps()) return new ErrorPacket(Opcodes.Error.INCOMPATIBLE, "custom maps");
 
         return null;
+    }
+
+    /**
+     * @param session A session.
+     * @param family Its game family.
+     * @return The most players a room of its game shows. A build that does not say it knows the
+     * disc's rooms, and in families without any those of every size.
+     */
+
+    public static int getWidth(Session session, String family) {
+        int width = session.getClient().getWidth();
+
+        // Newer builds say it themselves.
+        if (width != 0) return width;
+
+        return PartyConstants.RELAYED_FAMILIES.contains(family) ? PartyConstants.CLASSIC_WIDTH : PartyConstants.MAX_SLOTS;
     }
 
     /**

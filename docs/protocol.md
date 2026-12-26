@@ -446,7 +446,7 @@ this order, and a client that stops before one gets the default.
 | relay protocol, unsigned short | 0 | The `RELAY` payloads the client speaks. Every member of a party speaks the host's: a different one is refused with `INCOMPATIBLE`. Below `MIN_CLIENT_PROTOCOL` the hello is refused |
 | build string | empty | Up to 32 characters, logged only |
 | disc region byte | 0 | `DiscRegion`: 0 unknown, 1 PAL, 2 NTSC-U, 3 NTSC-J; logged |
-| width byte | 0 | The most players a room of the client's game shows; a room with more slots refuses it with `INCOMPATIBLE`, and its own room is no wider. 0: not said |
+| width byte | 0 | The most players a room of the client's game shows; a room with more slots refuses it with `INCOMPATIBLE`, and its own room is no wider. 0: not said, which counts as 8 in Up Your Arsenal's families |
 | mod state string | absent | `none` or comma-separated mod IDs |
 | extensions u32 | 0 | Only with CLIENT_EXTENDED, see [secure UDP](#secure-udp-and-party-voice) |
 
@@ -605,7 +605,8 @@ local ordinal. Its high nibble selects four changes of 5, 10, 15 or 19 bits each
 MSB first and rounded up once. Bit 24 adds the extension.
 
 The game has four bits for a player's number in ids, shots and pushes. A room of more than 16 slots
-adds the fifth; smaller rooms are unchanged, whatever these bits hold:
+adds the fifth. Smaller rooms read four and ignore the others, but for a shot with bit 4 or 5 set, which is
+refused in them as it always was:
 
 | Where | The creator or slot |
 |---|---|

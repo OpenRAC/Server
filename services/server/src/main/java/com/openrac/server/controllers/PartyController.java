@@ -127,15 +127,12 @@ public class PartyController {
 
     private static int limitSize(Session session, String family, int asked) {
         int size = PartyConstants.getPartySize(family);
-        int width = session.getClient().getWidth();
 
         // A host may ask for fewer slots than its family, never more.
         if (asked > 0) size = Math.min(size, asked);
 
         // Nor more than its own game shows.
-        if (width > 0) size = Math.min(size, width);
-
-        return size;
+        return Math.min(size, AdmissionRules.getWidth(session, family));
     }
 
     /**
