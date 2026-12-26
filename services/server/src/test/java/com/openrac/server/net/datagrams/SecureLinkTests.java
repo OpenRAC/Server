@@ -60,6 +60,33 @@ class SecureLinkTests extends SecureTestCase {
         }
 
         @Test
+        @DisplayName("A delayed bind cannot undo the newer endpoint or its listen flag")
+        void testDelayedBind() throws Exception {
+            SecurePeer peer = new SecurePeer();
+            SecureLink link = peer.session.getDatagrams().getSecure();
+            InetSocketAddress previous = peer.address;
+            ByteBuf wire = Unpooled.wrappedBuffer(peer.seal(0, 1, new byte[]{0}));
+            ByteBuf body = Unpooled.buffer(1);
+
+            try {
+                // The first loop pauses after accepting the old bind.
+                SecureHeader header = SecureHeader.read(wire);
+                Assertions.assertTrue(link.open(header, wire, body));
+                peer.address = new InetSocketAddress("127.0.0.1", 6000);
+                peer.bind(2);
+
+                // Turning voice off normally bypasses the spacing between binds.
+                link.bind(udp, previous, header.sequence(), body.getByte(0), now);
+                Assertions.assertTrue(link.isBoundTo(peer.address, now));
+                Assertions.assertTrue(link.isListening(now));
+                Assertions.assertNull(udp.readOutbound());
+            } finally {
+                body.release();
+                wire.release();
+            }
+        }
+
+        @Test
         @DisplayName("Of two copies that reach two loops at once only one counts")
         void testLoops() throws Exception {
             SecurePeer peer = new SecurePeer();

@@ -152,6 +152,9 @@ public final class SecureLink {
      */
 
     public synchronized void bind(Channel udp, InetSocketAddress from, long sequence, int listen, long now) {
+        // Another socket may have accepted a newer bind meanwhile.
+        if (sequence != received[Opcodes.Datagram.BIND.ordinal()].getHighest()) return;
+
         // Only one bit of the flag byte is defined.
         if ((listen & ~1) != 0) return;
 
