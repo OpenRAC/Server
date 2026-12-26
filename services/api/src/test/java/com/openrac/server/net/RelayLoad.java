@@ -4,6 +4,7 @@ import io.netty.channel.EventLoop;
 import io.netty.channel.embedded.EmbeddedChannel;
 import io.netty.util.concurrent.EventExecutor;
 
+import com.openrac.api.model.LiveFeed;
 import com.openrac.common.net.packets.Packets;
 import com.openrac.common.net.packets.model.InputBuffer;
 import com.openrac.common.net.packets.model.OutgoingPacket;
@@ -59,7 +60,11 @@ public final class RelayLoad implements AutoCloseable {
         tls = trust(directory.resolve("server/public/cert.pem"));
     }
 
-    /** Trust one certificate and no other. */
+    /**
+     * Trust one certificate and no other.
+     * @param certificate The test certificate.
+     * @return A context pinned to it.
+     */
 
     static SSLContext trust(Path certificate) throws Exception {
         KeyStore pins = KeyStore.getInstance(KeyStore.getDefaultType());
@@ -119,7 +124,10 @@ public final class RelayLoad implements AutoCloseable {
         return port;
     }
 
-    /** Ask the system for a port nobody has. */
+    /**
+     * Ask the system for a port nobody has.
+     * @return The port selected on loopback.
+     */
 
     static int findPort() throws IOException {
         try (ServerSocket free = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
@@ -127,7 +135,14 @@ public final class RelayLoad implements AutoCloseable {
         }
     }
 
-    /** The settings of a server that knows nobody, not even a hub, and takes many players from one address. */
+    /**
+     * The settings of a server that knows nobody, not even a hub, and takes many players from one address.
+     * @param port The game port.
+     * @param directory Where the run keeps its files.
+     * @param connections The connection limit for this address.
+     * @param rooms The room limit for this address.
+     * @return The arguments for this run.
+     */
 
     static String[] getSettings(int port, Path directory, int connections, int rooms) {
         return new String[]{"--mode", "standalone", "--hub-address", "127.0.0.1:1", "--port", Integer.toString(port), "--max-connections-per-address", Integer.toString(connections),
@@ -150,7 +165,7 @@ public final class RelayLoad implements AutoCloseable {
             long deadline = System.nanoTime() + SECOND * 2;
             while (SessionController.get(speaker.id).getMetrics().getCount(Counter.VOICE) < 2 && System.nanoTime() < deadline) Thread.sleep(5);
             LoadBot.require(SessionController.get(speaker.id).getMetrics().getCount(Counter.VOICE) == 2, "Unexpected voice count");
-            com.openrac.api.model.LiveFeed.Sample sample = feed.sample(null);
+            LiveFeed.Sample sample = feed.sample(null);
             LoadBot.require(sample.speakers().equals(List.of(SessionController.get(speaker.id).getName())), "Missing speaker");
             LoadBot.require(sample.udp() && sample.incoming() > 0, "Missing UDP traffic");
             LoadBot.require(feed.sample(null).speakers().isEmpty(), "Stale speaker");

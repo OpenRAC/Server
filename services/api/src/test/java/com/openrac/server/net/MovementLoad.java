@@ -143,12 +143,14 @@ public final class MovementLoad implements AutoCloseable {
             begin(start);
             waitUntil(from);
 
+            // External runs have no local process counters.
             cpu = server == null ? 0 : server.getCpu();
 
             waitUntil(to);
             // Only a process of ours tells what it took.
             cpu = server == null ? -1 : server.getCpu() - cpu;
 
+            // Missing memory figures use the same sentinel.
             memory = server == null ? -1 : server.getMemory();
 
             // What is on its way still counts.
@@ -171,8 +173,11 @@ public final class MovementLoad implements AutoCloseable {
         List<LoadBot> members = new ArrayList<>();
         String code = "";
 
+        // Everybody in one run speaks the same format.
+        int extensions = plan.compact() ? EXTENSIONS | CapabilityConstants.EXT_STATE_COMPACT : EXTENSIONS;
+
         for (int seat = 0; seat < plan.players(); seat++) {
-            LoadBot bot = new LoadBot(tls, address, lane.getSelector(), plan.width(), EXTENSIONS | (plan.compact() ? CapabilityConstants.EXT_STATE_COMPACT : 0));
+            LoadBot bot = new LoadBot(tls, address, lane.getSelector(), plan.width(), extensions);
             Random random = new Random(plan.seed() * 1_000_003 + bots.size());
 
             bots.add(bot);

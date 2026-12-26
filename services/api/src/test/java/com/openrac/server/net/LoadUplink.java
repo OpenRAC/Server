@@ -72,7 +72,9 @@ final class LoadUplink {
      */
 
     byte[] pack(List<LoadHearing.Ack> acks) {
+        // The short form packs acknowledgments by seat.
         int saved = compact ? SHORTER : 0;
+        // Only the long form carries each source and generation.
         int length = compact ? NetworkConstants.COMPACT_UP_HEADER + acks.size() * Short.BYTES
                 : NetworkConstants.BUNDLE_HEADER + acks.size() * NetworkConstants.ACK_LENGTH;
 

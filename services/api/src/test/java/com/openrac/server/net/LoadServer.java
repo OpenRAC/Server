@@ -116,6 +116,18 @@ final class LoadServer implements AutoCloseable {
     }
 
     /**
+     * @param column A column of ps.
+     * @return What it says about the server.
+     * @throws IOException If the system has no ps.
+     */
+
+    private String ask(String column) throws IOException {
+        Process ps = new ProcessBuilder("ps", "-o", column + "=", "-p", Long.toString(process.pid())).start();
+
+        return new String(ps.getInputStream().readAllBytes()).trim();
+    }
+
+    /**
      * @return Whether it takes connections.
      */
 
@@ -129,18 +141,6 @@ final class LoadServer implements AutoCloseable {
         } catch (IOException exception) {
             return false;
         }
-    }
-
-    /**
-     * @param column A column of ps.
-     * @return What it says about the server.
-     * @throws IOException If the system has no ps.
-     */
-
-    private String ask(String column) throws IOException {
-        Process ps = new ProcessBuilder("ps", "-o", column + "=", "-p", Long.toString(process.pid())).start();
-
-        return new String(ps.getInputStream().readAllBytes()).trim();
     }
 
     /**

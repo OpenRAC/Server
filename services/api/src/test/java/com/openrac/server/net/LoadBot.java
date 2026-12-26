@@ -179,7 +179,11 @@ final class LoadBot implements AutoCloseable {
         send(state);
     }
 
-    /** The slots past eight. The object's length tells the forms apart and serves as the revision. */
+    /**
+     * The slots past eight. The object's length tells the forms apart and serves as the revision.
+     * @param count The occupied slots.
+     * @param length The layout size the server expects.
+     */
 
     private void sendWideSettings(int count, int length) throws IOException {
         ByteBuffer wide = ByteBuffer.allocate(1 + length + Integer.BYTES).put((byte) 4).putInt(1).putInt(1 + length, length).order(ByteOrder.LITTLE_ENDIAN);
@@ -188,7 +192,11 @@ final class LoadBot implements AutoCloseable {
         send(new RelayPacket(NetworkConstants.BROADCAST, wide.array()));
     }
 
-    /** The game's own settings with the first eight slots. */
+    /**
+     * The game's own settings with the first eight slots.
+     * @param count The occupied slots.
+     * @param revision The matching wide settings revision.
+     */
 
     private void sendSettings(int count, int revision) throws IOException {
         ByteBuffer base = ByteBuffer.allocate(441).put((byte) 2).putInt(1).putInt(1).putInt(-1).putInt(0).putInt(437, revision);
@@ -208,7 +216,10 @@ final class LoadBot implements AutoCloseable {
         if (stream != null) tcp.setSoTimeout(0);
     }
 
-    /** Send one length-prefixed frame on the authenticated game connection. */
+    /**
+     * Send one length-prefixed frame on the authenticated game connection.
+     * @param packet The frame to send.
+     */
 
     synchronized void send(OutgoingPacket packet) throws IOException {
         output.writeInt(packet.size());
@@ -216,7 +227,10 @@ final class LoadBot implements AutoCloseable {
         output.flush();
     }
 
-    /** Reject oversized or truncated frames before decoding their fields. */
+    /**
+     * Reject oversized or truncated frames before decoding their fields.
+     * @return The next complete frame.
+     */
 
     InputBuffer next() throws IOException {
         int size = input.readInt();
@@ -272,7 +286,12 @@ final class LoadBot implements AutoCloseable {
             datagram(Datagram.VOICE, ByteBuffer.allocate(8 + size).putInt(revision).putInt(++audio).array());
     }
 
-    /** Encrypt a single negotiated datagram with its authenticated wire header. */
+    /**
+     * Encrypt a single negotiated datagram with its authenticated wire header.
+     * @param kind The negotiated datagram kind.
+     * @param body Its payload.
+     * @return The bytes sent including UDP and IPv4 headers.
+     */
 
     int datagram(Datagram kind, byte[] body) throws Exception {
         long serial = ++sequence[kind.ordinal()];

@@ -34,14 +34,6 @@ final class LoadWire {
     }
 
     /**
-     * @param time When the line gets slower for a while.
-     */
-
-    void setHitchTime(long time) {
-        hitchAt = time;
-    }
-
-    /**
      * Puts a datagram on the line.
      * @param isUp Whether it goes to the server.
      * @param size Its bytes with all headers.
@@ -103,6 +95,14 @@ final class LoadWire {
     private long getExtra(long now) {
         // Before the match there is no hitch.
         return hitchAt == Long.MAX_VALUE ? 0 : hitch.getExtra(now - hitchAt);
+    }
+
+    /**
+     * @param time When the line gets slower for a while.
+     */
+
+    void setHitchTime(long time) {
+        hitchAt = time;
     }
 
     /**
