@@ -7,6 +7,7 @@ import com.openrac.common.net.packets.model.InputBuffer;
 import com.openrac.common.net.packets.out.DataPacket;
 import com.openrac.common.system.constants.NetworkConstants;
 import com.openrac.common.utils.logger.Log;
+import com.openrac.server.game.campaign.CampaignChannel;
 import com.openrac.server.game.party.MarkerBoard;
 import com.openrac.server.game.party.MarkerRequest;
 import com.openrac.server.game.party.Party;
@@ -136,8 +137,30 @@ public class RelayController {
      */
 
     public static void relay(Connection connection, Session session, InputBuffer payload) {
-        int target = payload.readInt();
-        byte[] data = payload.readRemainingBytes();
+        relay(connection, session, payload.readInt(), payload.readRemainingBytes());
+    }
+
+    /**
+     * Relays a campaign's input that came in a datagram.
+     * @param session The session that sent it.
+     * @param message The message.
+     */
+
+    static void relayInput(Session session, byte[] message) {
+        // Probes come from the client's network thread, even while the game hangs.
+        session.getPresence().touch();
+        relay(null, session, NetworkConstants.BROADCAST, CampaignChannel.INPUT.wrap(message));
+    }
+
+    /**
+     * Checks a frame and hands it to the party.
+     * @param connection The connection that sent it, or null for a datagram.
+     * @param session The session that sent it.
+     * @param target A member's session id, or the broadcast target.
+     * @param data The frame.
+     */
+
+    private static void relay(Connection connection, Session session, int target, byte[] data) {
         RelayFrame frame = new RelayFrame(session, data);
         Party party = session.getParty();
         DropReason limit = check(session, party, target, frame, false);

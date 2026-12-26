@@ -2,6 +2,8 @@ package com.openrac.server.game.party;
 
 import com.openrac.common.model.games.OnlineGame;
 import com.openrac.common.net.packets.values.VoicePolicy;
+import com.openrac.server.game.campaign.CampaignAdvert;
+import com.openrac.server.game.campaign.CampaignRelay;
 import com.openrac.server.game.chat.PlayerCard;
 import com.openrac.server.game.rac3.Rac3Advert;
 import com.openrac.server.game.rac4.Rac4Advert;
@@ -19,7 +21,7 @@ public final class PartySettings {
     private static final AtomicInteger revisions = new AtomicInteger();
 
     private final int size;
-    private final OnlineGame game; // Null when the server cannot read the advert.
+    private final String family;
 
     private final PartyMap map = new PartyMap();
 
@@ -33,12 +35,12 @@ public final class PartySettings {
 
     /**
      * @param size The game slots the party holds.
-     * @param game The game, whose advert can name a smaller size, or null.
+     * @param family Its game family, whose adverts can name a smaller size.
      */
 
-    PartySettings(int size, OnlineGame game) {
+    PartySettings(int size, String family) {
         this.size = size;
-        this.game = game;
+        this.family = family;
         this.admissionSize = size;
     }
 
@@ -60,6 +62,31 @@ public final class PartySettings {
 
     public void revise() {
         revision = revisions.incrementAndGet();
+    }
+
+    /**
+     * @param advert A host's advert.
+     * @return How many players it lets in, none when it is broken.
+     */
+
+    private int readLimit(byte[] advert) {
+        // Its rooms are Deadlocked's too, with an advert of their own.
+        if (isCampaign()) return CampaignAdvert.limit(advert, size);
+
+        return switch (OnlineGame.get(family)) {
+            case UP_YOUR_ARSENAL -> Rac3Advert.limit(advert, size);
+            case DEADLOCKED -> Rac4Advert.limit(advert, size);
+            // Any other game's bytes are its own business.
+            case null -> size;
+        };
+    }
+
+    /**
+     * @return Whether it plays Deadlocked's campaign, which newcomers may enter at any time.
+     */
+
+    public boolean isCampaign() {
+        return CampaignRelay.isCampaign(family);
     }
 
     /**
@@ -142,12 +169,7 @@ public final class PartySettings {
 
     public void setAdvert(byte[] advert) {
         // Without an advert only the own size limits it.
-        admissionSize = advert.length == 0 ? size : switch (game) {
-            case UP_YOUR_ARSENAL -> Rac3Advert.limit(advert, size);
-            case DEADLOCKED -> Rac4Advert.limit(advert, size);
-            // Any other game's bytes are its own business.
-            case null -> size;
-        };
+        admissionSize = advert.length == 0 ? size : readLimit(advert);
         this.advert = advert;
     }
 }

@@ -7,6 +7,7 @@ import com.openrac.common.net.packets.model.relay.RoomChannel;
 import com.openrac.common.net.packets.out.RelayPacket;
 import com.openrac.common.system.constants.NetworkConstants;
 import com.openrac.common.system.constants.StreamConstants;
+import com.openrac.server.game.campaign.CampaignChannel;
 import com.openrac.server.game.rac4.ArenaChannels;
 import com.openrac.server.game.session.Session;
 import com.openrac.server.system.constants.RelayConstants;
@@ -40,6 +41,7 @@ public final class RelayFrame {
     private final Session sender;
     private final RelayKind kind; // Null when the payload names none.
     private final RoomChannel channel; // Null for everything but channels both games have.
+    private final CampaignChannel campaign; // Null unless it is a message of Deadlocked's campaign.
     private final String channelName; // As its game calls it, or null.
     private final boolean momentary; // Whether it is of no use after a while.
     private final Delivery delivery;
@@ -95,15 +97,22 @@ public final class RelayFrame {
 
         channel = !arena || ArenaChannels.isShared(id) ? RoomChannel.get(id) : null;
 
+        campaign = arena ? CampaignChannel.find(payload) : null;
+
         // The others go by Deadlocked's own names.
-        if (arena) channelName = ArenaChannels.getName(id);
+        if (campaign != null) channelName = campaign.name();
+        else if (arena) channelName = ArenaChannels.getName(id);
         else channelName = channel == null ? null : channel.name();
 
-        momentary = arena && ArenaChannels.isTalking(id) || channel != null && momentaryChannels.contains(channel);
+        momentary = arena && ArenaChannels.isTalking(id) || campaign == CampaignChannel.INPUT || campaign == CampaignChannel.STATE
+                || channel != null && momentaryChannels.contains(channel);
 
         // Flags asking for reliable delivery keep even movement from being replaced.
         boolean reliableFlags = typed && payload.length > 1 && (Byte.toUnsignedInt(payload[1]) & RelayConstants.RELIABLE_SEND_FLAGS) != 0;
         int player = reliableFlags ? -1 : getPlayer(channel, payload, messageOffset);
+
+        // Each input repeats those before it, so a newer one replaces it.
+        if (campaign == CampaignChannel.INPUT) player = 0;
 
         int ordinal = messageOffset + StreamConstants.ORDINAL_OFFSET;
 
@@ -122,8 +131,10 @@ public final class RelayFrame {
         // Frames outside a game channel share one channel slot.
         key = (long) sender.getId() << 32 | (long) (channel == null ? 0xFF : channel.ordinal()) << 8 | Math.max(player, 0);
 
+        // A campaign's channels have limits of their own.
+        if (campaign != null) oversized = !campaign.isSized(payload.length);
         // A room packet must fit the game's 0x600-byte inbox entries.
-        if (roomPacket) oversized = payload.length - classOffset > NetworkConstants.MAX_ROOM_PACKET_LENGTH;
+        else if (roomPacket) oversized = payload.length - classOffset > NetworkConstants.MAX_ROOM_PACKET_LENGTH;
         else oversized = payload.length > RelayConstants.MAX_RELAY_LENGTH;
     }
 
@@ -200,6 +211,14 @@ public final class RelayFrame {
 
     public RoomChannel getChannel() {
         return channel;
+    }
+
+    /**
+     * @return The campaign's channel it is a message of, or null.
+     */
+
+    public CampaignChannel getCampaign() {
+        return campaign;
     }
 
     /**

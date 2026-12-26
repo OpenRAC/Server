@@ -12,5 +12,7 @@ public enum Denial {
     MEASURING, // A round trip is not measured yet.
     PING, // The round trip is too long.
     PROTOCOL, // It speaks another relay protocol.
-    WIDTH // Its game shows fewer players than the room holds.
+    WIDTH, // Its game shows fewer players than the room holds.
+    DISC, // The campaign runs on another disc.
+    BUILD // The campaign runs on another build of the game.
 }

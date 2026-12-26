@@ -1,6 +1,7 @@
 package com.openrac.server.system.constants;
 
 import com.openrac.common.system.Environment;
+import com.openrac.common.system.constants.CampaignConstants;
 import com.openrac.common.system.constants.RoomConstants;
 import com.openrac.server.utils.SettingUtils;
 
@@ -90,6 +91,9 @@ public class PartyConstants {
      */
 
     public static int getPartySize(String family) {
+        // Its levels have no places for more.
+        if (family.equals(CampaignConstants.FAMILY)) return CampaignConstants.MAX_PLAYERS;
+
         return familyPartySizes.getOrDefault(family, MAX_PARTY_SIZE);
     }
 
@@ -99,6 +103,6 @@ public class PartyConstants {
      */
 
     public static boolean electsHost(String family) {
-        return electingFamilies.contains(family);
+        return family.equals(CampaignConstants.FAMILY) || electingFamilies.contains(family);
     }
 }

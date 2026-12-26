@@ -45,8 +45,7 @@ public final class SecureLink {
     private final ReplayWindow[] received = new ReplayWindow[sent.length];
     private final FrameWindow frames = new FrameWindow();
 
-    // Where the client is, proven for the uplink by its binds.
-    private InetSocketAddress address;
+    private InetSocketAddress address; // Where the client is, proven for the uplink by its binds.
     private long boundAt;
     private boolean listening;
 
@@ -231,15 +230,16 @@ public final class SecureLink {
     }
 
     /**
-     * Sends relay state over the confirmed UDP path. Repeated movement also tries it when only a few
-     * probes were lost, as its queue takes TCP too when no ack comes.
-     * @param body Builds the stamped envelope or the bundle, only once the path is known to work.
+     * Sends relay state or a campaign's input over the confirmed UDP path. What repeats itself also
+     * tries it when only a few probes were lost, as TCP then carries it too.
+     * @param kind STATE or INPUT.
+     * @param body Builds the envelope, the bundle or the input, only once the path is known to work.
      * @param now The current time in nanoseconds.
      * @return False when the caller must send the same stamped envelope via the TCP outbox.
      */
 
-    public synchronized boolean sendState(Supplier<byte[]> body, long now) {
-        return canSendState(now) && send(path, Opcodes.Datagram.STATE, body.get());
+    public synchronized boolean send(Opcodes.Datagram kind, Supplier<byte[]> body, long now) {
+        return canSendState(now) && send(path, kind, body.get());
     }
 
     /**
@@ -308,14 +308,7 @@ public final class SecureLink {
      */
 
     public boolean isFor(SecureHeader header) {
-        // Each kind past the bind was negotiated on its own.
-        boolean negotiated = switch (header.kind()) {
-            case VOICE -> hasVoice();
-            case STATE -> hasState();
-            case BIND, STATUS -> true;
-        };
-
-        return negotiated && header.generation() == generation;
+        return LinkExtensions.allow(extensions, header.kind()) && header.generation() == generation;
     }
 
     /**
@@ -395,5 +388,13 @@ public final class SecureLink {
 
     public boolean hasVoice() {
         return (extensions & CapabilityConstants.EXT_VOICE) != 0;
+    }
+
+    /**
+     * @return Whether the client negotiated the campaign's input.
+     */
+
+    public boolean hasInput() {
+        return (extensions & CapabilityConstants.EXT_CAMPAIGN) != 0;
     }
 }

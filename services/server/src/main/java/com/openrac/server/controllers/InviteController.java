@@ -3,8 +3,10 @@ package com.openrac.server.controllers;
 import com.openrac.common.net.packets.Opcodes;
 import com.openrac.common.net.packets.Packets;
 import com.openrac.common.net.packets.model.OutgoingPacket;
+import com.openrac.common.net.packets.values.Denial;
 import com.openrac.common.net.packets.values.InviteStatus;
 import com.openrac.common.system.constants.CapabilityConstants;
+import com.openrac.server.game.campaign.CampaignRelay;
 import com.openrac.server.game.chat.Social;
 import com.openrac.server.game.party.AdmissionRules;
 import com.openrac.server.game.party.AdmissionStage;
@@ -308,6 +310,9 @@ public class InviteController {
      */
 
     private static boolean plays(Session player, Party party) {
+        // A campaign also needs the same build on the same disc.
+        if (party.getSettings().isCampaign()) return CampaignRelay.compare(party.getHost().getClient(), player.getClient()) == Denial.NONE;
+
         return player.getClient().getGame().getFamily().equals(party.getFamily());
     }
 

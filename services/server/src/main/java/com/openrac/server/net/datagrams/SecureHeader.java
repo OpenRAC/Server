@@ -3,6 +3,7 @@ package com.openrac.server.net.datagrams;
 import io.netty.buffer.ByteBuf;
 
 import com.openrac.common.net.packets.Opcodes;
+import com.openrac.common.system.constants.CampaignConstants;
 import com.openrac.common.system.constants.NetworkConstants;
 
 /**
@@ -66,6 +67,9 @@ public record SecureHeader(Opcodes.Datagram kind, int session, int generation, l
 
             // A probe, or an envelope around at least a room packet's header.
             case STATE -> length == NetworkConstants.PROBE_LENGTH || length >= NetworkConstants.STATE_HEADER + Integer.BYTES;
+
+            // One message of a campaign's input.
+            case INPUT -> length >= CampaignConstants.MIN_INPUT_BYTES && length <= CampaignConstants.MAX_INPUT_BYTES;
 
             // Only the server sends status.
             case STATUS -> false;

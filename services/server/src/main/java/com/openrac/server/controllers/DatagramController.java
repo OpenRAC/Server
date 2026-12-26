@@ -173,6 +173,14 @@ public class DatagramController {
             return;
         }
 
+        // A campaign's input is one message of its party.
+        if (header.kind() == Opcodes.Datagram.INPUT) {
+            // Its own rate is counted with that of TCP.
+            if (takeState(sender)) RelayController.relayInput(sender, copy(body));
+
+            return;
+        }
+
         // A microphone left open must not flood the party.
         if (!link.takeVoice(now)) {
             sender.getRelay().getStats().reject(sender, "UDP", "voice-or-rate");

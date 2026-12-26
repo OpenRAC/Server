@@ -259,7 +259,8 @@ public final class Opcodes {
         BIND, // Client names the endpoint and whether it listens.
         VOICE, // One voice frame.
         STATE, // A relay state probe or envelope.
-        STATUS; // Server feedback to the sender of voice.
+        STATUS, // Server feedback to the sender of voice.
+        INPUT; // One message of a campaign's input channel.
 
         /**
          * Resolves a datagram kind from its byte.

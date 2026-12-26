@@ -4,6 +4,7 @@ import com.openrac.common.model.games.OnlineGame;
 import com.openrac.common.net.packets.model.party.MatchState;
 import com.openrac.common.net.packets.model.relay.RelayKind;
 import com.openrac.common.system.constants.NetworkConstants;
+import com.openrac.server.game.campaign.CampaignRelay;
 import com.openrac.server.game.rac3.Rac3Relay;
 import com.openrac.server.game.rac4.Rac4Relay;
 import com.openrac.server.game.relay.RelayFrame;
@@ -62,6 +63,9 @@ public final class PartyRelay {
 
     public boolean relay(Session sender, int target, RelayFrame frame, byte[] data) {
         synchronized (party) {
+            // The server knows a campaign's messages, not what they say.
+            if (party.getSettings().isCampaign()) return relayCampaign(sender, target, frame, data);
+
             // Only stamped movement comes in parts, as games without repeats get this.
             if (rules != null && frame.isPart()) return false;
 
@@ -82,6 +86,26 @@ public final class PartyRelay {
 
             return true;
         }
+    }
+
+    /**
+     * Relays a message between the players of a campaign.
+     * @param sender The member that sent it.
+     * @param target A member's session id, or the broadcast target.
+     * @param frame The frame.
+     * @param data The complete payload.
+     * @return Whether these rooms have such a message.
+     */
+
+    private boolean relayCampaign(Session sender, int target, RelayFrame frame, byte[] data) {
+        // Anything else would reach a game that cannot read it.
+        if (!CampaignRelay.allows(target, frame)) return false;
+
+        long now = System.nanoTime();
+
+        deliver(sender, target, member -> CampaignRelay.deliver(frame, data, member, now));
+
+        return true;
     }
 
     /**
@@ -113,11 +137,10 @@ public final class PartyRelay {
      */
 
     void publish() {
-        // Games the server cannot read have neither.
-        if (rules == null) return;
-
         publishVoice();
-        markers.publish(rules.getPingMap(), false);
+
+        // Games the server cannot read have no markers.
+        if (rules != null) markers.publish(rules.getPingMap(), false);
     }
 
     /**
@@ -125,8 +148,8 @@ public final class PartyRelay {
      */
 
     void publishVoice() {
-        // Games the server cannot read have no voice audience.
-        if (rules != null) voice.publish(party, rules.isIndividual());
+        // Other games the server cannot read have no voice audience.
+        if (rules != null || party.getSettings().isCampaign()) voice.publish(party, rules != null && rules.isIndividual());
     }
 
     /**

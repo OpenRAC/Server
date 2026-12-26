@@ -190,8 +190,8 @@ public final class VoiceRouter {
      */
 
     private static VoiceMode getMode(Party party, boolean individual, VoicePolicy policy) {
-        // Everybody talks before the match.
-        if (party.getState() != MatchState.STARTED) return VoiceMode.STAGING;
+        // Everybody talks before the match, and all through a campaign.
+        if (party.getState() != MatchState.STARTED || party.getSettings().isCampaign()) return VoiceMode.STAGING;
 
         return individual && policy != VoicePolicy.TEAM ? VoiceMode.INDIVIDUAL : VoiceMode.TEAM;
     }

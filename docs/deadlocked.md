@@ -168,3 +168,67 @@ The hub keeps one [verified ladder](stats.md#ranking-policy) per game under the 
 client's STATS requests name their family and get that game's ladder. The website reads Deadlocked's
 boards with `?game=rac4`: `overall`, `ctf`, `deathmatch`, `conquest`, `king_of_the_hill`,
 `juggernaut` and `clans`. Without `game` it means Up Your Arsenal, as before.
+
+## Campaign together
+
+Two to four players play the disc's campaign in rooms of the family `rac4-coop-1`. Every game runs
+the same level from the same input, so the server only passes messages on. It does not read them,
+rate the match, check the game data or keep a result.
+
+A game asks for EXT_CAMPAIGN (0x40000) in HELLO, next to EXT_RELAY_STATE and EXT_FILTERS. The server
+grants it in the bits of SECURE_UDP (packet 20). Without that grant the server has no such rooms,
+and a request that names their family closes the connection.
+
+### Rooms
+
+The rooms use the [versioned requests](protocol.md#room-policy-and-moderation) (CREATE2, JOIN2, LIST2
+and RESERVED), chat, voice, invitations, kicks and resuming as every other room. What is different:
+
+* CREATE2, JOIN2 and LIST2 name `rac4-coop-1` and one player. A room has 2 to 4 places: a larger
+  size is cut to 4, and a smaller one closes the connection. The older requests are answered with
+  `OTHER_GAME`.
+* Everybody plays the host's disc and build. The server compares the region byte and the build string
+  of HELLO, which has to be the same text on every platform, and says what differs: `INCOMPATIBLE`
+  with `disc`, `build` or `protocol`, and denial 8, 9 or 6 in the list. Mods need no check, as the
+  server takes no game with any.
+* Friends only is CREATE2's list of allowed keys, and a room with a code its hidden flag.
+* A seat can be taken at any time while one is free, also after STATE says that the match started. A
+  leaver's seat is free at once.
+* When the host leaves, or stays away for `HOST_GRACE_SECONDS`, the first of its successors or else the
+  lowest slot hosts, and the campaign goes on. Whoever loses the connection keeps the seat for 120
+  seconds.
+* Everybody hears everybody all the time.
+
+The host lists the room with an ADVERT of five bytes. While it is broken nobody gets in.
+
+| Offset | Type | Field |
+|---:|---|---|
+| 0 | u8 | version, 1 |
+| 1 | u8 | level, 21 to 35 |
+| 2 | u8 | difficulty, 0 to 4 |
+| 3 | u16 | mission, as the game numbers it. The server passes it on |
+
+Places, players and whether the campaign started are in the row that the server writes.
+
+### Messages
+
+All messages are RELAY frames (packet 7) with the target i32, then relay kind 1, class 2, the channel
+and the message. What does not fit the table is dropped.
+
+| Channel | Bytes | To | Each player may send |
+|---|---|---|---|
+| 40 input | 16 to 420 | everybody | 90 a second, 120 at once |
+| 41 control | 4 to 1,024 | one or everybody | 30 a second, 60 at once |
+| 42 state | 4 to 4,096 | one | 256 KiB a second, 512 KiB at once |
+
+Past a rate the message is dropped, never the player. The relay's [flood limits](limits.md#relayed-frames)
+count these too.
+
+**Input** also goes over UDP: datagram kind 4 carries the message alone, without target and header,
+and arrives with the sender's session in front. The server sends it on at once, over UDP to everybody
+whose [path](protocol.md#rac3-movement-over-secure-udp) works and over TCP to the others. It keeps
+and repeats nothing: a message has to repeat what its readers have not answered. When the last
+confirmed probe is a while ago a reader gets both, so games have to ignore what they already had.
+
+**After a drop** the server sends control messages again. Input and state are not kept, so a game
+that comes back asks for a copy of the state.

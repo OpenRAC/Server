@@ -10,6 +10,7 @@ import com.openrac.common.net.packets.model.relay.RelayKind;
 import com.openrac.common.net.packets.model.relay.RoomChannel;
 import com.openrac.common.utils.Clock;
 import com.openrac.server.game.party.Party;
+import com.openrac.server.game.campaign.CampaignChannel;
 import com.openrac.server.game.rac4.ArenaRoom;
 import com.openrac.server.game.session.Session;
 import com.openrac.server.system.constants.RelayConstants;
@@ -65,6 +66,22 @@ class ReplayLogTests {
 
         Assertions.assertEquals(List.of(join), log.take(0, Clock.now()));
         Assertions.assertEquals("ROOM_JOIN_REQUEST", join.getChannelName());
+    }
+
+    @Test
+    @DisplayName("Of a campaign only what the games agreed on still matters later")
+    void testCampaign() {
+        Session gladiator = new Session(new EmbeddedChannel(), "Ratchet", true, true, true);
+
+        gladiator.getClient().play("rac4-online-1");
+
+        RelayFrame control = new RelayFrame(gladiator, CampaignChannel.CONTROL.wrap(new byte[30]));
+
+        log.addMissed(new RelayFrame(gladiator, CampaignChannel.INPUT.wrap(new byte[20])));
+        log.addMissed(control);
+        log.addMissed(new RelayFrame(gladiator, CampaignChannel.STATE.wrap(new byte[40])));
+
+        Assertions.assertEquals(List.of(control), log.take(0, Clock.now()));
     }
 
     /**

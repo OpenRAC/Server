@@ -45,6 +45,7 @@ public class CapabilityConstants {
     public static final int EXT_STATE_REPEAT = 0x8000; // Repeats movement over UDP until it is confirmed.
     public static final int EXT_MAPS = 0x10000; // Asks for custom maps.
     public static final int EXT_STATE_COMPACT = 0x20000; // Repeated movement in its short form, at two rates.
+    public static final int EXT_CAMPAIGN = 0x40000; // Deadlocked's campaign together, with its input over UDP.
 
     // The game offer's final byte, present only for CLIENT_CHAT.
     public static final int OFFER_CHAT = 1; // Chat, cards and rosters.

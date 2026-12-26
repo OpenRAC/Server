@@ -63,7 +63,7 @@ public class Party {
         this.size = size;
         this.members = new PartyMembers(host, size);
         this.creator = new PartyCreator(host);
-        this.settings = new PartySettings(size, game);
+        this.settings = new PartySettings(size, family);
         this.relay = new PartyRelay(this, game);
     }
 
@@ -123,7 +123,7 @@ public class Party {
     public synchronized void remove(Session session, Participation reason) {
         match.leave(session, reason);
         relay.leave(session);
-        members.remove(session, getState() == MatchState.STARTED);
+        members.remove(session, getState() == MatchState.STARTED && !settings.isCampaign());
         relay.refresh();
     }
 

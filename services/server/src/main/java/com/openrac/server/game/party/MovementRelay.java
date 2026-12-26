@@ -2,6 +2,7 @@ package com.openrac.server.game.party;
 
 import io.netty.channel.Channel;
 
+import com.openrac.common.net.packets.Opcodes;
 import com.openrac.common.net.packets.Packets;
 import com.openrac.common.net.packets.model.OutgoingPacket;
 import com.openrac.common.net.packets.model.party.MatchState;
@@ -267,7 +268,7 @@ public final class MovementRelay {
         }
 
         // One that finds the socket full comes again like any lost one.
-        for (Parcel parcel : parcels) if (parcel.downlink().isCurrent() && parcel.downlink().getLink().sendState(parcel::body, now))
+        for (Parcel parcel : parcels) if (parcel.downlink().isCurrent() && parcel.downlink().getLink().send(Opcodes.Datagram.STATE, parcel::body, now))
             parcel.downlink().getRecipient().getMetrics().count(Counter.DATAGRAMS);
     }
 

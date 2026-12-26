@@ -1,5 +1,6 @@
 package com.openrac.server.game.relay;
 
+import com.openrac.common.net.packets.Opcodes;
 import com.openrac.common.net.packets.Packets;
 import com.openrac.common.net.packets.model.OutgoingPacket;
 import com.openrac.common.net.packets.model.relay.RelayKind;
@@ -106,7 +107,7 @@ public record RelayState(SecureLink link, int generation, int sequence, long now
 
         private void sendStamped(Session member, SecureLink recipient) {
             // A datagram skips the connection's queue.
-            if (recipient.sendState(() -> body, now)) {
+            if (recipient.send(Opcodes.Datagram.STATE, () -> body, now)) {
                 member.getMetrics().count(Counter.DATAGRAMS);
                 member.getRelay().getStats().sent(original);
                 log(member, "udp");

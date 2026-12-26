@@ -3,11 +3,13 @@ package com.openrac.server.net.packets.game.in;
 import com.openrac.common.net.packets.Opcodes;
 import com.openrac.common.net.packets.model.InputBuffer;
 import com.openrac.common.net.packets.model.party.Invitation;
+import com.openrac.common.system.constants.CampaignConstants;
 import com.openrac.common.system.constants.RoomConstants;
 import com.openrac.common.utils.Clock;
 import com.openrac.server.controllers.AdmissionController;
 import com.openrac.server.controllers.ListingController;
 import com.openrac.server.controllers.ReservationController;
+import com.openrac.server.game.campaign.CampaignRelay;
 import com.openrac.server.game.party.AdmissionRules;
 import com.openrac.server.game.party.PartyPolicy;
 import com.openrac.server.game.session.Session;
@@ -55,7 +57,7 @@ final class PolicyRequests {
         String family = payload.readStrictString(PartyConstants.MAX_FAMILY_LENGTH);
         int players = payload.readUnsignedByte();
 
-        requireThat(session.getClient().getGame().getFamily().equals(family) && players >= 1 && players <= PartyConstants.MAX_VERSIONED_PLAYERS);
+        requireThat(isFamily(session, family, players) && players >= 1 && players <= PartyConstants.MAX_VERSIONED_PLAYERS);
 
         switch (opcode) {
             case LIST2 -> {
@@ -79,6 +81,9 @@ final class PolicyRequests {
         int size = payload.readUnsignedByte();
         String name = PartyFields.cleanDescription(payload.readStrictString(PartyConstants.MAX_NAME_BYTES));
         PartyPolicy policy = PartyPolicy.read(payload);
+
+        // Nobody opens a campaign for himself alone.
+        requireThat(size >= CampaignConstants.MIN_PLAYERS || !CampaignRelay.isCampaign(family));
 
         // Older menus know no ping, voice or idle rules.
         if (session.hasAdminProtocol()) policy = policy.readRules(payload);
@@ -155,6 +160,20 @@ final class PolicyRequests {
     private static void requireThat(boolean valid) {
         // No real client sends one, so it gets no answer.
         if (!valid) throw new BufferUnderflowException();
+    }
+
+    /**
+     * @param session The session asking.
+     * @param family The family it names.
+     * @param players The game slots its console fills.
+     * @return Whether its game plays in rooms of that family.
+     */
+
+    private static boolean isFamily(Session session, String family, int players) {
+        // One console fills one place of a campaign.
+        if (CampaignRelay.isCampaign(family)) return players == 1 && AdmissionRules.isOfGame(session, family) && CampaignRelay.isCapable(session.getClient());
+
+        return session.getClient().getGame().getFamily().equals(family);
     }
 
     /**

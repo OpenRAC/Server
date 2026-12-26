@@ -4,6 +4,7 @@ import com.openrac.common.net.packets.Opcodes;
 import com.openrac.common.net.packets.model.InputBuffer;
 import com.openrac.common.net.packets.out.ErrorPacket;
 import com.openrac.common.utils.Utils;
+import com.openrac.server.game.campaign.CampaignRelay;
 import com.openrac.server.game.party.AdmissionRules;
 import com.openrac.server.game.session.Session;
 import com.openrac.server.net.Connection;
@@ -46,7 +47,8 @@ final class PartyFields {
     }
 
     /**
-     * Refuses a request that names another game's family, whose messages the client could not read.
+     * Refuses a request that names another game's family, whose messages the client could not read,
+     * or the campaign's, which only versioned requests know.
      * @param session The session that sent it.
      * @param family The family it names.
      * @return Whether it was refused.
@@ -54,7 +56,7 @@ final class PartyFields {
 
     static boolean refuseOther(Session session, String family) {
         // Most ask for their own.
-        if (AdmissionRules.isOfGame(session, family)) return false;
+        if (AdmissionRules.isOfGame(session, family) && !CampaignRelay.isCampaign(family)) return false;
 
         session.send(new ErrorPacket(Opcodes.Error.OTHER_GAME, session.getClient().getGame().getFamily()));
         return true;

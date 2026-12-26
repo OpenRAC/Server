@@ -1,6 +1,7 @@
 package com.openrac.server.game.relay;
 
 import com.openrac.common.net.limits.RateLimit;
+import com.openrac.server.system.constants.CampaignLimits;
 import com.openrac.server.system.constants.RelayConstants;
 import com.openrac.server.system.constants.RepeatConstants;
 
@@ -15,6 +16,11 @@ public final class RelayBudget {
     private final RateLimit frames = new RateLimit(RelayConstants.RELAY_FLOOD_BURST, RelayConstants.RELAY_FLOOD_PER_SECOND);
     private final RateLimit bytes = new RateLimit(RelayConstants.RELAY_BYTES_BURST, RelayConstants.RELAY_BYTES_PER_SECOND);
 
+    // The channels of Deadlocked's campaign.
+    private final RateLimit input = new RateLimit(CampaignLimits.INPUT_BURST, CampaignLimits.INPUT_PER_SECOND);
+    private final RateLimit control = new RateLimit(CampaignLimits.CONTROL_BURST, CampaignLimits.CONTROL_PER_SECOND);
+    private final RateLimit state = new RateLimit(CampaignLimits.STATE_BURST, CampaignLimits.STATE_PER_SECOND);
+
     /**
      * Spends one frame of the aggregate budgets and of the one for its kind.
      * @param frame One relay, before the party checks its contents.
@@ -26,6 +32,9 @@ public final class RelayBudget {
         // Every relay counts against the shared flood budgets.
         if (!frames.take() || !bytes.take(frame.getLength())) return DropReason.FLOOD;
 
+        // A campaign's channels never use each other's share.
+        if (frame.getCampaign() != null) return takeCampaign(frame) ? null : DropReason.RATE;
+
         // A copy costs far more than the event on TCP.
         if (stamped && !frame.isMovement()) return copies.take() ? null : DropReason.RATE;
 
@@ -33,5 +42,19 @@ public final class RelayBudget {
         if (frame.isReplaceable() && !movement.take()) return DropReason.RATE;
 
         return null;
+    }
+
+    /**
+     * @param frame A frame of Deadlocked's campaign.
+     * @return Whether its channel had room for it.
+     */
+
+    private boolean takeCampaign(RelayFrame frame) {
+        return switch (frame.getCampaign()) {
+            case INPUT -> input.take();
+            case CONTROL -> control.take();
+            // A copy of the game's memory counts by its bytes.
+            case STATE -> state.take(frame.getLength());
+        };
     }
 }

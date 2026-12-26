@@ -259,7 +259,7 @@ closes the connection.
 | 12 | `TRY_LATER` | too many wrong passwords from the address, the hub unreachable, its database down, or a request over the hub's rate |
 | 13 | `NOT_LOGGED_IN` | a stats write on a hub connection with no account login |
 | 14 | `MATCH_STARTED` | the party's match is running and its host takes no newcomers |
-| 15 | `INCOMPATIBLE` | the client cannot play in that party; a string follows: `protocol N` (the party plays relay protocol N), `width N` (the room has N slots, more than the client's game shows), `custom maps` (the room plays a [custom map](#custom-maps)), or, answering `HELLO`, `update N` (the server takes relay protocol N or later; the connection closes) |
+| 15 | `INCOMPATIBLE` | the client cannot play in that party; a string follows: `protocol N` (the party plays relay protocol N), `width N` (the room has N slots, more than the client's game shows), `custom maps` (the room plays a [custom map](#custom-maps)), `disc`, `build` or `protocol` (a [campaign's room](deadlocked.md#campaign-together) on another disc or build, or a game that cannot play it), or, answering `HELLO`, `update N` (the server takes relay protocol N or later; the connection closes) |
 | 16 | `ALREADY_PLAYING` | another game on this server needs consent to close. Retry with a fresh challenge and signed replacement consent |
 | 17 | `MODS` | Turn off mods to play online. The message string follows, then the connection closes |
 | 18 | `GAME_DATA` | Data mismatch or required check, followed by a message string |
@@ -387,6 +387,7 @@ hexadecimal. Packet IDs, relay kinds and datagram kinds are ordinal values.
 | HELLO u32 | 32768 | EXT_STATE_REPEAT | [Repeated movement](#repeated-movement). Requires EXT_RELAY_STATE. Packet 20 grants it. |
 | HELLO u32 | 65536 | EXT_MAPS | Ask for [custom maps](#custom-maps) |
 | HELLO u32 | 131072 | EXT_STATE_COMPACT | [Short movement](#short-movement). Requires EXT_STATE_REPEAT. Packet 20 grants it. |
+| HELLO u32 | 262144 | EXT_CAMPAIGN | [Deadlocked's campaign together](deadlocked.md#campaign-together). Requires EXT_RELAY_STATE. Packet 20 grants it to Deadlocked's games. |
 | TCP 6 features u8 | 1 | FEATURE_KICK | Host kick |
 | TCP 6 features u8 | 2 | FEATURE_RESUME | Server supports session return |
 | TCP 6 features u8 | 4 | FEATURE_ADVERT | Party adverts |
@@ -748,6 +749,7 @@ principle. It neither decodes nor records it.
 | 1 VOICE | revision u32, source frame u32, 1–350 Opus bytes | server-stamped source session u32, then the uplink body |
 | 2 RELAY_STATE | movement or probe | stamped movement or probe reply |
 | 3 STATUS | unused | code u8, 1 waiting or 2 server-muted |
+| 4 INPUT | 16–420 bytes, one message of a [campaign's](deadlocked.md#campaign-together) channel 40 | server-stamped source session u32, then the message |
 
 Only a strictly newer authenticated bind moves the endpoint. Bind to the TLS peer address
 at the offered port and renew every two seconds. Listening expires after six seconds.
@@ -1199,7 +1201,7 @@ fails closed if the connection lacks either negotiation or TLS.
 
 All fields below follow the PARTY opcode. Integers are big-endian. Strings have
 a signed 16-bit UTF-8 byte length, with -1 for empty. `schema` is u8 1. `game`
-means schema, family string (`rac3-60-1` or `rac4-60-1`, that of the client's own game), local player count u8 (1 or 2).
+means schema, family string (`rac3-60-1` or `rac4-60-1`, that of the client's own game, or `rac4-coop-1` for a [campaign](deadlocked.md#campaign-together)), local player count u8 (1 or 2).
 `keys` means u8 count up to 64, followed by that many distinct 64-character
 lowercase public key strings. Passwords are strings of up to 32 bytes.
 Private lists and passwords travel directly to the region over TLS. Neither
@@ -1296,7 +1298,8 @@ the base policy formats. These fields apply only when negotiated.
   u8 values are the host platform and input (both 255 if private). The four
   CREATE2 bytes follow, then a denial u8. Values 1–5 mean trust, platform,
   input, pending latency and excessive latency. Values 6 and 7 indicate a relay
-  protocol or width mismatch. Zero allows admission subject to final checks.
+  protocol or width mismatch, 8 and 9 another disc or build in a
+  [campaign's room](deadlocked.md#campaign-together). Zero allows admission subject to final checks.
   Sessions with [custom maps](#custom-maps) get one more u16 behind it.
 * ROLES appends a role u8 to each member, then one issuer string and a creator
   mute flag u8 after the entire list. Role codes are player 0, host 1,

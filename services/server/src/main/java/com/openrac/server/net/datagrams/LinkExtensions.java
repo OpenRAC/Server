@@ -1,5 +1,7 @@
 package com.openrac.server.net.datagrams;
 
+import com.openrac.common.model.games.OnlineGame;
+import com.openrac.common.net.packets.Opcodes;
 import com.openrac.common.system.constants.CapabilityConstants;
 import com.openrac.server.game.session.Session;
 
@@ -25,6 +27,10 @@ final class LinkExtensions {
         // Voice is for players others can chat with.
         if (client.canChat()) allowed |= CapabilityConstants.EXT_VOICE;
 
+        // Its input needs a path that the probes of movement prove.
+        if (client.getClient().getGame() == OnlineGame.DEADLOCKED && client.getClient().hasExtension(CapabilityConstants.EXT_RELAY_STATE))
+            allowed |= CapabilityConstants.EXT_CAMPAIGN;
+
         // Each one builds on the one before.
         if (repeats && client.getClient().hasExtension(CapabilityConstants.EXT_RELAY_STATE)) allowed |= CapabilityConstants.EXT_STATE_REPEAT;
         // Its bundles only differ in how they are written.
@@ -32,5 +38,22 @@ final class LinkExtensions {
             allowed |= CapabilityConstants.EXT_STATE_COMPACT;
 
         return allowed & client.getClient().getExtensions();
+    }
+
+    /**
+     * @param extensions What both sides agreed on.
+     * @param kind A datagram's kind.
+     * @return Whether the client may send it. Each kind past the bind was agreed on by itself.
+     */
+
+    static boolean allow(int extensions, Opcodes.Datagram kind) {
+        int needed = switch (kind) {
+            case VOICE -> CapabilityConstants.EXT_VOICE;
+            case STATE -> CapabilityConstants.EXT_RELAY_STATE;
+            case INPUT -> CapabilityConstants.EXT_CAMPAIGN;
+            case BIND, STATUS -> 0;
+        };
+
+        return (extensions & needed) == needed;
     }
 }

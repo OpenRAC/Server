@@ -12,6 +12,7 @@ import com.openrac.common.utils.Clock;
 import com.openrac.common.utils.auth.ServerKey;
 import com.openrac.common.utils.auth.ServerKeys;
 import com.openrac.server.controllers.ReservationController;
+import com.openrac.server.game.campaign.CampaignRelay;
 import com.openrac.server.game.session.Session;
 import com.openrac.server.net.discovery.ServerListing;
 import com.openrac.server.system.constants.AdmissionConstants;
@@ -77,6 +78,11 @@ public final class AdmissionRules {
         if (getWidth(session, party.getFamily()) < party.getSize() || unsaid && party.getSettings().isVersioned())
             return new ErrorPacket(Opcodes.Error.INCOMPATIBLE, "width " + party.getSize());
 
+        Denial difference = party.getSettings().isCampaign() ? CampaignRelay.compare(party.getHost().getClient(), session.getClient()) : Denial.NONE;
+
+        // Games that run in step have to be the same.
+        if (difference != Denial.NONE) return new ErrorPacket(Opcodes.Error.INCOMPATIBLE, difference.name().toLowerCase(Locale.ROOT));
+
         // An older game would load the disc's map instead.
         if (party.getSettings().getMap().isCustom() && !session.getClient().hasMaps()) return new ErrorPacket(Opcodes.Error.INCOMPATIBLE, "custom maps");
 
@@ -92,7 +98,7 @@ public final class AdmissionRules {
      */
 
     public static boolean isOfGame(Session session, String family) {
-        OnlineGame game = OnlineGame.get(family);
+        OnlineGame game = OnlineGame.find(family);
 
         return game == null || game == session.getClient().getGame();
     }
@@ -163,8 +169,8 @@ public final class AdmissionRules {
      */
 
     private static ErrorPacket checkRoom(Party party, Session session, int players) {
-        // Only older clients can join a match that runs.
-        if (party.getState() == MatchState.STARTED && (party.getSettings().isVersioned() || session.hasFilters() || !party.getMatch().isOpen()))
+        // Only older clients can join a match that runs, anybody a campaign.
+        if (party.getState() == MatchState.STARTED && !party.getSettings().isCampaign() && (party.getSettings().isVersioned() || session.hasFilters() || !party.getMatch().isOpen()))
             return new ErrorPacket(Opcodes.Error.MATCH_STARTED);
 
         int taken = party.getPlayers() + ReservationController.getReserved(party, session, Clock.now());
@@ -210,7 +216,7 @@ public final class AdmissionRules {
      */
 
     private static boolean isExpelled(Party party, Session session) {
-        return party.getRelay().hasRules() && party.getSanctions().isKicked(session);
+        return (party.getRelay().hasRules() || party.getSettings().isCampaign()) && party.getSanctions().isKicked(session);
     }
 
     /**

@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import com.openrac.common.net.packets.Opcodes;
 import com.openrac.common.net.packets.Packets;
 import com.openrac.server.game.relay.Downlink;
 import com.openrac.server.game.relay.RelayFrame;
@@ -61,11 +62,11 @@ class MovementDownlinkTests extends MovementTestCase {
 
         now += 5_000_000_000L;
         Assertions.assertFalse(link.isConfirmed(now));
-        Assertions.assertTrue(link.sendState(() -> new byte[16], now));
+        Assertions.assertTrue(link.send(Opcodes.Datagram.STATE, () -> new byte[16], now));
 
         // The bind is stale by now.
         now += 1_000_000_000L;
-        Assertions.assertFalse(link.sendState(() -> new byte[16], now));
+        Assertions.assertFalse(link.send(Opcodes.Datagram.STATE, () -> new byte[16], now));
     }
 
     @Test

@@ -4,6 +4,7 @@ import com.openrac.common.net.packets.model.OutputBuffer;
 import com.openrac.common.net.packets.values.Denial;
 import com.openrac.common.system.constants.RoomConstants;
 import com.openrac.server.controllers.ReservationController;
+import com.openrac.server.game.campaign.CampaignRelay;
 import com.openrac.server.game.chat.PlayerCard;
 import com.openrac.server.game.moderation.ServerModeration;
 import com.openrac.server.game.session.Session;
@@ -68,7 +69,9 @@ public final class PartyListing {
         // As is one that shows too few players.
         if (viewer.getClient().getWidth() < party.getSize()) return Denial.WIDTH;
 
-        return party.getSettings().getPolicy().getDenial(viewer, party.getHost(), now);
+        Denial difference = party.getSettings().isCampaign() ? CampaignRelay.compare(party.getHost().getClient(), viewer.getClient()) : Denial.NONE;
+
+        return difference != Denial.NONE ? difference : party.getSettings().getPolicy().getDenial(viewer, party.getHost(), now);
     }
 
     /**
