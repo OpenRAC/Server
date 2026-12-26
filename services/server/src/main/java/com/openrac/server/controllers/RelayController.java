@@ -200,7 +200,7 @@ public class RelayController {
         }
 
         // Outside a party no source has anything to confirm.
-        if (party != null) party.getRelay().getMovement().confirm(session, bundle.acks(), now);
+        if (party != null) party.getRelay().getMovement().confirm(session, link, bundle.acks(), now);
 
         StateBundle.Sample newest = bundle.samples().getLast();
 
@@ -232,7 +232,7 @@ public class RelayController {
         CompactBundle bundle = CompactBundle.read(body);
 
         // Its short numbers only mean something inside a party.
-        return bundle == null || party == null ? null : party.getRelay().getMovement().expand(session, bundle, now);
+        return bundle == null || party == null ? null : party.getRelay().getMovement().expand(session, link, bundle, now);
     }
 
     /**

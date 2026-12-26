@@ -13,6 +13,7 @@ import com.openrac.common.system.constants.CapabilityConstants;
 import com.openrac.server.SecureTestCase;
 import com.openrac.common.net.packets.values.Participation;
 import com.openrac.server.controllers.RelayController;
+import com.openrac.server.game.relay.Downlink;
 import com.openrac.server.game.relay.DropReason;
 import com.openrac.server.game.relay.RelayFrame;
 import com.openrac.server.game.relay.RelayStats;
@@ -246,10 +247,12 @@ class MovementLedgerTests extends SecureTestCase {
 
             ledger.begin(1, List.of(source, recipient));
             for (int i = 3; i <= RepeatConstants.SPARE_PLAYERS; i++) ledger.begin(1, List.of(new SecurePeer(5).session));
-            Assertions.assertTrue(ledger.isPartDue(recipient, source, 0, spare, 0));
+            Downlink downlink = ledger.getDownlink(recipient, recipient.getDatagrams().getSecure());
+
+            Assertions.assertTrue(ledger.isPartDue(downlink, 0, spare, 0));
 
             ledger.begin(1, List.of(new SecurePeer(5).session));
-            Assertions.assertFalse(ledger.isPartDue(recipient, source, 0, spare, 0));
+            Assertions.assertFalse(ledger.isPartDue(downlink, 0, spare, 0));
         }
 
         @Test

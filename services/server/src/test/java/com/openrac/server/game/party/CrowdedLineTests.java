@@ -69,7 +69,7 @@ class CrowdedLineTests extends SecureTestCase {
      */
 
     private void answer(Session source, Session recipient, long took, long length) {
-        Downlink downlink = ledger.getDownlink(recipient);
+        Downlink downlink = ledger.getDownlink(recipient, recipient.getDatagrams().getSecure());
 
         for (long end = now + length; now <= end;) {
             byte[] data = RelayPayloads.createMovement(0, 0);
@@ -93,6 +93,6 @@ class CrowdedLineTests extends SecureTestCase {
 
         data[FLAGS] = (byte) flags;
 
-        return ledger.isPartDue(recipient, source, 0, new RelayFrame(source, data), now);
+        return ledger.isPartDue(ledger.getDownlink(recipient, recipient.getDatagrams().getSecure()), 0, new RelayFrame(source, data), now);
     }
 }

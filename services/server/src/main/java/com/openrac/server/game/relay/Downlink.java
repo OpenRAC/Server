@@ -213,11 +213,19 @@ public final class Downlink {
     }
 
     /**
-     * @return Whether anything came since the last datagram.
+     * @return Whether the connection still uses this link.
+     */
+
+    public boolean isCurrent() {
+        return link == recipient.getDatagrams().getSecure();
+    }
+
+    /**
+     * @return Whether anything came since the last datagram on the current link.
      */
 
     public boolean isDue() {
-        return !fresh.isEmpty();
+        return !fresh.isEmpty() && isCurrent();
     }
 
     /**

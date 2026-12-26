@@ -182,11 +182,11 @@ final class MovementLedger {
 
     /**
      * @param recipient A member whose link carries repeats.
+     * @param link The link that negotiated repeats.
      * @return What it has yet to confirm.
      */
 
-    Downlink getDownlink(Session recipient) {
-        SecureLink link = recipient.getDatagrams().getSecure();
+    Downlink getDownlink(Session recipient, SecureLink link) {
         Downlink downlink = downlinks.get(recipient);
 
         // Acks never cross from one link to the next.
@@ -216,17 +216,14 @@ final class MovementLedger {
 
     /**
      * Decides whether a part of a movement packet is worth sending, as the whole packet follows.
-     * @param recipient A member whose link carries repeats.
-     * @param source The member whose movement goes to it.
-     * @param seat That member's seat.
+     * @param downlink The recipient's queue.
+     * @param seat The sender's seat.
      * @param frame The part.
      * @param now The time in nanoseconds.
      * @return Whether the recipient wants it and its line has room for it.
      */
 
-    boolean isPartDue(Session recipient, Session source, int seat, RelayFrame frame, long now) {
-        Downlink downlink = getDownlink(recipient);
-
+    boolean isPartDue(Downlink downlink, int seat, RelayFrame frame, long now) {
         // Only games that say whom they want can do without the rest.
         boolean wanted = downlink.getLink().isCompact() ? downlink.isWanted(seat, now) : !frame.isSpare() || players <= RepeatConstants.SPARE_PLAYERS;
 

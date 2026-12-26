@@ -138,15 +138,20 @@ public final class MovementRelay {
 
                 SecureLink link = member.getDatagrams().getSecure();
 
-                // Others cannot tell copies and parts from the whole.
-                if ((delivery.isCopy() || frame.isPart()) && (link == null || !link.hasRepeats())) return;
+                // Older games confirm nothing and get each frame alone.
+                if (link == null || !link.hasRepeats()) {
+                    // Others cannot tell copies and parts from the whole.
+                    if (!delivery.isCopy() && !frame.isPart()) delivery.send(member, relay.isTyped(member), paired);
+
+                    return;
+                }
+
+                Downlink downlink = ledger.getDownlink(member, link);
 
                 // The whole packet follows and has a part's ticks too.
-                if (frame.isPart() && !ledger.isPartDue(member, sender, party.getSlot(sender), frame, state.now())) return;
+                if (frame.isPart() && !ledger.isPartDue(downlink, party.getSlot(sender), frame, state.now())) return;
 
-                // Older games confirm nothing and get each frame alone.
-                if (link != null && link.hasRepeats()) ledger.getDownlink(member).add(delivery);
-                else delivery.send(member, relay.isTyped(member), paired);
+                downlink.add(delivery);
             });
 
             return null;
@@ -164,6 +169,9 @@ public final class MovementRelay {
 
     public boolean claim(Session sender, RelayState state, boolean repeated) {
         synchronized (party) {
+            // A replaced link cannot advance the new window.
+            if (state.link() != sender.getDatagrams().getSecure()) return false;
+
             return ledger.claim(sender, state.generation(), state.sequence(), repeated);
         }
     }
@@ -171,14 +179,18 @@ public final class MovementRelay {
     /**
      * Takes what a short bundle says about its sender and writes its numbers out.
      * @param sender The member that sent it.
+     * @param link The link that received the bundle.
      * @param bundle The bundle.
      * @param now The receive time in nanoseconds.
-     * @return The same bundle in the longer form.
+     * @return The expanded bundle, or null outside the sender's match.
      */
 
-    public StateBundle expand(Session sender, CompactBundle bundle, long now) {
+    public StateBundle expand(Session sender, SecureLink link, CompactBundle bundle, long now) {
         synchronized (party) {
-            ledger.getDownlink(sender).setWanted(bundle.wanted(), now);
+            // A delayed bundle must not recreate a departed member's queue.
+            if (generation == 0 || party.getSlot(sender) < 0 || party.isJoining(sender) || link != sender.getDatagrams().getSecure()) return null;
+
+            ledger.getDownlink(sender, link).setWanted(bundle.wanted(), now);
 
             return ledger.expand(sender, bundle, relay::getMember);
         }
@@ -187,13 +199,15 @@ public final class MovementRelay {
     /**
      * Stops repeating what a member has handled.
      * @param member The member.
+     * @param link The link that received the acknowledgments.
      * @param acks What it handled, by source.
      * @param now The receive time in nanoseconds.
      */
 
-    public void confirm(Session member, List<StateBundle.Ack> acks, long now) {
+    public void confirm(Session member, SecureLink link, List<StateBundle.Ack> acks, long now) {
         synchronized (party) {
-            ledger.confirm(member, acks, now);
+            // A reconnect starts its own queue.
+            if (link == member.getDatagrams().getSecure()) ledger.confirm(member, acks, now);
         }
     }
 
@@ -253,7 +267,7 @@ public final class MovementRelay {
         }
 
         // One that finds the socket full comes again like any lost one.
-        for (Parcel parcel : parcels) if (parcel.downlink().getLink().sendState(parcel::body, now))
+        for (Parcel parcel : parcels) if (parcel.downlink().isCurrent() && parcel.downlink().getLink().sendState(parcel::body, now))
             parcel.downlink().getRecipient().getMetrics().count(Counter.DATAGRAMS);
     }
 

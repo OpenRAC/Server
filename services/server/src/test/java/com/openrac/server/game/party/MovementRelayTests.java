@@ -6,9 +6,12 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import com.openrac.common.net.packets.Packets;
-import com.openrac.common.system.constants.CapabilityConstants;
+import com.openrac.common.net.packets.model.InputBuffer;
 import com.openrac.common.net.packets.values.Participation;
+import com.openrac.common.system.constants.CapabilityConstants;
 import com.openrac.server.SecureTestCase;
+import com.openrac.server.controllers.RelayController;
+import com.openrac.server.game.relay.CompactBundle;
 import com.openrac.server.game.relay.Downlink;
 import com.openrac.server.game.relay.StateBundle;
 import com.openrac.server.game.session.SessionMetrics.Counter;
@@ -75,17 +78,36 @@ class MovementRelayTests extends SecureTestCase {
         MovementRelay movement = member.session.getParty().getRelay().getMovement();
 
         openPath(member);
-        source.fallback(createMovement(generation, 1, member.id));
+        relay(source, createMovement(generation, 1, member.id));
         Assertions.assertEquals(List.of(source.id), getSources(member));
 
         // Both samples wait for the same scheduled send.
-        peers.get(1).fallback(createMovement(generation, 1, member.id));
-        peers.get(2).fallback(createMovement(generation, 1, member.id));
+        relay(peers.get(1), createMovement(generation, 1, member.id));
+        relay(peers.get(2), createMovement(generation, 1, member.id));
         Assertions.assertNull(udp.readOutbound());
-        movement.confirm(member.session, List.of(new StateBundle.Ack(peers.get(1).id, generation, 1)), now);
+        movement.confirm(member.session, member.session.getDatagrams().getSecure(), List.of(new StateBundle.Ack(peers.get(1).id, generation, 1)), now);
         advance();
 
         Assertions.assertEquals(List.of(peers.get(1).id, peers.get(2).id), getSources(member));
+    }
+
+    @Test
+    @DisplayName("Replacing the link discards a pending datagram for its old endpoint")
+    void testReplacedLink() throws Exception {
+        List<SecurePeer> peers = createPeers(10);
+        SecurePeer member = peers.getLast();
+        SecurePeer host = peers.getFirst();
+        int generation = start(host, peers.subList(1, peers.size()).toArray(SecurePeer[]::new));
+
+        openPath(member);
+        relay(host, createMovement(generation, 1, member.id));
+        Assertions.assertEquals(List.of(host.id), getSources(member));
+        relay(host, createMovement(generation, 2, member.id));
+        Assertions.assertNull(udp.readOutbound());
+
+        member.session.getDatagrams().setSecure(null);
+        advance();
+        Assertions.assertNull(udp.readOutbound());
     }
 
     @Test
@@ -154,6 +176,21 @@ class MovementRelayTests extends SecureTestCase {
         member.session.getParty().remove(peers.get(1).session, Participation.LEFT);
         advance();
         Assertions.assertEquals(List.of(peers.get(2).id), getSources(member));
+    }
+
+    @Test
+    @DisplayName("A compact bundle cannot recreate a queue after the sender leaves")
+    void testLateBundle() {
+        SecurePeer host = new SecurePeer(COMPACT);
+        SecurePeer member = new SecurePeer(COMPACT);
+        int generation = start(host, member);
+        Party party = member.session.getParty();
+        MovementRelay movement = party.getRelay().getMovement();
+        CompactBundle bundle = CompactBundle.read(compact(generation, -1, 0, new int[0], createShort(0, generation, 1, 0)));
+
+        Assertions.assertNotNull(movement.expand(member.session, member.session.getDatagrams().getSecure(), bundle, now));
+        party.remove(member.session, Participation.LEFT);
+        Assertions.assertNull(movement.expand(member.session, member.session.getDatagrams().getSecure(), bundle, now));
     }
 
     @Test
@@ -240,6 +277,16 @@ class MovementRelayTests extends SecureTestCase {
         host.send(host.seal(2, ++sealed, compact(gen, -1, 0, new int[0], createShort(7, gen, 1, 0))));
         Assertions.assertNull(udp.readOutbound());
         Assertions.assertNull(member.tcp.readOutbound());
+    }
+
+    /**
+     * Keeps arrivals within one flush interval even on a busy test machine.
+     * @param peer The sender.
+     * @param body Its stamped sample.
+     */
+
+    private void relay(SecurePeer peer, byte[] body) {
+        RelayController.relayState(null, peer.session, peer.session.getDatagrams().getSecure(), new InputBuffer(body), now);
     }
 
     /**
