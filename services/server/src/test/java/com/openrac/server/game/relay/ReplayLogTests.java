@@ -61,9 +61,25 @@ class ReplayLogTests {
         Assertions.assertEquals(limit, kept.size());
         Assertions.assertSame(last, kept.getLast());
     }
+
     @Test
     @DisplayName("A full room's events are kept for as long as those of eight")
     void testRoom() {
+        checkRoom(1);
+    }
+
+    @Test
+    @DisplayName("A second local player gets the same replay allowance")
+    void testSplitScreen() {
+        checkRoom(2);
+    }
+
+    /**
+     * Fills one room and measures its replay history.
+     * @param players The number of players on each console.
+     */
+
+    private void checkRoom(int players) {
         Session session = new Session(new EmbeddedChannel(), "Clank", true, true, true);
         Party party = new Party("ABC", session, "", "rac3-60-1", 24);
         ReplayLog own = new ReplayLog(session);
@@ -71,7 +87,10 @@ class ReplayLogTests {
         int size = RelayConstants.REPLAY_FRAME_BYTES + event.getLength();
 
         session.setParty(party);
-        for (int i = 1; i < 24; i++) party.add(new Session(new EmbeddedChannel(), "Qwark", true, true, true));
+        for (int i = 1; i < 24 / players; i++) party.add(new Session(new EmbeddedChannel(), "Qwark", true, true, true));
+        for (Session member : party.getMembers()) member.getClient().setPlayers(players);
+
+        Assertions.assertEquals(24, party.getPlayers());
         for (int i = 0; i < 10_000; i++) own.addMissed(event);
 
         Assertions.assertEquals(24 * RelayConstants.REPLAY_PLAYER_BYTES / size, own.take(0).size());

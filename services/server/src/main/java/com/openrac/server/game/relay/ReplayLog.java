@@ -73,7 +73,9 @@ public final class ReplayLog {
         entries.add(entry);
         bytes += entry.getCost();
 
-        while (bytes > getLimit() || entry.time() - entries.getFirst().time() > RelayConstants.REPLAY_MILLIS)
+        int limit = getLimit();
+
+        while (bytes > limit || entry.time() - entries.getFirst().time() > RelayConstants.REPLAY_MILLIS)
             bytes -= entries.removeFirst().getCost();
     }
 
@@ -84,7 +86,7 @@ public final class ReplayLog {
     private int getLimit() {
         Party party = session.getParty();
         // Outside a party only a little can come.
-        int players = party == null ? 0 : party.getMembers().size();
+        int players = party == null ? 0 : party.getPlayers();
 
         return RelayConstants.REPLAY_PLAYER_BYTES * Math.max(players, RelayConstants.REPLAY_LEAST_PLAYERS);
     }
