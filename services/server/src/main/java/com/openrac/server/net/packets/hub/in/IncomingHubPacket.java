@@ -65,7 +65,7 @@ public class IncomingHubPacket extends RoutedPacket<ChannelHandlerContext> {
         HubController.negotiate(connection.channel(), extensions);
 
         // The hub keeps signed results of the same version.
-        if (ranked && results != null) results.connect(MatchConstants.HUB_ACCOUNT, connection.channel());
+        if (ranked && results != null) results.connect(MatchConstants.HUB_ACCOUNT, null, connection.channel());
 
         NameFeed.subscribe(connection.channel(), (extensions & AdminConstants.NAME_SNAPSHOT) != 0);
     }

@@ -2,6 +2,7 @@ package com.openrac.server.game.match;
 
 import io.netty.channel.Channel;
 
+import com.openrac.common.model.games.OnlineGame;
 import com.openrac.common.model.results.Match;
 import com.openrac.common.model.results.SignedResult;
 import com.openrac.common.net.packets.values.Receipt;
@@ -37,7 +38,7 @@ public final class ResultOutbox implements AutoCloseable {
     private final RankingStore store;
 
     // Both by account, and only touched by the worker.
-    private final Map<Long, Channel> links = new HashMap<>();
+    private final Map<Long, Receiver> links = new HashMap<>();
     private final Map<Long, String> cursors = new HashMap<>(); // The last signature sent of a longer queue.
 
     /**
@@ -91,19 +92,22 @@ public final class ResultOutbox implements AutoCloseable {
     /**
      * Sends a player or the hub what still waits for it, from now until the link closes.
      * @param account The player's account, or 0 for the hub.
+     * @param game The game the player is in, or null for the hub, which keeps both games' results.
      * @param link Its authenticated connection.
      */
 
-    public void connect(long account, Channel link) {
+    public void connect(long account, OnlineGame game, Channel link) {
+        Receiver receiver = new Receiver(link, game);
+
         worker.execute(() -> {
-            links.put(account, link);
+            links.put(account, receiver);
             cursors.remove(account);
-            sendWaiting(account, link);
+            sendWaiting(account, receiver);
         });
 
         link.closeFuture().addListener(closed -> execute(() -> {
             // A newer connection may have taken its place.
-            if (links.remove(account, link)) cursors.remove(account);
+            if (links.remove(account, receiver)) cursors.remove(account);
         }));
     }
 
@@ -142,8 +146,10 @@ public final class ResultOutbox implements AutoCloseable {
         if (signature.length != MatchConstants.SIGNATURE_BYTES || code < 0 || code >= Receipt.values().length) return;
 
         worker.execute(() -> {
-            // The account connected again, on another link.
-            if (links.get(account) != link) return;
+            Receiver receiver = links.get(account);
+
+            // The account left, or connected again on another link.
+            if (receiver == null || receiver.link() != link) return;
 
             Receipt receipt = Receipt.values()[code];
 
@@ -175,10 +181,10 @@ public final class ResultOutbox implements AutoCloseable {
 
     private void deliver(SignedResult result, List<Session> members) {
         OutgoingPacket copy = new SignedResultPacket(result);
-        Channel hub = links.get(MatchConstants.HUB_ACCOUNT);
+        Receiver hub = links.get(MatchConstants.HUB_ACCOUNT);
 
         // A slow hub gets it with the next retry.
-        if (hub != null && hub.isWritable()) hub.writeAndFlush(copy);
+        if (hub != null && hub.link().isWritable()) hub.link().writeAndFlush(copy);
 
         for (Session session : members)
             // Older clients do not read results.
@@ -188,14 +194,16 @@ public final class ResultOutbox implements AutoCloseable {
     /**
      * Sends a receiver the next few copies it has not confirmed.
      * @param account The player's account, or 0 for the hub.
-     * @param link Its connection.
+     * @param receiver Where it is and what it reads.
      */
 
-    private void sendWaiting(long account, Channel link) {
+    private void sendWaiting(long account, Receiver receiver) {
+        Channel link = receiver.link();
+
         // A slow receiver must not pile up copies.
         if (!link.isActive() || !link.isWritable()) return;
 
-        List<SignedResult> batch = store.getWaiting(account, cursors.getOrDefault(account, ""), MatchConstants.RESULT_BATCH);
+        List<SignedResult> batch = store.getWaiting(account, receiver.game(), cursors.getOrDefault(account, ""), MatchConstants.RESULT_BATCH);
 
         for (SignedResult result : batch) {
             link.writeAndFlush(new SignedResultPacket(result));
@@ -256,4 +264,12 @@ public final class ResultOutbox implements AutoCloseable {
     public RankingStore getStore() {
         return store;
     }
+
+    /**
+     * Where a receiver's copies go.
+     * @param link Its connection.
+     * @param game The game whose results it reads, or null for all.
+     */
+
+    private record Receiver(Channel link, OnlineGame game) {}
 }

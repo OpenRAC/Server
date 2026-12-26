@@ -239,18 +239,23 @@ public final class RankingStore implements AutoCloseable, RankingBook {
      * Finds the copies a receiver has not confirmed. Walking on from the last one keeps a refused
      * copy from holding up those behind it.
      * @param account The player's account, or 0 for the hub.
+     * @param game The game the receiver plays, whose results alone it reads, or null for all.
      * @param after The signature to go on after, empty to start over.
      * @param limit The most copies.
      * @return The results.
      */
 
-    public synchronized List<SignedResult> getWaiting(long account, String after, int limit) {
+    public synchronized List<SignedResult> getWaiting(long account, OnlineGame game, String after, int limit) {
         String prefix = getKey(account, "");
         String key = waiting.higherKey(prefix + after);
         List<SignedResult> batch = new ArrayList<>();
 
         while (key != null && key.startsWith(prefix) && batch.size() < limit) {
-            batch.add(SignedResult.read(results.get(waiting.get(key))));
+            SignedResult result = SignedResult.read(results.get(waiting.get(key)));
+
+            // The others wait until the player starts that game.
+            if (game == null || result.match().game() == game) batch.add(result);
+
             key = waiting.higherKey(key);
         }
 

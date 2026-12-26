@@ -91,7 +91,7 @@ public final class LoginController {
         if (outbox == null || profile.id() <= 0 || !session.getClient().hasExtension(CapabilityConstants.EXT_RESULTS)) return;
 
         StatsController.offerRanking(session.getChannel(), outbox.getStore());
-        outbox.connect(profile.id(), session.getChannel());
+        outbox.connect(profile.id(), session.getClient().getGame(), session.getChannel());
     }
 
     /**

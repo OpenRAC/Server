@@ -59,7 +59,7 @@ class RankingStoreTests {
             Assertions.assertNull(store.getResult(last.match().id()));
             Assertions.assertNull(store.getRanking(OnlineGame.UP_YOUR_ARSENAL).getRank(10));
             Assertions.assertFalse(store.save(last));
-            Assertions.assertTrue(store.getWaiting(0, "", 10).isEmpty());
+            Assertions.assertTrue(store.getWaiting(0, null, "", 10).isEmpty());
         }
     }
 }

@@ -206,7 +206,7 @@ class MatchTrackerTests {
         try (RankingStore store = new RankingStore(file)) {
             Assertions.assertTrue(store.getResult(id).isVerified());
             Assertions.assertEquals(2, store.getResult(id).match().winner());
-            Assertions.assertEquals(1, store.getWaiting(0, "", 10).size());
+            Assertions.assertEquals(1, store.getWaiting(0, null, "", 10).size());
         }
     }
 
