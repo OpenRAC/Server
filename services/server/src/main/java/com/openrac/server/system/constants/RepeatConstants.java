@@ -19,9 +19,12 @@ public final class RepeatConstants {
     // A line whose answers all stay late fills up and gets less.
     public static final long CROWDED_NANOS = 100_000_000L; // This much later than the best answer is late.
     public static final long CROWDED_LATE_NANOS = 1_000_000_000L; // Late for this long means a full line.
-    public static final long CROWDED_FIRST_NANOS = 60_000_000_000L; // How long it gets less the first time.
-    public static final long CROWDED_MOST_NANOS = 600_000_000_000L; // The longest it ever gets less.
-    public static final int CROWDED_GROWTH = 4; // Each time lasts this many times the one before.
+    public static final long CROWDED_FIRST_NANOS = 10_000_000_000L; // How long it gets less before it gets more again.
+    public static final long CROWDED_MOST_NANOS = 160_000_000_000L; // The longest, after doubling each time it fills up soon.
+    public static final int CROWDED_CALM = 2; // Soon is within this many times the last wait.
+    public static final long CROWDED_SETTLE_NANOS = 1_000_000_000L; // What was on its way has arrived by then.
+    public static final int CROWDED_LEVELS = 2; // First no spares and late repeats, then whole packets alone.
+    public static final int FULL_LINE_SAMPLES = 1; // Of each source in a datagram then, the new one included.
 
     public static final long FREE_REPEAT_NANOS = 160_000_000L; // Nine datagrams of 60 a second. Later repeats draw from a budget.
     public static final int LATE_REPEAT_BURST = 65_536; // Bytes per recipient: 300 ms without an ack from 24 players.

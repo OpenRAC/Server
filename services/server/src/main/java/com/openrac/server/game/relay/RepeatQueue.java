@@ -1,6 +1,5 @@
 package com.openrac.server.game.relay;
 
-import com.openrac.common.net.limits.RateLimit;
 import com.openrac.server.system.constants.RepeatConstants;
 
 import java.util.ArrayDeque;
@@ -16,26 +15,21 @@ import java.util.function.Function;
 
 public final class RepeatQueue {
     private final ArrayDeque<RelayState.Delivery> samples = new ArrayDeque<>(); // Oldest first.
-    private final RateLimit late; // The recipient's bytes for late repeats.
+    private final LineLoad line; // The recipient's, for all sources together.
     private int overTcp; // How many of the oldest went over TCP too.
     private RelayState.Delivery copy; // The last one with a datagram of its own.
     private int ackGeneration; // The newest ack's stamp.
     private int ackSequence;
     private boolean answered; // Whether an ack moved on since the last sample.
     private long answerTime; // The first sample after that.
-    private long bestAnswer = Long.MAX_VALUE; // The least time an ack took, in nanoseconds.
-    private long lateFrom; // The first of the late acks.
-    private boolean isLate; // Whether the last ack was late.
-    private long crowdedFrom; // When the line last filled up.
-    private long crowdedFor; // How long it gets fewer samples since then, zero for never.
 
     /**
      * Starts with nothing to repeat.
-     * @param late The bytes of late repeats the recipient may still get, of all sources together.
+     * @param line How well the recipient's line carries what it gets.
      */
 
-    public RepeatQueue(RateLimit late) {
-        this.late = late;
+    public RepeatQueue(LineLoad line) {
+        this.line = line;
     }
 
     /**
@@ -90,7 +84,9 @@ public final class RepeatQueue {
 
     public void confirm(int generation, int sequence, long now) {
         // On a long way the sample it names can be gone already.
-        answered |= generation != ackGeneration || sequence != ackSequence;
+        boolean moved = generation != ackGeneration || sequence != ackSequence;
+
+        answered |= moved;
         ackGeneration = generation;
         ackSequence = sequence;
 
@@ -98,48 +94,30 @@ public final class RepeatQueue {
         if (samples.isEmpty() || samples.getLast().getAge(generation, sequence) > 0) return;
 
         int handled = samples.size();
+        long after = now;
 
         for (Iterator<RelayState.Delivery> newest = samples.descendingIterator(); newest.hasNext(); handled--) {
             RelayState.Delivery sample = newest.next();
             int age = sample.getAge(generation, sequence);
 
             // This one has not arrived.
-            if (age < 0) continue;
+            if (age < 0) {
+                after = sample.getTime();
+                continue;
+            }
 
-            if (age == 0) noteAnswer(now - sample.getTime(), now);
+            if (age == 0) line.note(now - sample.getTime(), now);
+            // The one it names went out before the next.
+            else if (moved) line.noteAtLeast(now - after, now);
 
             // All before it have, also when it is gone itself.
             while (handled-- > 0) removeOldest();
 
             return;
         }
-    }
 
-    /**
-     * Notes how long an ack took. One much later than the best tells that the line fills up.
-     * @param took The time since the sample went out, in nanoseconds.
-     * @param now The receive time in nanoseconds.
-     */
-
-    private void noteAnswer(long took, long now) {
-        bestAnswer = Math.min(bestAnswer, took);
-
-        boolean wasLate = isLate;
-
-        // Once told, it gets its time.
-        isLate = took > bestAnswer + RepeatConstants.CROWDED_NANOS && !isCrowded(now);
-
-        if (isLate && !wasLate) lateFrom = now;
-
-        // A single late ack is only a spike.
-        if (!isLate || now - lateFrom < RepeatConstants.CROWDED_LATE_NANOS) return;
-
-        isLate = false;
-        crowdedFor = Math.clamp(RepeatConstants.CROWDED_GROWTH * crowdedFor, RepeatConstants.CROWDED_FIRST_NANOS, RepeatConstants.CROWDED_MOST_NANOS);
-        crowdedFrom = now;
-
-        // The line may have become longer for good.
-        bestAnswer = Long.MAX_VALUE;
+        // A full line answers after the sample was given up.
+        if (moved) line.noteAtLeast(now - after, now);
     }
 
     /**
@@ -190,11 +168,14 @@ public final class RepeatQueue {
         for (Iterator<RelayState.Delivery> newest = samples.descendingIterator(); newest.hasNext(); count++) {
             RelayState.Delivery sample = newest.next();
 
+            // A repeat would only keep it full.
+            if (count == RepeatConstants.FULL_LINE_SAMPLES && line.isFull(now)) break;
+
             // Until now it is on its way.
             if (now - sample.getTime() < RepeatConstants.FREE_REPEAT_NANOS) continue;
 
             // By now it is confirmed, lost or on a long way.
-            if (isCrowded(now) || !late.take(Short.BYTES + form.apply(sample).length, now)) break;
+            if (!line.takeLate(Short.BYTES + form.apply(sample).length, now)) break;
         }
 
         return count;
@@ -222,16 +203,6 @@ public final class RepeatQueue {
     private RelayState.Delivery removeOldest() {
         overTcp = Math.max(0, overTcp - 1);
         return samples.removeFirst();
-    }
-
-    /**
-     * Tells whether the recipient's line should get only the samples it needs.
-     * @param now The time in nanoseconds.
-     * @return Whether it filled up a short while ago.
-     */
-
-    public boolean isCrowded(long now) {
-        return crowdedFor > 0 && now - crowdedFrom < crowdedFor;
     }
 
     /**

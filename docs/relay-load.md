@@ -175,6 +175,32 @@ the rest. The delay is that of the wanted ones. Nothing is lost of the others.
 | 8 | bad | 12.8 → 13.3 | 153.1 → 108.6 | 421.0 → 421.2 | 816.4 → 690.2 | 117.7 → 117.7 |
 | 24 | bad | 55.5 → 51.5 | 130.9 → 125.9 | 236.8 → 225.5 | 1,105.2 → 866.2 | 139.4 → 122.3 |
 
+### Lines that fill up
+
+Before, each player's movement had a judgement of its own, and one late episode took the spare parts
+away for a minute. Now all acks of a recipient [judge its line together](protocol.md#repeated-movement),
+it gets less in two steps and everything back in as many of ten seconds. All rows have `compact=true near=8
+warmup=8`. The rows marked * ran on an Apple silicon Mac, as the Linux machine was busy, and the one marked
+** has two runs that counted instead of three.
+
+| Players | Line | Down, kbit/s | Movement that arrived, % | Movement p50, ms | Movement p95, ms | Event p50, ms |
+|---|---|---:|---:|---:|---:|---:|
+| 2 | good | 59.2 → 59.2 | 100 → 100 | 0.6 → 0.8 | 1.6 → 1.9 | 1.0 → 1.2 |
+| 8 | good | 421.9 → 420.5 | 100 → 100 | 0.4 → 0.7 | 4.2 → 6.3 | 0.9 → 1.5 |
+| 24 ** | good | 401.5 → 403.2 | 100 → 100 | 3.1 → 2.9 | 8.5 → 7.2 | 1.9 → 1.5 |
+| 2 | bad | 98.1 → 98.3 | 100 → 100 | 108.5 → 108.6 | 120.7 → 121.2 | 106.7 → 107.1 |
+| 8 | bad | 693.2 → 691.3 | 100 → 100 | 107.3 → 107.7 | 120.1 → 121.0 | 105.3 → 105.6 |
+| 24 * ** | bad | 865.2 → 865.6 | 100 → 100 | 109.4 → 109.3 | 121.1 → 121.0 | 106.0 → 106.1 |
+| 8 | `hitch=150,1000` | 220.1 → 335.7 | 100 → 100 | 10.5 → 0.4 | 18.5 → 17.7 | 1.0 → 0.9 |
+| 24 * | `hitch=150,1000` | 313.6 → 366.0 | 100 → 100 | 14.6 → 3.2 | 21.7 → 20.5 | 0.5 → 0.5 |
+| 8 | `kilobits=350` | 426.0 → 199.3 | 99.67 → 99.96 | 527.3 → 25.0 | 584.0 → 429.2 | 516.5 → 11.1 |
+| 24 | `kilobits=450` | 797.9 → 342.9 | 98.14 → 99.85 | 544.2 → 27.3 | 635.9 → 473.3 | 516.0 → 8.5 |
+| 24 | `kilobits=350` | 1,741.2 → 293.4 | 92.62 → 99.50 | 594.2 → 49.6 | 796.7 → 490.7 | 527.7 → 14.1 |
+
+The first six rows are within what the runs differ by themselves. For 2 and 8 players on the good line that is
+1.4 to 5.0 ms and 1.6 to 8.5 ms at p95. The p95 of a full line is from the moments it is tried with
+more again, which come half as often each time.
+
 ### A receiver that stops reading
 
 Movement over TCP is held while a connection takes no writes. This is the outbox alone, timed in a

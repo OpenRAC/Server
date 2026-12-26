@@ -29,7 +29,7 @@ class RepeatQueueTests extends SessionTestCase {
     @DisplayName("The oldest samples go until the body fits, and a huge one goes alone")
     void testSize() {
         Session source = open();
-        RepeatQueue queue = new RepeatQueue(new RateLimit(0, 0));
+        RepeatQueue queue = new RepeatQueue(new LineLoad(new RateLimit(0, 0)));
 
         for (int i = 1; i <= 4; i++) queue.add(createSample(source, i, 400, 0));
 
@@ -45,7 +45,7 @@ class RepeatQueueTests extends SessionTestCase {
     @DisplayName("An ack takes everything up to its sample, in the right generation only")
     void testConfirm() {
         Session source = open();
-        RepeatQueue queue = new RepeatQueue(new RateLimit(0, 0));
+        RepeatQueue queue = new RepeatQueue(new LineLoad(new RateLimit(0, 0)));
 
         for (int i = 1; i <= 4; i++) queue.add(createSample(source, i, 40, 0));
 
@@ -59,7 +59,7 @@ class RepeatQueueTests extends SessionTestCase {
     @DisplayName("TCP gets each sample once, and UDP repeats it until it is confirmed")
     void testTcp() {
         Session source = open();
-        RepeatQueue queue = new RepeatQueue(new RateLimit(0, 0));
+        RepeatQueue queue = new RepeatQueue(new LineLoad(new RateLimit(0, 0)));
 
         for (int i = 1; i <= 3; i++) queue.add(createSample(source, i, 40, 0));
 
@@ -80,7 +80,7 @@ class RepeatQueueTests extends SessionTestCase {
     @DisplayName("A recipient whose acks stop moving gets the samples over TCP too, a distant one does not")
     void testUnanswered() {
         Session source = open();
-        RepeatQueue queue = new RepeatQueue(new RateLimit(0, 0));
+        RepeatQueue queue = new RepeatQueue(new LineLoad(new RateLimit(0, 0)));
 
         // Its acks come 20 samples late, for samples that are gone.
         for (int i = 1; i <= 60; i++) {
@@ -107,7 +107,7 @@ class RepeatQueueTests extends SessionTestCase {
     @DisplayName("Each sample goes with five datagrams at any price, so four lost in a row do no harm")
     void testRun() {
         Session source = open();
-        RepeatQueue queue = new RepeatQueue(new RateLimit(0, 0));
+        RepeatQueue queue = new RepeatQueue(new LineLoad(new RateLimit(0, 0)));
 
         for (int i = 1; i <= 20; i++) {
             queue.add(createSample(source, i, 48, i * INTERVAL));
@@ -121,7 +121,7 @@ class RepeatQueueTests extends SessionTestCase {
         Session source = open();
         long start = System.nanoTime();
         // Three late repeats of 62 bytes.
-        RepeatQueue queue = new RepeatQueue(new RateLimit(200, 0));
+        RepeatQueue queue = new RepeatQueue(new LineLoad(new RateLimit(200, 0)));
 
         for (int i = 1; i <= 7; i++) {
             queue.add(createSample(source, i, 48, start + i * INTERVAL));
@@ -137,7 +137,7 @@ class RepeatQueueTests extends SessionTestCase {
     @DisplayName("A sample with more ticks takes the place of a packet's parts")
     void testParts() {
         Session source = open();
-        RepeatQueue queue = new RepeatQueue(new RateLimit(0, 0));
+        RepeatQueue queue = new RepeatQueue(new LineLoad(new RateLimit(0, 0)));
 
         // The first part ends with a state, which no other has.
         queue.add(createPart(source, 1, 7, 0x48 | 0x01, 0));
@@ -164,49 +164,62 @@ class RepeatQueueTests extends SessionTestCase {
     }
 
     @Test
-    @DisplayName("A line that fills up is told by late acks, for longer each time")
+    @DisplayName("A line that fills up gets no old samples again, and a full one none at all")
     void testCrowded() {
         Session source = open();
-        RepeatQueue queue = new RepeatQueue(new RateLimit(0, 0));
+        LineLoad line = new LineLoad(new RateLimit(1_000_000, 1_000_000));
+        RepeatQueue queue = new RepeatQueue(line);
+        int sequence = 0;
 
-        // The clock may start below zero.
-        long now = -5_000_000_000L;
+        queue.add(createSample(source, ++sequence, 40, 0));
+        queue.confirm(1, sequence, 50_000_000L);
 
-        Assertions.assertFalse(queue.isCrowded(now));
+        // Acks that stay late for long enough, and later once more.
+        long now = fill(queue, source, sequence, 100_000_000L);
+        sequence += 3;
+        queue.add(createSample(source, ++sequence, 40, now));
+        queue.add(createSample(source, ++sequence, 40, now + 100_000_000L));
+        queue.add(createSample(source, ++sequence, 40, now + RepeatConstants.FREE_REPEAT_NANOS));
+        Assertions.assertEquals(List.of(sequence - 1, sequence), getSequences(queue));
 
-        for (int round = 0; round < 2; round++) {
-            long pause = RepeatConstants.CROWDED_FIRST_NANOS << 2 * round;
-            int sequence = 10 * round;
+        now = fill(queue, source, sequence, now + RepeatConstants.CROWDED_SETTLE_NANOS);
+        sequence += 3;
+        queue.add(createSample(source, ++sequence, 40, now));
+        queue.add(createSample(source, ++sequence, 40, now + 1));
+        Assertions.assertEquals(List.of(sequence), getSequences(queue));
+    }
 
-            // One late ack is only a spike.
-            for (long took : new long[] {50, 151, 50, 151, 151}) {
-                queue.add(createSample(source, ++sequence, 40, now));
-                now += took * 1_000_000L;
-                queue.confirm(1, sequence, now);
-                Assertions.assertFalse(queue.isCrowded(now));
-            }
+    @Test
+    @DisplayName("A line so full that acks come after their samples are gone counts as full too")
+    void testLongQueue() {
+        Session source = open();
+        LineLoad line = new LineLoad(new RateLimit(0, 0));
+        RepeatQueue queue = new RepeatQueue(line);
+        long step = 16_000_000L;
+        // So many samples later the acks come.
+        int behind = 40;
+        int sequence = 0;
+        long now = 0;
 
+        queue.add(createSample(source, ++sequence, 40, now));
+        queue.confirm(1, sequence, now + step);
+
+        for (long end = RepeatConstants.CROWDED_LATE_NANOS + 2 * behind * step; now < end;) {
+            now += step;
             queue.add(createSample(source, ++sequence, 40, now));
-            now += 900_000_000L;
-            queue.confirm(1, sequence, now);
-            Assertions.assertTrue(queue.isCrowded(now + pause - 1));
 
-            // Such a line gets no old samples again.
-            queue.add(createSample(source, sequence + 1, 40, now));
-            queue.add(createSample(source, sequence + 2, 40, now + RepeatConstants.FREE_REPEAT_NANOS));
-            Assertions.assertEquals(List.of(sequence + 2), getSequences(queue));
-            queue.confirm(1, sequence + 2, now + pause - 1);
-
-            now += pause;
-            Assertions.assertFalse(queue.isCrowded(now));
+            // The first ones are still on their way.
+            if (sequence > behind + 1) queue.confirm(1, sequence - behind, now);
         }
+
+        Assertions.assertTrue(line.isCrowded(now));
     }
 
     @Test
     @DisplayName("Events of one moment share a datagram")
     void testCopies() {
         Session source = open();
-        RepeatQueue queue = new RepeatQueue(new RateLimit(0, 0));
+        RepeatQueue queue = new RepeatQueue(new LineLoad(new RateLimit(0, 0)));
 
         Assertions.assertTrue(queue.takeCopy(createSample(source, 1, 48, 0)));
         Assertions.assertFalse(queue.takeCopy(createSample(source, 2, 48, 0)));
@@ -233,8 +246,8 @@ class RepeatQueueTests extends SessionTestCase {
 
     private long simulate(int roundTrip, int budget) {
         long start = System.nanoTime();
-        RateLimit late = new RateLimit(Math.max(budget, RepeatConstants.LATE_REPEAT_BURST), budget);
-        List<RepeatQueue> queues = Stream.generate(() -> new RepeatQueue(late)).limit(SOURCES).toList();
+        LineLoad line = new LineLoad(new RateLimit(Math.max(budget, RepeatConstants.LATE_REPEAT_BURST), budget));
+        List<RepeatQueue> queues = Stream.generate(() -> new RepeatQueue(line)).limit(SOURCES).toList();
         Session source = open();
         long bytes = 0;
 
@@ -259,6 +272,27 @@ class RepeatQueueTests extends SessionTestCase {
         }
 
         return bytes * 8 / 10;
+    }
+
+    /**
+     * Lets three samples be confirmed late, one after the other.
+     * @param queue A queue.
+     * @param source The samples' sender.
+     * @param sequence The last sequence before them.
+     * @param now The time in nanoseconds.
+     * @return The time after the last ack.
+     */
+
+    private static long fill(RepeatQueue queue, Session source, int sequence, long now) {
+        long time = now;
+
+        for (int i = 1; i <= 3; i++) {
+            queue.add(createSample(source, sequence + i, 40, time));
+            time += 600_000_000L;
+            queue.confirm(1, sequence + i, time);
+        }
+
+        return time;
     }
 
     /**

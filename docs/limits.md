@@ -62,7 +62,7 @@ probe per 100 ms on a bound endpoint.
 - **Copies of events** beside the movement: 200, then 100 per second. A refused copy is no loss, as the
   event itself comes over TCP.
 - **Late repeats**: a receiver gets 64 KiB, then 160 KiB per second of repeats older than 160 ms, from all
-  senders together.
+  senders together, and none while its line is [crowded](protocol.md#repeated-movement).
 - **Every frame** draws from flood limits no game reaches: `RELAY_FLOOD_BURST` (4,000) and
   `RELAY_FLOOD_PER_SECOND` (2,000) frames, `RELAY_BYTES_BURST` (1 MiB) and `RELAY_BYTES_PER_SECOND`
   (512 KiB) of payload. Past them the frame is dropped and TCP senders also get a strike.

@@ -231,7 +231,10 @@ final class MovementLedger {
         boolean wanted = downlink.getLink().isCompact() ? downlink.isWanted(seat, now) : !frame.isSpare() || players <= RepeatConstants.SPARE_PLAYERS;
 
         // No other packet has the place some parts end with.
-        return frame.hasPlace() || wanted && !(frame.isSpare() && downlink.isCrowded(source.getId(), now));
+        if (frame.hasPlace()) return true;
+
+        // A crowded line loses the spare parts first, then all of them.
+        return wanted && !(frame.isSpare() ? downlink.isCrowded(now) : downlink.isFull(now));
     }
 
     /**

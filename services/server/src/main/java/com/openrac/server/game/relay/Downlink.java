@@ -22,7 +22,7 @@ import java.util.Set;
 public final class Downlink {
     private final Session recipient;
     private final SecureLink link;
-    private final RateLimit late = new RateLimit(RepeatConstants.LATE_REPEAT_BURST, RepeatConstants.LATE_REPEAT_PER_SECOND);
+    private final LineLoad line = new LineLoad(new RateLimit(RepeatConstants.LATE_REPEAT_BURST, RepeatConstants.LATE_REPEAT_PER_SECOND));
 
     private final Map<Integer, RepeatQueue> queues = new HashMap<>(); // By the source's session id.
     private final List<RelayState.Delivery> fresh = new ArrayList<>(); // New since the last datagram.
@@ -175,7 +175,7 @@ public final class Downlink {
      */
 
     private RepeatQueue getQueue(int source) {
-        return queues.computeIfAbsent(source, key -> new RepeatQueue(late));
+        return queues.computeIfAbsent(source, key -> new RepeatQueue(line));
     }
 
     /**
@@ -190,13 +190,21 @@ public final class Downlink {
     }
 
     /**
-     * @param source The source's session id.
      * @param now The time in nanoseconds.
-     * @return Whether the line fills up with what that source sends.
+     * @return Whether the line should get only the samples it needs.
      */
 
-    public boolean isCrowded(int source, long now) {
-        return getQueue(source).isCrowded(now);
+    public boolean isCrowded(long now) {
+        return line.isCrowded(now);
+    }
+
+    /**
+     * @param now The time in nanoseconds.
+     * @return Whether the line should get whole packets alone.
+     */
+
+    public boolean isFull(long now) {
+        return line.isFull(now);
     }
 
     /**

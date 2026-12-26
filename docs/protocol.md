@@ -873,11 +873,21 @@ its ack, unless the part has a full state (bit 0x01), which no other has.
 
 A part with one or three ticks and no full state is spare: it only saves a tick of waiting. It goes
 only while one way, UDP or TCP, carries the movement, in parties of up to 8, and not while the line
-is crowded: acks that take 60 ms more than the best one for 150 ms stop them for a minute, then four
-times as long, up to 10 minutes. Meanwhile packets older than 160 ms are not repeated, and the state
-goes with the part of two ticks. The server decides that for each recipient. It sends parts only to
+is crowded. The state goes with the part of two ticks then. The server sends parts only to
 games with repeats and takes them only as stamped movement: a part in packet 7 is refused. Fair play
 and reports count a part as movement, so one whose whole packet never follows hides nothing.
+
+**Crowded lines.** The server decides for each recipient how much its line gets, by all acks of it
+together. Acks that all take 100 ms more than the best one, for a second, tell a line that fills up.
+An ack of a packet the server already gave up counts too: it took at least as long as the next one is old.
+It gets less in two steps:
+
+1. No spare parts, and packets older than 160 ms are not repeated.
+2. If the acks are still late two seconds later: whole packets and full states alone, each sent once.
+
+After 10 seconds it goes one step back. When it fills up again soon after, that takes twice as long,
+up to 160 seconds. A sample that is not sent again is lost like any other: the next one goes on
+without it.
 
 ### Short movement
 
