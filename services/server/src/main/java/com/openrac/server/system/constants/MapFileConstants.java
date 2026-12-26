@@ -30,6 +30,7 @@ public final class MapFileConstants {
     public static final int MAX_BLOCKS = 16;
 
     // A map needs one of these. Pictures only show in menus.
-    public static final Set<String> CONTENT_TAGS = Set.of("OBJS", "AREA", "SPWN", "SETT", "COLL", "TERR", "TIES", "SHRB");
+    public static final Set<String> CONTENT_TAGS = Set.of(
+            "OBJS", "BORW", "AREA", "SPWN", "SETT", "COLL", "TERR", "TIES", "SHRB");
     public static final Set<String> PICTURE_TAGS = Set.of("PHOT", "PLAN");
 }

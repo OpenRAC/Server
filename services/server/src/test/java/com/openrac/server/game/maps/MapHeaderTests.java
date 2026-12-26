@@ -74,7 +74,7 @@ class MapHeaderTests {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"OBJS", "AREA", "SPWN", "SETT", "COLL", "TERR", "TIES", "SHRB"})
+    @ValueSource(strings = {"OBJS", "BORW", "AREA", "SPWN", "SETT", "COLL", "TERR", "TIES", "SHRB"})
     @DisplayName("Every block of the format alone makes a map")
     void testContentBlocks(String tag) throws InvalidMapException {
         Assertions.assertEquals("", MapHeader.read(MapFiles.create(49, "A", "", new String[] {tag}, 1)).maker());
