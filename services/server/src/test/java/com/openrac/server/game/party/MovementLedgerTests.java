@@ -20,6 +20,7 @@ import com.openrac.server.game.relay.RelayStats;
 import com.openrac.server.game.relay.SessionRelay;
 import com.openrac.server.game.session.Session;
 import com.openrac.server.net.datagrams.SecureLink;
+import com.openrac.server.system.constants.RelayConstants;
 import com.openrac.server.system.constants.RepeatConstants;
 
 import java.net.InetSocketAddress;
@@ -139,6 +140,29 @@ class MovementLedgerTests extends SecureTestCase {
             Assertions.assertArrayEquals(createMovement(gen, 2, member.id), host.packet(Packets.RELAY_STATE));
             Assertions.assertNull(host.tcp.readOutbound());
             Assertions.assertEquals(0, member.session.getRelay().getStats().take().getDropped());
+        }
+
+        @Test
+        @DisplayName("Repeating one sample spends datagrams but only one movement frame")
+        void testDatagramLimit() throws Exception {
+            SecurePeer host = new SecurePeer(5);
+            SecurePeer member = new SecurePeer(REPEATS);
+            int generation = start(host, member);
+            byte[] sample = createMovement(generation, 1, host.id);
+            RelayStats stats = member.session.getRelay().getStats();
+            int sent = RelayConstants.DATA_BURST * 2;
+
+            member.bind(1);
+            for (int i = 0; i < sent; i++) send(member, sample);
+
+            long refused = stats.getLosses().getOrDefault("UDP_RATE", 0L);
+
+            Assertions.assertTrue(refused > 0);
+            Assertions.assertEquals(1, stats.getFramesIn());
+            Assertions.assertEquals(sent - 1 - refused, stats.getRepeats());
+            Assertions.assertEquals(0, stats.getDrops(DropReason.RATE));
+            Assertions.assertArrayEquals(createMovement(generation, 1, member.id), host.packet(Packets.RELAY_STATE));
+            Assertions.assertNull(host.tcp.readOutbound());
         }
 
         @Test

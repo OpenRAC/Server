@@ -81,8 +81,10 @@ probe per 100 ms on a bound endpoint.
 Every drop is counted per session and logged, one line per `DROP_LOG_SECONDS` (5) per session with
 the drops held back since the last; see [game-server.md](game-server.md#statistics).
 
-UDP `STATE` has the same rate per session as `DATA`. Over it, a datagram is dropped, never struck:
-UDP never closes a session.
+Plain and authenticated UDP `STATE` share a per-session datagram budget at the `DATA` rate
+(480 initially, then 240 per second). One bundle costs one datagram, even when every sample
+is a repeat. Only new samples draw on the relay frame budgets above. Probes have their own
+interval. An excess datagram is dropped without a strike.
 
 The hub and game close connections that have not said hello within
 `HELLO_TIMEOUT_SECONDS` (10). [Password lockouts](game-moderation.md#authority-and-admission)

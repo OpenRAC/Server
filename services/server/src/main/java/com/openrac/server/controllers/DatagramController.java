@@ -82,17 +82,28 @@ public class DatagramController {
      */
 
     private static void receiveState(Channel udp, Session session, InputBuffer payload) {
+        // Over its rate, state is dropped and never counted against the session.
+        if (!takeState(session)) return;
+
         int target = payload.readInt();
         byte[] state = payload.readRemainingBytes();
 
-        // Over its rate, state is dropped and never counted against the session.
-        if (!session.getDatagrams().take()) {
-            session.getRelay().getStats().reject(session, "UDP", "RATE");
-            drop("state over session " + session.getId() + "'s rate");
-            return;
-        }
-
         RelayController.forwardState(udp, session, target, state);
+    }
+
+    /**
+     * Charges each state datagram before decoding its samples.
+     * @param session The authenticated sender.
+     * @return Whether it has room for this datagram.
+     */
+
+    private static boolean takeState(Session session) {
+        // A repeat still costs one datagram to read.
+        if (session.getDatagrams().take()) return true;
+
+        session.getRelay().getStats().reject(session, "UDP", "RATE");
+        drop("state over session " + session.getId() + "'s rate");
+        return false;
     }
 
     /**
@@ -155,6 +166,9 @@ public class DatagramController {
 
         // Movement and probes share a kind.
         if (header.kind() == Opcodes.Datagram.STATE) {
+            // Probes have their own interval for keeping the path alive.
+            if (body.readableBytes() != NetworkConstants.PROBE_LENGTH && !takeState(sender)) return;
+
             routeState(udp, sender, link, copy(body), now);
             return;
         }
