@@ -32,8 +32,10 @@ record PlayerObjects(SeatTable seats, GameSettings settings, RelayLog log) {
 
         // Both ids name the client, and a player's UID has type 0.
         if (id >>> 16 != client || (uid >>> 24 & 15) != 0 || PlayerNumber.getCreator(uid, seats.getSize()) != client) return false;
+
         // A resend of the same player stays accepted.
         if (seats.getPlayer(slot) == id) return true;
+
         // One player per slot, and one slot per id.
         if (seats.getPlayer(slot) != 0 || seats.hasPlayer(id)) return false;
 

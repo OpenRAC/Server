@@ -41,7 +41,7 @@ final class UnitLayout {
             // A destroy names its own UID as the argument.
             case DESTROY -> size == Rac3Constants.UNIT_HEADER_BYTES && argument == uid;
             // The sender created the group.
-            case GROUP -> creator == client && isGroup(message, size, argument, width);
+            case GROUP -> creator == client && isGroup(message, size, argument, uid, creator, width);
             // Both name a client, a request only its sender.
             case REQUEST -> size == 28 && argument >= 0 && argument < width && argument == client;
             case HANDOFF -> size == 28 && argument >= 0 && argument < width;
@@ -107,16 +107,15 @@ final class UnitLayout {
      * @param message The message.
      * @param size The body size after the channel byte.
      * @param members How many it lists.
+     * @param group The group's id.
+     * @param creator The client the group names.
      * @param width The number of client slots in the party.
      * @return Whether every member is a unit of the group's creator.
      */
 
-    private static boolean isGroup(Rac3Message message, int size, int members, int width) {
+    private static boolean isGroup(Rac3Message message, int size, int members, int group, int creator, int width) {
         // The count decides the size.
         if (members < 0 || members > Rac3Constants.MAX_UNIT_GROUP || size != Rac3Constants.UNIT_HEADER_BYTES + Integer.BYTES * members) return false;
-
-        int group = message.getInt(Rac3Constants.UNIT_UID_OFFSET);
-        int creator = PlayerNumber.getCreator(group, width);
 
         for (int i = 0; i < members; i++) {
             int member = message.getInt(26 + Integer.BYTES * i);
