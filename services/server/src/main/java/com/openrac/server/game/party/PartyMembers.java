@@ -2,7 +2,7 @@ package com.openrac.server.game.party;
 
 import com.openrac.server.game.session.Session;
 
-import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -21,7 +21,7 @@ final class PartyMembers {
     private final List<Session> members = new CopyOnWriteArrayList<>();
     private final Map<Session, Integer> slots = new ConcurrentHashMap<>();
     private final Set<Session> joining = ConcurrentHashMap.newKeySet(); // Members not yet told who is here.
-    private final Set<Integer> retired = new HashSet<>(); // Slots of leavers while a match runs.
+    private final Set<Integer> retired = new LinkedHashSet<>(); // Slots of leavers while a match runs, the first to go first.
 
     /**
      * Seats the host in the first slot.
@@ -43,7 +43,10 @@ final class PartyMembers {
 
     void add(Session session) {
         joining.add(session);
-        slots.put(session, getFreeSlot());
+        int slot = getFreeSlot();
+
+        retired.remove(slot);
+        slots.put(session, slot);
         members.add(session);
     }
 
@@ -115,7 +118,8 @@ final class PartyMembers {
     }
 
     /**
-     * @return The lowest slot neither held nor retired, or -1 when the room has none.
+     * @return The lowest slot neither held nor retired, else the one retired longest, or -1 when
+     * members hold them all.
      */
 
     int getFreeSlot() {
@@ -126,7 +130,8 @@ final class PartyMembers {
             return slot;
         }
 
-        return -1;
+        // The oldest leaver's last frames are long gone.
+        return retired.isEmpty() ? -1 : retired.iterator().next();
     }
 
     /**

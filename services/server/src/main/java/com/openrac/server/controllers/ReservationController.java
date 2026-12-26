@@ -3,6 +3,7 @@ package com.openrac.server.controllers;
 import com.openrac.common.net.packets.Opcodes;
 import com.openrac.common.net.packets.Packets;
 import com.openrac.common.net.packets.model.OutgoingPacket;
+import com.openrac.common.net.packets.model.party.MatchState;
 import com.openrac.common.net.packets.out.ErrorPacket;
 import com.openrac.common.net.packets.out.PartyPacket;
 import com.openrac.common.utils.Clock;
@@ -160,19 +161,24 @@ public class ReservationController {
      * @param session The session looking for a match.
      * @param family The session's game family.
      * @param players The game slots its console fills.
-     * @return The oldest party that would take it, or null.
+     * @return The oldest party that would take it, a waiting one before a running one, or null.
      */
 
     private static Party find(Session session, String family, int players) {
+        Party running = null;
+
         for (Party party : PartyController.getParties()) {
             // Only a public party on a map everybody has can take it.
             if (!party.getFamily().equals(family) || party.getSettings().getPolicy().isHidden() || party.getSettings().getMap().isCustom()) continue;
 
-            // The first one open to it wins.
-            if (AdmissionRules.check(party, session, players, AdmissionStage.ASKING) == null) return party;
+            if (AdmissionRules.check(party, session, players, AdmissionStage.ASKING) != null) continue;
+
+            // The oldest room that waits wins, then the oldest that runs.
+            if (party.getState() == MatchState.STAGING) return party;
+            else if (running == null) running = party;
         }
 
-        return null;
+        return running;
     }
 
     /**

@@ -28,6 +28,7 @@ public final class ClientProfile {
     private volatile DiscRegion region = DiscRegion.UNKNOWN;
     private volatile int width; // The widest room its game shows, 0 for unsaid.
     private volatile int players = 1; // Game slots its console fills, as its last party request said.
+    private volatile Session owner; // The player whose console runs this bot, null for a player.
 
     /**
      * Notes the abilities of the greeting's first flags.
@@ -119,11 +120,11 @@ public final class ClientProfile {
     }
 
     /**
-     * @return Whether the client comes back with RESUME.
+     * @return Whether the client comes back with RESUME. A dropped bot is started anew.
      */
 
     public boolean canResume() {
-        return resumes;
+        return resumes && !isBot();
     }
 
     /**
@@ -159,6 +160,30 @@ public final class ClientProfile {
     }
 
     /**
+     * @return Whether the client can enter a running match, and play on when others do.
+     */
+
+    public boolean canJoinLate() {
+        return hasExtension(CapabilityConstants.EXT_LATE_JOIN);
+    }
+
+    /**
+     * @return Whether this is a bot that a player's console runs.
+     */
+
+    public boolean isBot() {
+        return owner != null;
+    }
+
+    /**
+     * @return The player whose console runs this bot, or null for a player.
+     */
+
+    public Session getOwner() {
+        return owner;
+    }
+
+    /**
      * @return The player's ticket, offer and download of custom maps.
      */
 
@@ -167,11 +192,12 @@ public final class ClientProfile {
     }
 
     /**
-     * @return Whether the client understands the integrity exchange.
+     * @return Whether the client takes part in the integrity exchange. Bots would be extra votes of
+     * their owner.
      */
 
     public boolean hasDataChecks() {
-        return checksData;
+        return checksData && !isBot();
     }
 
     /**
@@ -237,6 +263,14 @@ public final class ClientProfile {
 
     public void setExtensions(int extensions) {
         this.extensions = extensions;
+    }
+
+    /**
+     * @param owner The player whose console runs this bot.
+     */
+
+    public void setOwner(Session owner) {
+        this.owner = owner;
     }
 
     /**

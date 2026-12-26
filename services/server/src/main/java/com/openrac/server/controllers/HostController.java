@@ -82,6 +82,7 @@ public class HostController {
         EvidenceController.logEvent(party.getMembers(), Opcodes.Party.HOST_CHANGED, next.getId(), epoch);
         party.broadcast(new PartyPacket(next.getId(), epoch));
         party.publishRoster();
+        BotController.offer(next);
 
         Log.info(SessionController.describe(next) + " took over party " + party.getCode() + " in slot " + party.getSlot(next) + " (epoch " + epoch + ").");
 

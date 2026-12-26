@@ -111,6 +111,7 @@ public class MembershipController {
 
     static void add(Session session, Party party) {
         ReservationController.cancel(session);
+        BotController.makeRoom(session, party);
         party.add(session);
         LobbyController.leave(session);
         session.setParty(party);
@@ -182,6 +183,7 @@ public class MembershipController {
         // Disconnects call this for sessions in no party too.
         if (party == null) return ReservationController.cancel(session);
 
+        BotController.release(session, party);
         party.remove(session, reason);
         party.getCreator().forget(session);
         party.getSettings().getMap().forget(session);

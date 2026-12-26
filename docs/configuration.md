@@ -210,6 +210,7 @@ What these limits do is in [limits.md](limits.md).
 | `MIN_CLIENT_PROTOCOL`, `MAX_CLIENT_PROTOCOL` | `0`, `65535` | game server | Inclusive relay versions. The negotiated game HELLO advertises both bounds |
 | `QUICK_CHAT_MATCHES` | `3` | game server | Completed games required for free text on a new verified key |
 | `MAX_GAMES_PER_IP` | `4` | game server | Concurrent hosted games per address |
+| `MAX_BOTS` | `7` | game server | Bots one host may bring into its game, 0 for none |
 | `SERVER_OWNER_KEY` | empty | game server | Public player root with local owner rights |
 | `MODERATION_DIR` | `data/moderation` | game server | Private local policy, trust and audit storage |
 | `APPEAL_URL` | empty | game server | HTTPS address displayed with a sanction |

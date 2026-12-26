@@ -4,6 +4,7 @@ import com.openrac.common.system.constants.NetworkConstants;
 
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 
 /**
@@ -55,6 +56,68 @@ public record StateBundle(List<Ack> acks, List<Sample> samples) {
 
         // Acks alone are no bundle.
         return samples.isEmpty() ? null : new StateBundle(acks, samples);
+    }
+
+    /**
+     * Reads the movement of a console's bots, all of it or nothing. It is laid out like a bundle,
+     * with no acks, a count no bundle has and each sample's bot in front of it.
+     * @param body A body that starts with the bundle's zero.
+     * @return The samples, oldest first, or null when it is malformed.
+     */
+
+    public static List<BotSample> readBots(byte[] body) {
+        ByteBuffer buffer = ByteBuffer.wrap(body, NetworkConstants.BUNDLE_HEADER, body.length - NetworkConstants.BUNDLE_HEADER);
+        List<BotSample> samples = new ArrayList<>();
+
+        while (buffer.hasRemaining()) {
+            // A length and a bot cut short end no valid body.
+            if (buffer.remaining() < Short.BYTES + Integer.BYTES) return null;
+
+            int length = Short.toUnsignedInt(buffer.getShort());
+            int bot = buffer.getInt();
+
+            // A sample is its stamp and at least one byte.
+            if (length <= NetworkConstants.STATE_HEADER || length > buffer.remaining()) return null;
+
+            byte[] sample = new byte[length];
+            buffer.get(sample);
+            samples.add(new BotSample(bot, new Sample(sample)));
+        }
+
+        return samples;
+    }
+
+    /**
+     * @param body A body of stamped movement.
+     * @return Whether it starts with the bundle's zero, as no generation is zero.
+     */
+
+    public static boolean isBundle(byte[] body) {
+        return body.length > Integer.BYTES && ByteBuffer.wrap(body).getInt() == 0;
+    }
+
+    /**
+     * @param body A body that starts with the bundle's zero.
+     * @return Whether it holds the movement of the sender's bots.
+     */
+
+    public static boolean isOfBots(byte[] body) {
+        return body.length > NetworkConstants.BUNDLE_HEADER && body.length <= NetworkConstants.MAX_BUNDLE_BYTES
+                && Byte.toUnsignedInt(body[Integer.BYTES]) == NetworkConstants.BOT_BUNDLE;
+    }
+
+    /**
+     * Writes a bundle of acks alone, which tells a console what of its bots' movement was handled.
+     * @param acks The newest ack of each bot.
+     * @return The datagram's body.
+     */
+
+    public static byte[] serialize(Collection<Ack> acks) {
+        ByteBuffer buffer = ByteBuffer.allocate(NetworkConstants.BUNDLE_HEADER + acks.size() * NetworkConstants.ACK_LENGTH).putInt(0).put((byte) acks.size());
+
+        for (Ack ack : acks) buffer.putInt(ack.source()).putInt(ack.generation()).putInt(ack.sequence());
+
+        return buffer.array();
     }
 
     /**
@@ -119,4 +182,12 @@ public record StateBundle(List<Ack> acks, List<Sample> samples) {
             return ByteBuffer.wrap(body).getInt(Integer.BYTES);
         }
     }
+
+    /**
+     * One stamped sample of a bot, as its owner's console passed it on.
+     * @param bot The bot's session id.
+     * @param sample The sample.
+     */
+
+    public record BotSample(int bot, Sample sample) {}
 }

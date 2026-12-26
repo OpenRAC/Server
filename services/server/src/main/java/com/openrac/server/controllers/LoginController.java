@@ -76,6 +76,7 @@ public final class LoginController {
         enableDatagrams(session);
         connectResults(session, profile);
         MapController.welcome(session);
+        BotController.offer(session);
     }
 
     /**
@@ -120,6 +121,7 @@ public final class LoginController {
         session.send(new AccountPacket(0, session.getName(), "", false));
         enableDatagrams(session);
         MapController.welcome(session);
+        BotController.offer(session);
     }
 
     /**

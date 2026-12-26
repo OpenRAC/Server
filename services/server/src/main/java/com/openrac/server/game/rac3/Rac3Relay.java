@@ -144,6 +144,9 @@ public final class Rac3Relay {
             case REPLAY -> true;
             // Only the host may send a non-empty one.
             case KINDS -> message.getSize() == 0 || send.host();
+            // Only the host knows the match, and only while it runs.
+            case WORLD_REQUEST -> !send.host() && send.target() == party.getHost().getId() && party.getState() == MatchState.STARTED;
+            case WORLD -> send.host() && !send.isBroadcast() && party.getState() == MatchState.STARTED;
             default -> false;
         };
     }
