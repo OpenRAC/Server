@@ -64,7 +64,7 @@ final class LoadLane extends Thread {
         while (!tasks.isEmpty() && tasks.peek().time() - now <= 0) {
             Task task = tasks.poll();
 
-            report.noteLate(task.time(), now - task.time());
+            report.noteLate(task.time(), System.nanoTime() - task.time());
             task.action().run();
         }
     }

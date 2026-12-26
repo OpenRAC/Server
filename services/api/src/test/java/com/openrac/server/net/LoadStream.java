@@ -264,7 +264,7 @@ final class LoadStream {
 
     private void sendFrame(OutgoingPacket packet) throws Exception {
         report.count(true, false, packet.size() + Integer.BYTES);
-        deliver(wire.passFrame(true, packet.size() + Integer.BYTES), () -> bot.send(packet));
+        lane.schedule(wire.passFrame(true, packet.size() + Integer.BYTES), () -> bot.send(packet));
     }
 
     /**
@@ -306,7 +306,7 @@ final class LoadStream {
                 InputBuffer frame = bot.next();
 
                 report.count(false, false, frame.size() + Integer.BYTES);
-                lane.schedule(System.nanoTime() + wire.passFrame(false, frame.size() + Integer.BYTES), () -> handle(frame));
+                lane.schedule(wire.passFrame(false, frame.size() + Integer.BYTES), () -> handle(frame));
             }
         } catch (IOException exception) {
             // The run closes them itself at its end.

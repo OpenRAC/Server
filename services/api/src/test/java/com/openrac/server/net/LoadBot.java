@@ -203,6 +203,9 @@ final class LoadBot implements AutoCloseable {
     void ready() throws IOException {
         generation = until(Packets.STATE_GENERATION).readInt();
         require(generation != 0 && revision != 0, "No active game");
+
+        // Quiet matches can outlast the login timeout.
+        if (stream != null) tcp.setSoTimeout(0);
     }
 
     /** Send one length-prefixed frame on the authenticated game connection. */

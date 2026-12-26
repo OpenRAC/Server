@@ -40,6 +40,9 @@ final class LoadTally {
     double getAge(double share) {
         long left = (long) Math.ceil(share * arrived.get());
 
+        // An empty histogram has no measured delay.
+        if (left == 0) return 0;
+
         // The slots are counted off from the youngest.
         for (int i = 0; i < SLOTS; i++) if ((left -= ages.get(i)) <= 0) return (i + 1) * (STEP / 1e6);
 

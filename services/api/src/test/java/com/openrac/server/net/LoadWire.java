@@ -61,7 +61,7 @@ final class LoadWire {
      * Puts a TCP frame on the line, which keeps the order whatever happens.
      * @param isUp Whether it goes to the server.
      * @param size Its bytes with all headers.
-     * @return Nanoseconds until it arrives.
+     * @return Its arrival on the same clock as scheduled lane tasks.
      */
 
     synchronized long passFrame(boolean isUp, int size) {
@@ -70,7 +70,7 @@ final class LoadWire {
 
         way.arrival = Math.max(way.arrival, now + queue(way, size, now, Long.MAX_VALUE) + line.resend(random) + getExtra(now));
 
-        return way.arrival - now;
+        return way.arrival;
     }
 
     /**
