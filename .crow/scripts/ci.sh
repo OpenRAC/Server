@@ -38,8 +38,7 @@ job_smoke() {
     local run
     run=$(mktemp -d)
     mkdir "$run/hub" "$run/server"
-    cp .env.defaults "$run/hub/"
-    cp .env.defaults "$run/server/"
+    # No settings beside the jars: each one starts on the defaults it carries.
     cp services/hub/build/libs/openrac-hub-1.0.0.jar "$run/hub/hub.jar"
     cp services/server/build/libs/openrac-server-1.0.0.jar "$run/server/server.jar"
 

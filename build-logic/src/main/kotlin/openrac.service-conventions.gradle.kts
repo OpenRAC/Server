@@ -23,6 +23,8 @@ tasks {
         // The merge only sees every copy when duplicates reach it.
         duplicatesStrategy = DuplicatesStrategy.INCLUDE
         mergeServiceFiles()
+        // The default settings, for a jar that starts alone. A copy beside it wins.
+        from(rootProject.file(".env.defaults"))
     }
 
     // One jar with every dependency inside: buildHubJar, buildApiJar and buildServerJar.
