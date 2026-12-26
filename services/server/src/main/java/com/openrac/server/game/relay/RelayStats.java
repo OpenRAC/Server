@@ -99,7 +99,7 @@ public class RelayStats {
 
     public void drop(DropReason reason, RelayFrame frame, Session receiver) {
         lifetime.incrementAndGet(reason.ordinal());
-        TelemetryController.logRefusal(frame.getSender(), reason.name(), frame.getChannel() == null ? "OTHER" : frame.getChannel().name());
+        TelemetryController.logRefusal(frame.getSender(), reason.name(), frame.getChannelName() == null ? "OTHER" : frame.getChannelName());
         drops.incrementAndGet(reason.ordinal());
 
         long held = dropLines.pass();

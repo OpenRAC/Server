@@ -1,11 +1,13 @@
 package com.openrac.server.game.relay;
 
+import com.openrac.common.model.games.OnlineGame;
 import com.openrac.common.net.packets.model.OutgoingPacket;
 import com.openrac.common.net.packets.model.relay.RelayKind;
 import com.openrac.common.net.packets.model.relay.RoomChannel;
 import com.openrac.common.net.packets.out.RelayPacket;
 import com.openrac.common.system.constants.NetworkConstants;
 import com.openrac.common.system.constants.StreamConstants;
+import com.openrac.server.game.rac4.ArenaChannels;
 import com.openrac.server.game.session.Session;
 import com.openrac.server.system.constants.RelayConstants;
 
@@ -26,12 +28,20 @@ public final class RelayFrame {
     private static final Set<RoomChannel> copiedChannels = Set.of(RoomChannel.PLAYER_STATE_CHANGE, RoomChannel.DAMAGE_EVENT,
             RoomChannel.VEHICLE_UPDATE, RoomChannel.HIT_CLAIM, RoomChannel.WEAPON_FIRE, RoomChannel.KNOCKBACK);
 
+    /* What is of no use later: movement and what goes with a moment of it. The next one replaces
+       it, or a late one would only surprise the player. The game picks the same frames. A request
+       to replay the objects is no such moment, as the game makes some of them only once. */
+    private static final Set<RoomChannel> momentaryChannels = Set.of(RoomChannel.PLAYER_STATE_CHANGE, RoomChannel.VEHICLE_UPDATE,
+            RoomChannel.PLAYER_STATE_STREAM, RoomChannel.HIT_CLAIM, RoomChannel.WEAPON_FIRE, RoomChannel.KNOCKBACK, RoomChannel.TALKING_FLAG);
+
     // Kinds the port only ever sends from the party's host.
     private static final Set<RelayKind> hostKinds = Set.of(RelayKind.OBJECT_WIDE, RelayKind.MATCH_END_WIDE, RelayKind.ROOM_STATE);
 
     private final Session sender;
     private final RelayKind kind; // Null when the payload names none.
-    private final RoomChannel channel; // Null unless it is a room packet on a game channel.
+    private final RoomChannel channel; // Null for everything but channels both games have.
+    private final String channelName; // As its game calls it, or null.
+    private final boolean momentary; // Whether it is of no use after a while.
     private final Delivery delivery;
     private final long key; // Sender, channel and player: what a newer frame replaces.
     private final int length; // Payload bytes.
@@ -78,7 +88,18 @@ public final class RelayFrame {
         boolean channelled = roomPacket && payload.length > channelOffset
                 && Byte.toUnsignedInt(payload[classOffset]) == NetworkConstants.ROOM_CHANNEL_CLASS;
 
-        channel = channelled ? RoomChannel.get(Byte.toUnsignedInt(payload[channelOffset])) : null;
+        int id = channelled ? Byte.toUnsignedInt(payload[channelOffset]) : -1;
+
+        // Deadlocked numbers what comes after a match's channels differently.
+        boolean arena = sender.getClient().getGame() == OnlineGame.DEADLOCKED;
+
+        channel = !arena || ArenaChannels.isShared(id) ? RoomChannel.get(id) : null;
+
+        // The others go by Deadlocked's own names.
+        if (arena) channelName = ArenaChannels.getName(id);
+        else channelName = channel == null ? null : channel.name();
+
+        momentary = arena && ArenaChannels.isTalking(id) || channel != null && momentaryChannels.contains(channel);
 
         // Flags asking for reliable delivery keep even movement from being replaced.
         boolean reliableFlags = typed && payload.length > 1 && (Byte.toUnsignedInt(payload[1]) & RelayConstants.RELIABLE_SEND_FLAGS) != 0;
@@ -128,7 +149,7 @@ public final class RelayFrame {
         String what = kind == null ? "no kind" : kind.name();
 
         // Room packets are told apart by their channel.
-        if (channel != null) what += " channel " + channel.ordinal() + " (" + channel.name() + ")";
+        if (channelName != null) what += " channel " + channelName;
 
         return what + ", " + length + " bytes";
     }
@@ -179,6 +200,22 @@ public final class RelayFrame {
 
     public RoomChannel getChannel() {
         return channel;
+    }
+
+    /**
+     * @return The room packet's channel as its game calls it, or null.
+     */
+
+    public String getChannelName() {
+        return channelName;
+    }
+
+    /**
+     * @return Whether it still matters after a while.
+     */
+
+    boolean isLasting() {
+        return !momentary && !isStamped() && !isReplaceable();
     }
 
     /**

@@ -47,6 +47,9 @@ public final class ArenaRoom implements AutoCloseable {
 
     public ArenaRoom(int width, List<Session> members) {
         this.members = members;
+
+        for (Session member : members) member.getClient().play("rac4-online-1");
+
         party = new Party("ARENA", members.getFirst(), "", FAMILY, width);
 
         for (Session member : members.subList(1, members.size())) {

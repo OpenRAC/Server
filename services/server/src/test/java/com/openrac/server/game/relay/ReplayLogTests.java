@@ -10,6 +10,7 @@ import com.openrac.common.net.packets.model.relay.RelayKind;
 import com.openrac.common.net.packets.model.relay.RoomChannel;
 import com.openrac.common.utils.Clock;
 import com.openrac.server.game.party.Party;
+import com.openrac.server.game.rac4.ArenaRoom;
 import com.openrac.server.game.session.Session;
 import com.openrac.server.system.constants.RelayConstants;
 
@@ -45,6 +46,25 @@ class ReplayLogTests {
 
         Assertions.assertEquals(List.of(request), log.take(4, Clock.now()));
         Assertions.assertEquals(List.of(), log.take(4, Clock.now()));
+    }
+
+    @Test
+    @DisplayName("Each game's channels say what still matters later")
+    void testArena() {
+        Session gladiator = new Session(new EmbeddedChannel(), "Ratchet", true, true, true);
+
+        gladiator.getClient().play("rac4-online-1");
+
+        // Up Your Arsenal's number for talking.
+        RelayFrame join = new RelayFrame(gladiator, ArenaRoom.createPacket(com.openrac.common.net.packets.model.rac4.RoomChannel.ROOM_JOIN_REQUEST.ordinal(), 88).array());
+        RelayFrame talk = new RelayFrame(gladiator, ArenaRoom.createPacket(com.openrac.common.net.packets.model.rac4.RoomChannel.TALKING_FLAG.ordinal(), 4).array());
+        RelayFrame shot = new RelayFrame(gladiator, ArenaRoom.createPacket(com.openrac.common.net.packets.model.rac4.RoomChannel.WEAPON_FIRE.ordinal(), 40).array());
+        RelayFrame old = new RelayFrame(sender, RelayPayloads.createRoom(RoomChannel.TALKING_FLAG, 4));
+
+        for (RelayFrame frame : List.of(join, talk, shot, old)) log.addMissed(frame);
+
+        Assertions.assertEquals(List.of(join), log.take(0, Clock.now()));
+        Assertions.assertEquals("ROOM_JOIN_REQUEST", join.getChannelName());
     }
 
     /**

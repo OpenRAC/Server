@@ -1,6 +1,5 @@
 package com.openrac.server.game.relay;
 
-import com.openrac.common.net.packets.model.relay.RoomChannel;
 import com.openrac.common.utils.Clock;
 import com.openrac.server.game.party.Party;
 import com.openrac.server.game.session.Session;
@@ -8,7 +7,6 @@ import com.openrac.server.system.constants.RelayConstants;
 
 import java.util.ArrayDeque;
 import java.util.List;
-import java.util.Set;
 
 /**
  * The relayed frames one session's connection may still lose. A connection that breaks takes with
@@ -20,12 +18,6 @@ import java.util.Set;
  */
 
 public final class ReplayLog {
-    /* What is of no use later: movement and what goes with a moment of it. The next one replaces
-       it, or a late one would only surprise the player. The game picks the same frames. A request
-       to replay the objects is no such moment, as the game makes some of them only once. */
-    private static final Set<RoomChannel> momentary = Set.of(RoomChannel.PLAYER_STATE_CHANGE, RoomChannel.VEHICLE_UPDATE, RoomChannel.PLAYER_STATE_STREAM,
-            RoomChannel.HIT_CLAIM, RoomChannel.WEAPON_FIRE, RoomChannel.KNOCKBACK, RoomChannel.TALKING_FLAG);
-
     private final ArrayDeque<Entry> entries = new ArrayDeque<>(); // Oldest first.
     private final Session session; // Whose connection may break.
     private int bytes;
@@ -51,7 +43,7 @@ public final class ReplayLog {
         if (!frame.isStamped()) sent++;
 
         // The others are counted but never sent again.
-        if (isLasting(frame)) add(new Entry(frame, sent, Clock.now()));
+        if (frame.isLasting()) add(new Entry(frame, sent, Clock.now()));
     }
 
     /**
@@ -61,7 +53,7 @@ public final class ReplayLog {
 
     synchronized void addMissed(RelayFrame frame) {
         // Every written frame has a lower number.
-        if (isLasting(frame)) add(new Entry(frame, Integer.MAX_VALUE, Clock.now()));
+        if (frame.isLasting()) add(new Entry(frame, Integer.MAX_VALUE, Clock.now()));
     }
 
     /**
@@ -141,15 +133,6 @@ public final class ReplayLog {
 
     public synchronized int getReceived() {
         return received;
-    }
-
-    /**
-     * @param frame A frame.
-     * @return Whether it still matters after a while.
-     */
-
-    private static boolean isLasting(RelayFrame frame) {
-        return !frame.isStamped() && !frame.isReplaceable() && (frame.getChannel() == null || !momentary.contains(frame.getChannel()));
     }
 
     /**
