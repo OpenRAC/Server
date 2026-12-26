@@ -5,6 +5,7 @@ import com.openrac.common.net.packets.model.relay.RelayKind;
 import com.openrac.common.net.packets.model.relay.RoomChannel;
 import com.openrac.common.net.packets.out.RelayPacket;
 import com.openrac.common.system.constants.NetworkConstants;
+import com.openrac.common.system.constants.StreamConstants;
 import com.openrac.server.game.session.Session;
 import com.openrac.server.system.constants.RelayConstants;
 
@@ -83,15 +84,15 @@ public final class RelayFrame {
         boolean reliableFlags = typed && payload.length > 1 && (Byte.toUnsignedInt(payload[1]) & RelayConstants.RELIABLE_SEND_FLAGS) != 0;
         int player = reliableFlags ? -1 : getPlayer(channel, payload, messageOffset);
 
-        int ordinal = messageOffset + RelayConstants.STREAM_ORDINAL_OFFSET;
+        int ordinal = messageOffset + StreamConstants.ORDINAL_OFFSET;
 
         boolean stream = channel == RoomChannel.PLAYER_STATE_STREAM && payload.length > ordinal;
         int flags = stream ? payload[ordinal] : 0;
 
-        part = stream && (flags & RelayConstants.STREAM_VIEW_MASK) == RelayConstants.STREAM_PART;
-        odd = part && (flags & RelayConstants.STREAM_ODD_MASK) != 0;
-        full = (flags & RelayConstants.STREAM_FULL) != 0;
-        number = stream ? Byte.toUnsignedInt(payload[messageOffset + RelayConstants.STREAM_NUMBER_OFFSET]) : -1;
+        part = stream && (flags & StreamConstants.VIEW_MASK) == StreamConstants.PART;
+        odd = part && (flags & StreamConstants.ODD_MASK) != 0;
+        full = (flags & StreamConstants.FULL) != 0;
+        number = stream ? Byte.toUnsignedInt(payload[messageOffset + StreamConstants.NUMBER_OFFSET]) : -1;
 
         // Without a kind nothing is known about the frame.
         if (kind == null) delivery = Delivery.UNKNOWN;
@@ -146,8 +147,8 @@ public final class RelayFrame {
 
         return switch (channel) {
             // Bit 25 of the word at +0x14 is the local player (func_L39_00677740).
-            case PLAYER_STATE_STREAM -> payload.length > messageOffset + RelayConstants.STREAM_ORDINAL_OFFSET
-                    ? (payload[messageOffset + RelayConstants.STREAM_ORDINAL_OFFSET] >> 1) & 1 : 0;
+            case PLAYER_STATE_STREAM -> payload.length > messageOffset + StreamConstants.ORDINAL_OFFSET
+                    ? (payload[messageOffset + StreamConstants.ORDINAL_OFFSET] >> 1) & 1 : 0;
 
             // The first byte is the player's slot (func_L39_0064EA40's send).
             case PLAYER_STATE_CHANGE -> payload.length > messageOffset ? Byte.toUnsignedInt(payload[messageOffset]) : 0;

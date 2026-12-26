@@ -1,7 +1,7 @@
 package com.openrac.server.game.party;
 
+import com.openrac.common.system.constants.StreamConstants;
 import com.openrac.server.game.relay.StateBundle;
-import com.openrac.server.system.constants.RelayConstants;
 
 import java.util.Arrays;
 
@@ -16,7 +16,7 @@ final class StateWindow {
     private int handled; // The last sequence claimed.
     private boolean claimed;
 
-    private final int[] latest = new int[RelayConstants.LOCAL_PLAYERS]; // Each local player's newest sequence.
+    private final int[] latest = new int[StreamConstants.LOCAL_PLAYERS]; // Each local player's newest sequence.
     private int locals; // A bit for each local player seen.
     private int highest;
     private long seen; // A bit per sequence up to the highest, itself first.

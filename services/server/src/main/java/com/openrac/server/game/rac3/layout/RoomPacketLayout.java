@@ -1,9 +1,9 @@
 package com.openrac.server.game.rac3.layout;
 
 import com.openrac.common.net.packets.model.relay.RoomChannel;
+import com.openrac.common.system.constants.StreamConstants;
 import com.openrac.server.game.rac3.Rac3Message;
 import com.openrac.server.system.constants.Rac3Constants;
-import com.openrac.server.system.constants.RelayConstants;
 
 /**
  * Checks a room packet, told apart by its channel byte. Sizes count the bytes after the class and
@@ -203,12 +203,12 @@ final class RoomPacketLayout {
 
     private static int getTicks(int flags) {
         // The whole packet uses these bits otherwise.
-        if ((flags & RelayConstants.STREAM_VIEW_MASK) != RelayConstants.STREAM_PART) return RelayConstants.STREAM_TICKS;
+        if ((flags & StreamConstants.VIEW_MASK) != StreamConstants.PART) return StreamConstants.TICKS;
 
         // Three has the top bit, one only the next.
-        return switch (flags & RelayConstants.STREAM_ODD_MASK) {
+        return switch (flags & StreamConstants.ODD_MASK) {
             case 0 -> 2;
-            case RelayConstants.STREAM_ONE_TICK -> 1;
+            case StreamConstants.ONE_TICK -> 1;
             default -> 3;
         };
     }

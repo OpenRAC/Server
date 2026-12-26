@@ -7,13 +7,13 @@ import org.junit.jupiter.api.Test;
 
 import com.openrac.common.net.packets.Packets;
 import com.openrac.common.net.packets.model.party.MatchState;
+import com.openrac.common.system.constants.StreamConstants;
 import com.openrac.common.utils.Clock;
 import com.openrac.server.SecureTestCase;
 import com.openrac.server.game.party.Party;
 import com.openrac.server.game.rac3.RoomSettings;
 import com.openrac.server.game.relay.DropReason;
 import com.openrac.server.game.relay.RelayFrame;
-import com.openrac.server.system.constants.RelayConstants;
 
 import java.net.InetSocketAddress;
 import java.nio.ByteBuffer;
@@ -169,12 +169,12 @@ class SecureLinkTests extends SecureTestCase {
             SecurePeer older = new SecurePeer(5);
             int gen = start(host, member, older);
             byte[] part = createMovement(gen, 1, 0);
-            part[39] = RelayConstants.STREAM_PART;
+            part[39] = StreamConstants.PART;
 
             host.fallback(part);
             host.fallback(createMovement(gen, 2, 0));
 
-            Assertions.assertEquals(RelayConstants.STREAM_PART, member.packet(Packets.RELAY_STATE)[39]);
+            Assertions.assertEquals(StreamConstants.PART, member.packet(Packets.RELAY_STATE)[39]);
             Assertions.assertArrayEquals(createMovement(gen, 2, host.id), member.packet(Packets.RELAY_STATE));
             Assertions.assertArrayEquals(createMovement(gen, 2, host.id), older.packet(Packets.RELAY_STATE));
             Assertions.assertNull(older.tcp.readOutbound());
@@ -187,11 +187,11 @@ class SecureLinkTests extends SecureTestCase {
             SecurePeer member = new SecurePeer(0x8005);
             int gen = start(host, member);
             byte[] part = createMovement(gen, 1, 0);
-            part[39] = RelayConstants.STREAM_PART;
+            part[39] = StreamConstants.PART;
 
             Assertions.assertFalse(host.session.getEvidence().getMovement().isActive(gen, Clock.now()));
             host.fallback(part);
-            Assertions.assertEquals(RelayConstants.STREAM_PART, member.packet(Packets.RELAY_STATE)[39]);
+            Assertions.assertEquals(StreamConstants.PART, member.packet(Packets.RELAY_STATE)[39]);
             Assertions.assertTrue(host.session.getEvidence().getMovement().isActive(gen, Clock.now()));
         }
 
@@ -203,7 +203,7 @@ class SecureLinkTests extends SecureTestCase {
             int gen = start(host, older);
             byte[] whole = Arrays.copyOfRange(createMovement(gen, 1, 0), 12, 48);
             byte[] part = whole.clone();
-            part[27] = RelayConstants.STREAM_PART;
+            part[27] = StreamConstants.PART;
             Party party = host.session.getParty();
 
             Assertions.assertFalse(party.getRelay().relay(host.session, 0, new RelayFrame(host.session, part), part));

@@ -33,16 +33,6 @@ public class RelayConstants {
        whether any client sends them legitimately. */
     public static final RelayAuthority RELAY_AUTHORITY = RelayAuthority.get(Environment.getString("RELAY_AUTHORITY", "log"));
 
-    // Where the game's own frames keep what the relay reads.
-    public static final int LOCAL_PLAYERS = 2; // The game's stream names two players per console.
-    public static final int STREAM_NUMBER_OFFSET = 0x16; // From the message: the packet's number, which its parts share.
-    public static final int STREAM_ORDINAL_OFFSET = 0x17; // From the message: the high byte of its word at +0x14.
-    public static final int STREAM_VIEW_MASK = 0x0C; // In that byte: what the first words are.
-    public static final int STREAM_PART = 0x08; // There: only the first ticks are real.
-    public static final int STREAM_ODD_MASK = 0xC0; // In a part's byte: one or three ticks, not two.
-    public static final int STREAM_ONE_TICK = 0x40; // Under that mask: a single tick.
-    public static final int STREAM_TICKS = 4; // In a whole packet.
-    public static final int STREAM_FULL = 0x01; // In that byte: a full state follows the ticks.
     public static final int RELIABLE_SEND_FLAGS = 0x50; // Typed send flags that ask for every copy to arrive.
 
     // What the encryption and the stamp leave of a datagram.
