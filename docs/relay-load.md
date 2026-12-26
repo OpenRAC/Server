@@ -183,27 +183,34 @@ the rest. The delay is that of the wanted ones. Nothing is lost of the others.
 
 Before, each player's movement had a judgement of its own, and one late episode took the spare parts
 away for a minute. Now all acks of a recipient [judge its line together](protocol.md#repeated-movement),
-it gets less in two steps and everything back in as many of ten seconds. All rows have `compact=true near=8
-warmup=8`. The rows marked * ran on an Apple silicon Mac, as the Linux machine was busy, and the one marked
-** has two runs that counted instead of three.
+it gets less in two steps and everything back in as many of ten seconds. Both sides call a line full
+only when its acks are 100 ms late for a whole second. At 60 and 150 ms, jitter and loss alone passed
+for a full line: a simulation of one line of 50 ± 30 ms with 3 % loss did so in 3 to 60 of 60 runs, and
+in none with the longer time. It
+finds a full line about a second later for that.
+
+All rows have `compact=true near=8 warmup=8`. They ran on another Linux machine (64 threads, JDK
+25.0.5) that also played matches for other tests, and runs whose players were late were played again.
 
 | Players | Line | Down, kbit/s | Movement that arrived, % | Movement p50, ms | Movement p95, ms | Event p50, ms |
 |---|---|---:|---:|---:|---:|---:|
-| 2 | good | 59.2 → 59.2 | 100 → 100 | 0.6 → 0.8 | 1.6 → 1.9 | 1.0 → 1.2 |
-| 8 | good | 421.9 → 420.5 | 100 → 100 | 0.4 → 0.7 | 4.2 → 6.3 | 0.9 → 1.5 |
-| 24 ** | good | 401.5 → 403.2 | 100 → 100 | 3.1 → 2.9 | 8.5 → 7.2 | 1.9 → 1.5 |
-| 2 | bad | 98.1 → 98.3 | 100 → 100 | 108.5 → 108.6 | 120.7 → 121.2 | 106.7 → 107.1 |
-| 8 | bad | 693.2 → 691.3 | 100 → 100 | 107.3 → 107.7 | 120.1 → 121.0 | 105.3 → 105.6 |
-| 24 * ** | bad | 865.2 → 865.6 | 100 → 100 | 109.4 → 109.3 | 121.1 → 121.0 | 106.0 → 106.1 |
-| 8 | `hitch=150,1000` | 220.1 → 335.7 | 100 → 100 | 10.5 → 0.4 | 18.5 → 17.7 | 1.0 → 0.9 |
-| 24 * | `hitch=150,1000` | 313.6 → 366.0 | 100 → 100 | 14.6 → 3.2 | 21.7 → 20.5 | 0.5 → 0.5 |
-| 8 | `kilobits=350` | 426.0 → 199.3 | 99.67 → 99.96 | 527.3 → 25.0 | 584.0 → 429.2 | 516.5 → 11.1 |
-| 24 | `kilobits=450` | 797.9 → 342.9 | 98.14 → 99.85 | 544.2 → 27.3 | 635.9 → 473.3 | 516.0 → 8.5 |
-| 24 | `kilobits=350` | 1,741.2 → 293.4 | 92.62 → 99.50 | 594.2 → 49.6 | 796.7 → 490.7 | 527.7 → 14.1 |
+| 2 | good | 59.2 → 59.2 | 100 → 100 | 1.1 → 1.2 | 1.7 → 1.8 | 1.5 → 1.5 |
+| 8 | good | 421.9 → 421.8 | 100 → 100 | 0.7 → 0.7 | 1.7 → 1.9 | 1.2 → 1.2 |
+| 24 | good | 408.0 → 408.1 | 100 → 100 | 3.7 → 3.5 | 6.2 → 5.8 | 1.8 → 1.7 |
+| 2 | bad | 98.0 → 97.8 | 100 → 100 | 107.4 → 107.4 | 118.9 → 119.1 | 104.0 → 104.7 |
+| 8 | bad | 691.1 → 690.4 | 100 → 100 | 106.9 → 106.9 | 118.3 → 118.3 | 104.5 → 104.1 |
+| 24 | bad | 866.8 → 867.6 | 100 → 100 | 110.2 → 110.2 | 122.3 → 122.6 | 106.8 → 106.9 |
+| 8 | `line=3,50,30` | 679.2 → 677.7 | 100 → 100 | 131.2 → 131.1 | 151.2 → 151.4 | 126.5 → 126.5 |
+| 24 | `line=3,50,30` | 925.8 → 924.6 | 100 → 100 | 134.5 → 134.6 | 155.0 → 155.3 | 131.1 → 131.0 |
+| 8 | `hitch=150,1000` | 421.4 → 421.4 | 100 → 100 | 0.7 → 0.7 | 1.6 → 1.6 | 1.0 → 1.1 |
+| 24 | `hitch=150,1000` | 407.5 → 406.7 | 100 → 100 | 3.5 → 3.8 | 5.9 → 6.3 | 1.7 → 1.9 |
+| 8 | `kilobits=350` | 1,757.5 → 269.6 | 98.75 → 99.80 | 571.5 → 25.6 | 793.8 → 535.4 | 522.5 → 10.9 |
+| 24 | `kilobits=450` | 2,294.9 → 449.5 | 99.01 → 99.47 | 586.9 → 27.9 | 810.4 → 568.4 | 520.6 → 9.0 |
+| 24 | `kilobits=350` | 2,344.9 → 318.8 | 98.01 → 99.47 | 618.3 → 49.4 | 892.4 → 542.2 | 528.7 → 12.7 |
 
-The first six rows are within what the runs differ by themselves. For 2 and 8 players on the good line that is
-1.4 to 5.0 ms and 1.6 to 8.5 ms at p95. The p95 of a full line is from the moments it is tried with
-more again, which come half as often each time.
+Only lines that are really full change, and all of them for the better. In the other rows the runs of
+both sides overlap, but for the events of two players on the bad line, which came 0.7 ms later. The
+p95 of a full line is from the moments it is tried with more again, which come half as often each time.
 
 ### A receiver that stops reading
 
