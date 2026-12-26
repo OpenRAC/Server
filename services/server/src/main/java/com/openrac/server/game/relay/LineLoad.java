@@ -106,6 +106,17 @@ public final class LineLoad {
     }
 
     /**
+     * Pays for a repeat that is probably waste.
+     * @param bytes Its size.
+     * @param now The time in nanoseconds.
+     * @return Whether the line has room for it.
+     */
+
+    boolean takeLate(int bytes, long now) {
+        return !isCrowded(now) && late.take(bytes, now);
+    }
+
+    /**
      * @param now The time in nanoseconds.
      * @return Whether it should get only the samples it needs.
      */
@@ -125,16 +136,5 @@ public final class LineLoad {
         update(now);
 
         return level == RepeatConstants.CROWDED_LEVELS;
-    }
-
-    /**
-     * Pays for a repeat that is probably waste.
-     * @param bytes Its size.
-     * @param now The time in nanoseconds.
-     * @return Whether the line has room for it.
-     */
-
-    boolean takeLate(int bytes, long now) {
-        return !isCrowded(now) && late.take(bytes, now);
     }
 }

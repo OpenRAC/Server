@@ -124,7 +124,7 @@ public final class SecureLink {
         // Only the client's own keys open it.
         if (!cipher.decrypt(header, wire, body)) return false;
 
-        return isNew(header);
+        return acceptNumber(header);
     }
 
     /**
@@ -133,7 +133,7 @@ public final class SecureLink {
      * @return Whether the number was not seen before.
      */
 
-    private synchronized boolean isNew(SecureHeader header) {
+    private synchronized boolean acceptNumber(SecureHeader header) {
         ReplayWindow window = received[header.kind().ordinal()];
 
         // A late bind would move the endpoint back.

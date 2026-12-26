@@ -127,6 +127,55 @@ final class MovementLedger {
     }
 
     /**
+     * Writes a short bundle's numbers out, which takes knowing what came before.
+     * @param sender The member that sent it.
+     * @param bundle The bundle.
+     * @param members Every member by its seat, null for an empty one.
+     * @return The same bundle in the longer form.
+     */
+
+    StateBundle expand(Session sender, CompactBundle bundle, IntFunction<Session> members) {
+        int current = CompactBundle.resolve(generation, bundle.generation(), Byte.SIZE);
+        List<StateBundle.Ack> acks = new ArrayList<>();
+        List<StateBundle.Sample> samples = new ArrayList<>();
+
+        for (CompactBundle.Ack ack : bundle.acks()) {
+            Session source = members.apply(ack.seat());
+
+            // A player who left has nothing to confirm.
+            if (source != null) acks.add(new StateBundle.Ack(source.getId(), current, resolve(source, current, ack.sequence())));
+        }
+
+        for (CompactBundle.Sample sample : bundle.samples()) {
+            int stamp = CompactBundle.resolve(generation, sample.generation(), Byte.SIZE);
+            // An empty seat must never turn into a broadcast.
+            boolean broadcast = sample.seat() == NetworkConstants.COMPACT_EVERYBODY;
+            Session target = broadcast ? null : members.apply(sample.seat());
+            // An empty seat is nobody, which is not the same as everybody.
+            int address = broadcast ? NetworkConstants.BROADCAST : target == null ? -1 : target.getId();
+
+            samples.add(new StateBundle.Sample(ByteBuffer.allocate(NetworkConstants.STATE_HEADER + sample.data().length).putInt(stamp)
+                    .putInt(resolve(sender, stamp, sample.sequence())).putInt(address).put(sample.data()).array()));
+        }
+
+        return new StateBundle(acks, samples);
+    }
+
+    /**
+     * @param source The member a sample came from.
+     * @param generation The sample's generation.
+     * @param low The low bits of its sequence.
+     * @return The sequence nearest to that member's last one.
+     */
+
+    private int resolve(Session source, int generation, int low) {
+        StateWindow window = windows.get(source);
+
+        // Everybody starts counting from zero.
+        return CompactBundle.resolve(window == null ? 0 : window.getHandled(generation), low, Short.SIZE);
+    }
+
+    /**
      * @param source A member.
      * @param generation A sample's generation.
      * @return Whether the sample may still count: of this match, or since the source joined it.
@@ -232,53 +281,6 @@ final class MovementLedger {
 
         // A crowded line loses the spare parts first, then all of them.
         return wanted && !(frame.isSpare() ? downlink.isCrowded(now) : downlink.isFull(now));
-    }
-
-    /**
-     * Writes a short bundle's numbers out, which takes knowing what came before.
-     * @param sender The member that sent it.
-     * @param bundle The bundle.
-     * @param members Every member by its seat, null for an empty one.
-     * @return The same bundle in the longer form.
-     */
-
-    StateBundle expand(Session sender, CompactBundle bundle, IntFunction<Session> members) {
-        int current = CompactBundle.resolve(generation, bundle.generation(), Byte.SIZE);
-        List<StateBundle.Ack> acks = new ArrayList<>();
-        List<StateBundle.Sample> samples = new ArrayList<>();
-
-        for (CompactBundle.Ack ack : bundle.acks()) {
-            Session source = members.apply(ack.seat());
-
-            // A player who left has nothing to confirm.
-            if (source != null) acks.add(new StateBundle.Ack(source.getId(), current, resolve(source, current, ack.sequence())));
-        }
-
-        for (CompactBundle.Sample sample : bundle.samples()) {
-            int stamp = CompactBundle.resolve(generation, sample.generation(), Byte.SIZE);
-            Session target = sample.seat() == NetworkConstants.COMPACT_EVERYBODY ? null : members.apply(sample.seat());
-            // An empty seat is nobody, which is not the same as everybody.
-            int address = sample.seat() == NetworkConstants.COMPACT_EVERYBODY ? NetworkConstants.BROADCAST : target == null ? -1 : target.getId();
-
-            samples.add(new StateBundle.Sample(ByteBuffer.allocate(NetworkConstants.STATE_HEADER + sample.data().length).putInt(stamp)
-                    .putInt(resolve(sender, stamp, sample.sequence())).putInt(address).put(sample.data()).array()));
-        }
-
-        return new StateBundle(acks, samples);
-    }
-
-    /**
-     * @param source The member a sample came from.
-     * @param generation The sample's generation.
-     * @param low The low bits of its sequence.
-     * @return The sequence nearest to that member's last one.
-     */
-
-    private int resolve(Session source, int generation, int low) {
-        StateWindow window = windows.get(source);
-
-        // Everybody starts counting from zero.
-        return CompactBundle.resolve(window == null ? 0 : window.getHandled(generation), low, Short.SIZE);
     }
 
     /**

@@ -103,6 +103,7 @@ public final class Downlink {
 
         // Without a proven path no datagram has to be built.
         boolean open = link.canSendState(now);
+        // An unproven path needs TCP alone.
         List<byte[]> bodies = open ? pack(sources, receipt) : List.of();
 
         // What TCP takes is counted there.
@@ -137,6 +138,7 @@ public final class Downlink {
 
         for (int source : sources) {
             RepeatQueue queue = queues.get(source);
+            // Each link negotiates its own sample format.
             List<byte[]> next = queue.take(room, compact ? RelayState.Delivery::getCompact : RelayState.Delivery::getBody);
             int length = next.stream().mapToInt(sample -> Short.BYTES + sample.length).sum();
 
@@ -161,17 +163,6 @@ public final class Downlink {
         if (!samples.isEmpty()) bodies.add(serialize(receipt, samples));
 
         return bodies;
-    }
-
-    /**
-     * @param receipt The recipient's own ack, or null for none.
-     * @param samples The samples as the recipient reads them.
-     * @return The body of a datagram.
-     */
-
-    private byte[] serialize(StateBundle.Ack receipt, List<byte[]> samples) {
-        // Older games cannot read the short form.
-        return link.isCompact() ? CompactBundle.serialize(receipt, samples) : StateBundle.serialize(receipt, samples);
     }
 
     /**
@@ -252,5 +243,16 @@ public final class Downlink {
     public void setWanted(int wanted, long now) {
         this.wanted = wanted;
         wantedAt = now;
+    }
+
+    /**
+     * @param receipt The recipient's own ack, or null for none.
+     * @param samples The samples as the recipient reads them.
+     * @return The body of a datagram.
+     */
+
+    private byte[] serialize(StateBundle.Ack receipt, List<byte[]> samples) {
+        // Older games cannot read the short form.
+        return link.isCompact() ? CompactBundle.serialize(receipt, samples) : StateBundle.serialize(receipt, samples);
     }
 }

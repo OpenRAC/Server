@@ -111,6 +111,7 @@ final class StateWindow {
      */
 
     int getHandled(int generation) {
+        // A new generation has no sequence to extend yet.
         return claimed && generation == this.generation ? handled : 0;
     }
 }
