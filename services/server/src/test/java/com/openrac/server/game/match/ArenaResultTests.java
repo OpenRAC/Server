@@ -43,7 +43,7 @@ class ArenaResultTests {
     private static final int CAPTURE_THE_FLAG = 1;
     private static final int DEATHMATCH = 2;
     private static final int KING_OF_THE_HILL = 3;
-    private static final int PLAYED = 60_000; // Milliseconds, more than anybody holds the hill.
+    private static final int PLAYED = 50_000; // Milliseconds: more than anybody holds the hill, less than clocks may differ.
 
     /**
      * @param count How many players.
