@@ -280,6 +280,7 @@ final class MovementLedger {
     private int resolve(Session source, int generation, int low) {
         StateWindow window = windows.get(source);
 
+        // Everybody starts counting from zero.
         return CompactBundle.resolve(window == null ? 0 : window.getHandled(generation), low, Short.SIZE);
     }
 

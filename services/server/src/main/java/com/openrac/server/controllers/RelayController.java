@@ -231,6 +231,7 @@ public class RelayController {
 
         CompactBundle bundle = CompactBundle.read(body);
 
+        // Its short numbers only mean something inside a party.
         return bundle == null || party == null ? null : party.getRelay().getMovement().expand(session, bundle, now);
     }
 

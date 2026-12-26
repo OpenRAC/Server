@@ -213,6 +213,7 @@ final class LoadStream {
             // The warmup is not judged.
             if (!report.isOpen(time)) continue;
 
+            // Nobody hears himself.
             for (LoadStream other : room.values()) if (other != this) report.getTicks(bad || other.bad, other.isWanted(this)).expect(1);
         }
     }

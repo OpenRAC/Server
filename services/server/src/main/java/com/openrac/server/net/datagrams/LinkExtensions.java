@@ -27,6 +27,7 @@ final class LinkExtensions {
 
         // Each one builds on the one before.
         if (repeats && client.getClient().hasExtension(CapabilityConstants.EXT_RELAY_STATE)) allowed |= CapabilityConstants.EXT_STATE_REPEAT;
+        // Its bundles only differ in how they are written.
         if (compact && (allowed & CapabilityConstants.EXT_STATE_REPEAT) != 0 && client.getClient().hasExtension(CapabilityConstants.EXT_STATE_REPEAT))
             allowed |= CapabilityConstants.EXT_STATE_COMPACT;
 

@@ -101,6 +101,7 @@ final class LoadWire {
      */
 
     private long getExtra(long now) {
+        // Before the match there is no hitch.
         return hitchAt == Long.MAX_VALUE ? 0 : hitch.getExtra(now - hitchAt);
     }
 

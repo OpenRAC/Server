@@ -102,6 +102,7 @@ public final class Downlink {
         boolean open = link.canSendState(now);
         List<byte[]> bodies = open ? pack(sources, receipt) : List.of();
 
+        // What TCP takes is counted there.
         for (RelayState.Delivery sample : fresh) if (open) sample.noteSent(recipient);
 
         fresh.clear();
@@ -166,6 +167,7 @@ public final class Downlink {
      */
 
     private byte[] serialize(StateBundle.Ack receipt, List<byte[]> samples) {
+        // Older games cannot read the short form.
         return link.isCompact() ? CompactBundle.serialize(receipt, samples) : StateBundle.serialize(receipt, samples);
     }
 

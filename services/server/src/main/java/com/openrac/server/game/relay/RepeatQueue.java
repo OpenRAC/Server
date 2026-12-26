@@ -106,6 +106,7 @@ public final class RepeatQueue {
                 continue;
             }
 
+            // Only its own ack tells how long the way was.
             if (age == 0) line.note(now - sample.getTime(), now);
             // The one it names went out before the next.
             else if (moved) line.noteAtLeast(now - after, now);
