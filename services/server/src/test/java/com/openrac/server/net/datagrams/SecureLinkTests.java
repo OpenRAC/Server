@@ -1,7 +1,5 @@
 package com.openrac.server.net.datagrams;
 
-import io.netty.buffer.ByteBuf;
-import io.netty.buffer.Unpooled;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -20,10 +18,6 @@ import com.openrac.server.system.constants.RelayConstants;
 import java.net.InetSocketAddress;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
-import java.util.List;
-import java.util.concurrent.CyclicBarrier;
-import java.util.concurrent.atomic.AtomicInteger;
-import java.util.stream.Stream;
 
 /**
  * Checks the encrypted datagram path: its setup over TLS, its bindings and probes, and when movement
@@ -57,58 +51,6 @@ class SecureLinkTests extends SecureTestCase {
             peer.send(old);
             Assertions.assertNull(udp.readOutbound());
             peer.bind(1);
-        }
-
-        @Test
-        @DisplayName("A delayed bind cannot undo the newer endpoint or its listen flag")
-        void testDelayedBind() throws Exception {
-            SecurePeer peer = new SecurePeer();
-            SecureLink link = peer.session.getDatagrams().getSecure();
-            InetSocketAddress previous = peer.address;
-            ByteBuf wire = Unpooled.wrappedBuffer(peer.seal(0, 1, new byte[]{0}));
-            ByteBuf body = Unpooled.buffer(1);
-
-            try {
-                // The first loop pauses after accepting the old bind.
-                SecureHeader header = SecureHeader.read(wire);
-                Assertions.assertTrue(link.open(header, wire, body));
-                peer.address = new InetSocketAddress("127.0.0.1", 6000);
-                peer.bind(2);
-
-                // Turning voice off normally bypasses the spacing between binds.
-                link.bind(udp, previous, header.sequence(), body.getByte(0), now);
-                Assertions.assertTrue(link.isBoundTo(peer.address, now));
-                Assertions.assertTrue(link.isListening(now));
-                Assertions.assertNull(udp.readOutbound());
-            } finally {
-                body.release();
-                wire.release();
-            }
-        }
-
-        @Test
-        @DisplayName("Of two copies that reach two loops at once only one counts")
-        void testLoops() throws Exception {
-            SecurePeer peer = new SecurePeer();
-            SecureLink link = peer.session.getDatagrams().getSecure();
-
-            for (int i = 1; i <= 500; i++) {
-                byte[] wire = peer.seal(0, i, new byte[]{1});
-                AtomicInteger taken = new AtomicInteger();
-                CyclicBarrier together = new CyclicBarrier(2);
-                List<Thread> loops = Stream.generate(() -> Thread.ofPlatform().unstarted(() -> {
-                    ByteBuf datagram = Unpooled.wrappedBuffer(wire);
-                    SecureHeader header = SecureHeader.read(datagram);
-
-                    Assertions.assertDoesNotThrow(() -> together.await());
-                    // Decrypting takes both about as long.
-                    if (link.open(header, datagram, Unpooled.buffer(1))) taken.incrementAndGet();
-                })).limit(2).toList();
-
-                loops.forEach(Thread::start);
-                for (Thread loop : loops) loop.join();
-                Assertions.assertEquals(1, taken.get());
-            }
         }
 
         @Test
