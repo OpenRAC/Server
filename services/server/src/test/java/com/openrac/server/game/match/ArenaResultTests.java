@@ -30,6 +30,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.IntStream;
 
 /**
  * Follows matches of Deadlocked from the settings to the signed result, in the disc's rooms and in
@@ -223,6 +224,35 @@ class ArenaResultTests {
                 Assertions.assertEquals(1, match.winner());
                 Assertions.assertEquals(24, match.roster().size());
                 Assertions.assertEquals(new Score(7, 2, 0, 3, 0, 250), match.roster().getLast().score());
+            }
+        }
+
+        @Test
+        @DisplayName("Twelve who play alone have twelve teams, and the last of them can win")
+        void testAloneInLargeRoom(@TempDir Path folder) throws Exception {
+            try (ArenaRoom room = new ArenaRoom(24, createPlayers(12))) {
+                byte[] wide = ArenaRoom.createWideSettings(IntStream.range(0, 12).toArray());
+                byte[] settings = ArenaRoom.createSettings(MAP, DEATHMATCH, IntStream.range(0, 10).toArray());
+
+                // Teams keep their numbers when players move to other slots.
+                for (int i = 0; i < 10; i++) settings[17 + 0xFA + i] = (byte) (11 - i);
+
+                wide[5 + 25 * 14] = 1;
+                wide[5 + 25 * 14 + 1] = 0;
+                broadcast(room.getParty(), ArenaRoom.createRules(false, 5));
+                broadcast(room.getParty(), wide);
+                broadcast(room.getParty(), settings);
+
+                // Player eleven has the second row of fourteen.
+                ByteBuffer scores = ByteBuffer.allocate(2 + 120 * 14).order(ByteOrder.LITTLE_ENDIAN).put(0, (byte) 5).put(1, (byte) 24);
+
+                scores.putShort(2 + 88 * 14 + 2, (short) 5);
+
+                Match match = play(folder, room, scores.array(), createEnd(2, 11, 11), new Observation(2, 11, Collections.nCopies(10, 0), createScores(24, 11, new Score(5, 0, 0, 0, 0, 0))));
+
+                Assertions.assertNotNull(match);
+                Assertions.assertEquals(12, match.roster().size());
+                Assertions.assertEquals(11, match.winner());
             }
         }
 

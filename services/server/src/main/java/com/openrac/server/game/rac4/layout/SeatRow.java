@@ -86,7 +86,8 @@ public record SeatRow(GameMessage message, boolean wide, int row) {
         int name = (wide ? Rac4Constants.WIDE_NAMES_OFFSET : Rac4Constants.SETTINGS_NAMES_OFFSET) + MessageConstants.NAME_BYTES * row;
         int clan = (wide ? Rac4Constants.WIDE_CLANS_OFFSET : Rac4Constants.SETTINGS_CLANS_OFFSET) + Rac4Constants.CLAN_FIELD_BYTES * row;
 
-        return isUnsetOrBelow(getClient(), width) && isUnsetOrBelow(getTeam(), Math.min(Rac4Constants.TEAMS, width)) && isUnsetOrBelow(skin, MessageConstants.SKINS)
+        // Alone, each player's team has the number of a slot.
+        return isUnsetOrBelow(getClient(), width) && isUnsetOrBelow(getTeam(), width) && isUnsetOrBelow(skin, MessageConstants.SKINS)
                 && getState() <= Rac4Constants.MAX_SEAT_STATE && message.isTerminated(name, MessageConstants.NAME_BYTES)
                 && message.isTerminated(clan, Rac4Constants.CLAN_FIELD_BYTES);
     }

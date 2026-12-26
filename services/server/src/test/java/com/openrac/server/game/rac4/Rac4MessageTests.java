@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 
 import java.nio.ByteBuffer;
 import java.util.Arrays;
+import java.util.stream.IntStream;
 import java.util.Random;
 
 /**
@@ -101,7 +102,7 @@ class Rac4MessageTests {
         }
 
         @Test
-        @DisplayName("A room of eight has no ninth team")
+        @DisplayName("A team is below the room's width")
         void testTeams() {
             byte[] settings = ArenaRoom.createSettings(41, 2, 0, 1);
 
@@ -109,6 +110,18 @@ class Rac4MessageTests {
             settings[17 + 0xFA] = 8;
             Assertions.assertNull(Rac4Message.decode(settings, 8));
             Assertions.assertNotNull(Rac4Message.decode(settings, 10));
+
+            // Alone everybody has a team of his own, in either half.
+            settings[17 + 0xFA] = 23;
+            Assertions.assertNull(Rac4Message.decode(settings, 10));
+            Assertions.assertNotNull(Rac4Message.decode(settings, 24));
+
+            byte[] wide = ArenaRoom.createWideSettings(IntStream.range(0, 24).toArray());
+
+            wide[5 + 25 * 14] = 23;
+            Assertions.assertNotNull(Rac4Message.decode(wide, 24));
+            wide[5 + 25 * 14] = 24;
+            Assertions.assertNull(Rac4Message.decode(wide, 24));
         }
     }
 

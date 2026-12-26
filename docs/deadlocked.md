@@ -92,7 +92,8 @@ Kind 4 is 564 bytes, the settings' id and 14 rows, a column at a time:
 | 396 | 8 | the two rank floats |
 | 508 | 4 | account id, which the server passes on as it is |
 
-A seat's team is below the room's width and never above 9. Kind 5 is the room's width,
+A seat's team is below the room's width. When everybody plays alone, each player has a team of his own
+with the number of a slot, past nine too. In a match of teams such a number counts as no team. Kind 5 is the room's width,
 then every score table of channel 5 for the players past the tenth.
 
 Whoever comes back to a room gets [what it missed](protocol.md#relay-payloads) but for channels 0, 3,

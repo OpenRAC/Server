@@ -63,8 +63,8 @@ final class ArenaSeats {
 
             holders[slot] = member;
 
-            // Nobody shares a side when everybody plays alone.
-            if (!individual && row.getTeam() != MessageConstants.UNSET_BYTE) teams[slot] = row.getTeam();
+            // Alone nobody shares a side, and only then teams go past ten.
+            if (!individual && row.getTeam() < Rac4Constants.TEAMS) teams[slot] = row.getTeam();
         }
 
         return new SeatPlan(holders, teams, individual);

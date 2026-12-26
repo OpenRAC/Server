@@ -89,7 +89,7 @@ public final class ArenaRoom implements AutoCloseable {
      * @return The settings, which the first console made. Even and odd seats are two teams.
      */
 
-    static byte[] createSettings(int map, int mode, int... clients) {
+    public static byte[] createSettings(int map, int mode, int... clients) {
         ByteBuffer settings = ByteBuffer.allocate(SETTINGS).put((byte) RelayKind.OBJECT.ordinal()).putInt(1 << 16).putInt(1).putInt(0).putInt(0);
 
         settings.order(ByteOrder.LITTLE_ENDIAN).putShort(17 + 0x1A4, (short) map).put(17 + 0x1A6, (byte) clients.length).put(17 + 0x1A9, (byte) mode);
@@ -108,7 +108,7 @@ public final class ArenaRoom implements AutoCloseable {
      * @return The half with the slots past ten, which goes ahead of the settings.
      */
 
-    static byte[] createWideSettings(int... clients) {
+    public static byte[] createWideSettings(int... clients) {
         byte[] settings = new byte[WIDE_SETTINGS];
 
         settings[0] = (byte) RelayKind.OBJECT_WIDE.ordinal();
