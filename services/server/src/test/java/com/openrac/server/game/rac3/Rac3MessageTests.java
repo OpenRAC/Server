@@ -69,6 +69,6 @@ class Rac3MessageTests {
 
         Assertions.assertEquals(148, seeds);
         Assertions.assertEquals(237483, total);
-        Assertions.assertEquals(188862, accepted);
+        Assertions.assertEquals(188866, accepted);
     }
 }

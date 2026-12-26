@@ -26,7 +26,7 @@ public final class RelayFrame {
             RoomChannel.VEHICLE_UPDATE, RoomChannel.HIT_CLAIM, RoomChannel.WEAPON_FIRE, RoomChannel.KNOCKBACK);
 
     // Kinds the port only ever sends from the party's host.
-    private static final Set<RelayKind> hostKinds = Set.of(RelayKind.OBJECT_WIDE, RelayKind.MATCH_END_WIDE, RelayKind.ROOM_STATE);
+    private static final Set<RelayKind> hostKinds = Set.of(RelayKind.OBJECT_WIDE, RelayKind.MATCH_END_WIDE, RelayKind.ROOM_STATE, RelayKind.WORLD);
 
     private final Session sender;
     private final RelayKind kind; // Null when the payload names none.

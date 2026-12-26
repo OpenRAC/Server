@@ -44,6 +44,8 @@ public class CapabilityConstants {
     public static final int EXT_QUICK_MATCH = 0x4000; // Asks for a personal Quick Match preference.
     public static final int EXT_STATE_REPEAT = 0x8000; // Repeats movement over UDP until it is confirmed.
     public static final int EXT_MAPS = 0x10000; // Asks for custom maps.
+    public static final int EXT_LATE_JOIN = 0x20000; // Joins running matches and takes players who do.
+    public static final int EXT_BOTS = 0x40000; // Runs bots for its own game.
 
     // The game offer's final byte, present only for CLIENT_CHAT.
     public static final int OFFER_CHAT = 1; // Chat, cards and rosters.

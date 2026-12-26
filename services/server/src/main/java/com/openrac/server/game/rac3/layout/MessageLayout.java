@@ -40,6 +40,9 @@ public final class MessageLayout {
             case REPLAY -> size == 0;
             // This send is empty or one flag byte of value one.
             case KINDS -> size == 0 || size == 1 && message.getByte(0) == 1;
+            // A request has a number, a part its answer's header too.
+            case WORLD_REQUEST -> size == Integer.BYTES;
+            case WORLD -> size > Rac3Constants.WORLD_HEADER_BYTES && size <= Rac3Constants.WORLD_PART_BYTES;
             case null, default -> false;
         };
     }

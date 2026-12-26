@@ -23,6 +23,9 @@ import com.openrac.server.net.datagrams.SecureLink;
 import com.openrac.server.system.constants.RelayConstants;
 
 import java.nio.ByteBuffer;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 
 /**
@@ -203,13 +206,70 @@ public class RelayController {
 
         StateBundle.Sample newest = bundle.samples().getLast();
 
-        for (StateBundle.Sample sample : bundle.samples()) {
-            RelayState state = new RelayState(link, sample.getGeneration(), sample.getSequence(), now, true);
-            InputBuffer payload = new InputBuffer(ByteBuffer.wrap(sample.body(), 2 * Integer.BYTES, sample.body().length - 2 * Integer.BYTES));
+        // Only a lost datagram leaves an older sample to deliver.
+        for (StateBundle.Sample sample : bundle.samples())
+            if (relaySample(session, link, sample, now, true, sample != newest) == null && sample != newest) session.getRelay().getStats().repaired();
+    }
 
-            // Only a lost datagram leaves an older sample to deliver.
-            if (relaySample(session, payload, state, sample != newest) == null && sample != newest) session.getRelay().getStats().repaired();
+    /**
+     * Relays the movement of a player's bots, which their own console passes on in one stream. Each
+     * sample goes through the checks and the rates of its bot, and the console hears at once what
+     * was handled.
+     * @param owner The player whose console runs the bots.
+     * @param udp The server's datagram channel, or null when the samples came over TCP.
+     * @param body The body, which starts with a bundle's zero.
+     * @param now The receive time in nanoseconds.
+     */
+
+    public static void relayBots(Session owner, Channel udp, byte[] body, long now) {
+        List<StateBundle.BotSample> samples = StateBundle.readBots(body);
+        Party party = owner.getParty();
+
+        // Half a body could move something by accident.
+        if (samples == null) {
+            owner.getRelay().getStats().reject(owner, "UDP", "bots");
+            return;
         }
+
+        // The console may have left the game a moment ago.
+        if (party == null) return;
+
+        Map<Integer, Session> bots = new HashMap<>();
+
+        for (Session member : party.getMembers()) if (member.getClient().getOwner() == owner) bots.put(member.getId(), member);
+
+        for (StateBundle.BotSample sample : samples) {
+            Session bot = bots.get(sample.bot());
+
+            // A bot that left still has samples on the way.
+            if (bot != null) relaySample(bot, bot.getDatagrams().getSecure(), sample.sample(), now, udp != null, true);
+        }
+
+        // TCP loses nothing.
+        if (udp == null) return;
+
+        List<StateBundle.Ack> acks = party.getRelay().getReceipts(bots.values());
+        SecureLink link = owner.getDatagrams().getSecure();
+
+        if (!acks.isEmpty() && link != null) link.sendState(() -> StateBundle.serialize(acks), now);
+    }
+
+    /**
+     * Relays one sample of a bundle unless it was handled before.
+     * @param session The session whose movement it is.
+     * @param link That session's secure link.
+     * @param sample The sample.
+     * @param now The receive time in nanoseconds.
+     * @param udp Whether it came over UDP.
+     * @param repeated Whether a newer sample came along with it.
+     * @return Why it was not relayed, or null when it was.
+     */
+
+    private static DropReason relaySample(Session session, SecureLink link, StateBundle.Sample sample, long now, boolean udp, boolean repeated) {
+        RelayState state = new RelayState(link, sample.getGeneration(), sample.getSequence(), now, udp);
+        InputBuffer payload = new InputBuffer(ByteBuffer.wrap(sample.body(), 2 * Integer.BYTES, sample.body().length - 2 * Integer.BYTES));
+
+        return relaySample(session, payload, state, repeated);
     }
 
     /**

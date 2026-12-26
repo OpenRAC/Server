@@ -7,6 +7,8 @@ import com.openrac.server.game.session.Session;
 import com.openrac.server.net.datagrams.SecureLink;
 import com.openrac.server.system.constants.RepeatConstants;
 
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -209,6 +211,23 @@ final class MovementLedger {
         StateWindow window = windows.get(member);
 
         return window == null ? null : window.getReceipt();
+    }
+
+    /**
+     * @param members Members of the match.
+     * @return The newest ack of each, named by its session, leaving out those that never moved.
+     */
+
+    List<StateBundle.Ack> getReceipts(Collection<Session> members) {
+        List<StateBundle.Ack> receipts = new ArrayList<>();
+
+        for (Session member : members) {
+            StateBundle.Ack receipt = getReceipt(member);
+
+            if (receipt != null) receipts.add(new StateBundle.Ack(member.getId(), receipt.generation(), receipt.sequence()));
+        }
+
+        return receipts;
     }
 
     /**

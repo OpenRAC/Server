@@ -82,11 +82,11 @@ public final class HostSuccession {
 
     /**
      * @param member A member.
-     * @return Whether it could host: neither the host itself, nor away, nor one that declined.
+     * @return Whether it could host: neither the host itself, nor a bot, nor away, nor one that declined.
      */
 
     private boolean canHost(Session member) {
-        return !party.isHost(member) && !member.isAway() && !declined.contains(member.getId());
+        return !party.isHost(member) && !member.getClient().isBot() && !member.isAway() && !declined.contains(member.getId());
     }
 
     /**

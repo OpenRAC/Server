@@ -33,6 +33,7 @@ public class NetworkConstants {
     // Repeated movement: several samples and acks in one datagram.
     public static final int MAX_BUNDLE_BYTES = MAX_DATAGRAM_LENGTH - SECURE_DATAGRAM_OVERHEAD;
     public static final int MAX_BUNDLE_ACKS = 24;
+    public static final int BOT_BUNDLE = 255; // The number of acks that marks movement of bots.
     public static final int BUNDLE_HEADER = 5; // The zero and the number of acks.
     public static final int ACK_LENGTH = 12; // A source, a generation and a sequence.
 

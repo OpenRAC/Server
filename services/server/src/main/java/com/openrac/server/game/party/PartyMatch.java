@@ -92,6 +92,10 @@ public final class PartyMatch {
         if (party.getSettings().getMap().isCustom()) return;
 
         List<Session> starting = List.copyOf(party.getMembers());
+
+        // Nobody earns a rank against bots.
+        if (starting.stream().anyMatch(member -> member.getClient().isBot())) return;
+
         Rac3Relay rules = party.getRelay().getRules();
 
         // A result needs a level, an opponent and every player seated.
@@ -165,6 +169,9 @@ public final class PartyMatch {
      */
 
     void addParticipant(Session member) {
+        // A match against bots alone counts for nobody.
+        if (member.getClient().isBot()) return;
+
         participants.put(member.getId(), new MatchParticipant(member.getAccountId(), member.getName()));
     }
 

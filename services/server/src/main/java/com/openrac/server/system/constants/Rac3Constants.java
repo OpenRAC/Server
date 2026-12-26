@@ -94,6 +94,10 @@ public final class Rac3Constants {
     public static final int LAST_HOST_SLOT_STATE = 4;
     public static final int IN_GAME_SLOT_STATE = 8;
 
+    // The match as it stands: request number, part number, part count, data.
+    public static final int WORLD_HEADER_BYTES = 6;
+    public static final int WORLD_PART_BYTES = 1024;
+
     // The port's hit claim: both players, then where and how hard.
     public static final int HIT_CLAIM_BYTES = 52;
     public static final int HIT_CLAIM_TARGET_OFFSET = 2;

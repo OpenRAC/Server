@@ -126,6 +126,16 @@ public final class DatagramPath {
     }
 
     /**
+     * @return Whether the link negotiated stamped movement.
+     */
+
+    public boolean hasState() {
+        SecureLink link = secure;
+
+        return link != null && link.hasState();
+    }
+
+    /**
      * @param secure Fresh traffic keys, or null when this TLS connection ends.
      */
 

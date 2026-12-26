@@ -17,6 +17,7 @@ import com.openrac.server.game.session.Session;
 import com.openrac.server.game.voice.VoiceRouter;
 import com.openrac.server.net.datagrams.SecureLink;
 
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -76,11 +77,11 @@ public final class PartyRelay {
             if (rules != null && frame.getKind() == RelayKind.KINDS) typed.add(sender);
 
             // Legacy members only need a rewritten frame in mixed rooms.
-            boolean mixed = rules != null && hasState(sender) && frame.getKind() == RelayKind.TYPED && typed.size() < party.getMembers().size();
+            boolean mixed = rules != null && sender.getDatagrams().hasState() && frame.getKind() == RelayKind.TYPED && typed.size() < party.getMembers().size();
             RelayFrame legacy = mixed ? frame.createLegacy(data) : frame;
 
             // Typed or negotiated recipients keep the original frame.
-            deliver(sender, target, member -> member.getRelay().submit(typed.contains(member) || hasState(member) ? frame : legacy));
+            deliver(sender, target, member -> member.getRelay().submit(typed.contains(member) || member.getDatagrams().hasState() ? frame : legacy));
 
             return true;
         }
@@ -126,6 +127,9 @@ public final class PartyRelay {
             boolean paired = party.isHost(sender) && rules.hasPendingPair();
 
             deliver(sender, target, member -> {
+                // One console hands its own players' movement around itself.
+                if (member.getClient().isBot() || sender.getClient().getOwner() == member) return;
+
                 // An older game knows only the generation it was told last.
                 if (!movement.isReadable(member, state.generation())) return;
 
@@ -175,6 +179,17 @@ public final class PartyRelay {
     }
 
     /**
+     * @param bots Members whose movement came in one stream.
+     * @return What was handled of each, leaving out those of whom nothing was.
+     */
+
+    public List<StateBundle.Ack> getReceipts(Collection<Session> bots) {
+        synchronized (party) {
+            return movement.getReceipts(bots);
+        }
+    }
+
+    /**
      * Keeps the summary of a movement frame for fair play and for the sender's own receipts. A
      * part counts too, as nobody can tell yet whether its whole packet follows.
      * @param sender The member that sent it.
@@ -185,7 +200,6 @@ public final class PartyRelay {
 
     private void noteMovement(Session sender, int target, RelayFrame frame, byte[] data) {
         party.getConduct().observeMovement(sender, frame);
-
         // Only movement another player saw can be reported.
         if (generation != 0 && frame.getChannel() == RoomChannel.PLAYER_STATE_STREAM && canReach(sender, target))
             sender.getEvidence().getMovement().add(generation, data, Clock.now());
@@ -222,7 +236,6 @@ public final class PartyRelay {
     void publish() {
         // Games the server cannot read have neither.
         if (rules == null) return;
-
         publishVoice();
         markers.publish(rules.getPingMap(), false);
     }
@@ -257,7 +270,7 @@ public final class PartyRelay {
         packet.writeInt(generation);
 
         // Only negotiated links understand the generation packet.
-        for (Session member : party.getMembers()) if (hasState(member) && !party.isJoining(member)) member.send(packet);
+        for (Session member : party.getMembers()) if (member.getDatagrams().hasState() && !party.isJoining(member)) member.send(packet);
 
         Log.debug("Relay state party=" + party.getCode() + " gen=" + Integer.toUnsignedString(generation) + " host=" + party.getHost().getId() + ".");
     }
@@ -315,9 +328,7 @@ public final class PartyRelay {
 
     public boolean canReach(Session sender, int target) {
         synchronized (party) {
-            for (Session member : party.getMembers()) if (isRecipient(sender, member, target)) return true;
-
-            return false;
+            return party.getMembers().stream().anyMatch(member -> isRecipient(sender, member, target));
         }
     }
 
@@ -330,17 +341,6 @@ public final class PartyRelay {
 
     private boolean isRecipient(Session sender, Session member, int target) {
         return member != sender && !party.isJoining(member) && (target == NetworkConstants.BROADCAST || member.getId() == target);
-    }
-
-    /**
-     * @param member A member.
-     * @return Whether its secure link negotiated stamped movement.
-     */
-
-    private static boolean hasState(Session member) {
-        SecureLink link = member.getDatagrams().getSecure();
-
-        return link != null && link.hasState();
     }
 
     /**

@@ -2,8 +2,10 @@ package com.openrac.server.net.packets.game.in;
 
 import com.openrac.common.net.packets.model.InputBuffer;
 import com.openrac.server.controllers.RelayController;
+import com.openrac.server.game.relay.StateBundle;
 import com.openrac.server.game.session.Session;
 import com.openrac.server.net.Connection;
+import com.openrac.server.net.datagrams.SecureLink;
 import com.openrac.server.net.packets.model.IncomingPacket;
 
 /**
@@ -37,8 +39,17 @@ public class IncomingRelayPacket extends IncomingPacket {
         // A superseded connection must not relay for the session.
         if (stamped ? !session.isOn(connection.getChannel()) : !session.getRelay().receive(connection.getChannel())) return;
 
+        // Events and objects only ever come this way.
+        if (!stamped) {
+            RelayController.relay(connection, session, payload);
+            return;
+        }
+
+        SecureLink link = session.getDatagrams().getSecure();
+        byte[] body = payload.readRemainingBytes();
+
         // Stamped movement may switch between this connection and datagrams.
-        if (stamped) RelayController.relayState(connection, session, session.getDatagrams().getSecure(), payload, System.nanoTime());
-        else RelayController.relay(connection, session, payload);
+        if (link != null && link.hasRepeats() && StateBundle.isBundle(body) && StateBundle.isOfBots(body)) RelayController.relayBots(session, null, body, System.nanoTime());
+        else RelayController.relayState(connection, session, link, new InputBuffer(body), System.nanoTime());
     }
 }

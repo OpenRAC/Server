@@ -31,6 +31,7 @@ public class RoomConstants {
     public static final int LIST_HIDDEN = 8; // Joined by code or invitation alone.
     public static final int LIST_TRUSTED = 16; // Seats need a trust score.
     public static final int LIST_SUITS = 32; // A Quick Match host that suits this player.
+    public static final int LIST_OPEN_MATCH = 64; // Its running match takes this player.
 
     // Stand for what a listing or roster has no value for.
     public static final int UNKNOWN_CARD = 255; // The device or controller of a host that shows none.

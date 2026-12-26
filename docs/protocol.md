@@ -212,6 +212,7 @@ for admission before sending party requests. A guest has account id 0 and no sta
 | 7 | `GUEST` | client → service | guest name string, scoped install id string |
 | 8 | `IDENTITY` | launcher → hub | [launcher request](player-keys.md#launcher-requests) string, password string (empty except during legacy or website migration) |
 | 9 | `REPLY` | hub → launcher | public response string |
+| 10 | `BOT` | client → game server | a [bot's](#bots) ticket string |
 
 ## STATS opcodes
 
@@ -386,6 +387,8 @@ hexadecimal. Packet IDs, relay kinds and datagram kinds are ordinal values.
 | HELLO u32 | 16384 | EXT_QUICK_MATCH | Request a [Quick Match preference](#quick-match-preference) with EXT_FILTERS |
 | HELLO u32 | 32768 | EXT_STATE_REPEAT | [Repeated movement](#repeated-movement). Requires EXT_RELAY_STATE. Packet 20 grants it. |
 | HELLO u32 | 65536 | EXT_MAPS | Ask for [custom maps](#custom-maps) |
+| HELLO u32 | 131072 | EXT_LATE_JOIN | [Join running matches](#late-joins) and take players who do |
+| HELLO u32 | 262144 | EXT_BOTS | Run [bots](#bots) for its own game |
 | TCP 6 features u8 | 1 | FEATURE_KICK | Host kick |
 | TCP 6 features u8 | 2 | FEATURE_RESUME | Server supports session return |
 | TCP 6 features u8 | 4 | FEATURE_ADVERT | Party adverts |
@@ -404,11 +407,12 @@ hexadecimal. Packet IDs, relay kinds and datagram kinds are ordinal values.
 | TCP 6 final u8 | 128 | OFFER_QUICK_MATCH | LIST2 flag 32 marks a suitable host |
 | TCP 16 flags | 1, 2 | Hidden, locked | Suppress recommendations, require CHANNEL2 or refuse admission when closed |
 | PARTY LIST flags | 1 | LIST_ADVERTS | Include advert bytes |
-| PARTY STATE flags | 1 | STATE_ADMITS_JOINS | Allow late joins. RAC3 leaves this clear. |
+| PARTY STATE flags | 1 | STATE_ADMITS_JOINS | Allow [late joins](#late-joins) |
 | RELAY kind | 1, 2, 3 | ROOM_PACKET, OBJECT, OBJECT_RELEASE | Untyped message and object lifetime |
 | RELAY kind | 4, 5 | OBJECT_WIDE, MATCH_END_WIDE | Reliable companions for slots above eight |
 | RELAY kind | 6, 7 | ROOM_STATE, ROOM_REQUEST | Host snapshot and player request |
 | RELAY kind | 8, 9, 10 | REPLAY, KINDS, TYPED | Directed replay, capability announcement and flagged game message |
+| RELAY kind | 11, 12 | WORLD_REQUEST, WORLD | The running match for a [late player](#late-joins) |
 | TYPED flags | 0x10, 0x40, 0x80 | Send flags | Either of the first two requires TCP. Only flags 0 or 0x80 on validated class 2 channel 9 can use secure movement. |
 | Legacy UDP kind | 0, 1 | BIND, STATE | Token and host routing |
 | Secure UDP kind | 0 | BIND | Endpoint, listening flag and acknowledgement |
@@ -567,6 +571,8 @@ keep their own opaque bodies. The first byte is the relay kind.
 | 8 | `REPLAY` | reliable: empty, asks the publisher for a directed copy of its objects |
 | 9 | `KINDS` | reliable: empty or one byte, the sender takes typed room packets |
 | 10 | `TYPED` | the game's send flags byte, then a `ROOM_PACKET`'s class, channel and message. Channels 9 and 0 are replaceable as for kind 1 unless a flag of 0x50 asks for reliable delivery; everything else is reliable. At most 0x600 bytes after the kind and flags |
+| 11 | `WORLD_REQUEST` | reliable: a u32 request number, to the host only, while the match runs |
+| 12 | `WORLD` | reliable, from the host to one member: the request's number u32, part u8, part count u8, then data the server does not read. At most 1024 bytes after the kind |
 | other | | invalid for these families |
 
 One item per send. Integers in the relay envelope are big endian. Console fields use little
@@ -1167,7 +1173,7 @@ is the effective player limit. A reservation covers both local seats when
 required. Full includes reservations and the requesting console's player count.
 A change of host or phase invalidates the displayed revision. The first five
 flag bits mean locked, full, voice, hidden and trusted-only. The optional
-sixth bit is the [Quick Match preference](#quick-match-preference). CREATE2 accepts
+sixth bit is the [Quick Match preference](#quick-match-preference), the seventh an [open match](#late-joins). CREATE2 accepts
 voice, hidden and trusted-only. The server computes the first two. Trusted-only
 requires an authenticated account meeting the region's configured score. Each mask uses the corresponding
 CARD enum as its bit index. A card change is checked against active restrictions.
@@ -1324,6 +1330,39 @@ server marks similar hosts. Other viewers can take any eligible game.
 Only Quick Match prefers the marked rows. It refreshes every two seconds
 and uses the best available fallback after eight seconds. Older servers
 keep the immediate selection. Scores and account age stay on the server.
+
+### Late joins
+
+A player can join a match that already runs. The host opens it with `STATE_ADMITS_JOINS`. The
+newcomer and every member need HELLO extension 131072 (`EXT_LATE_JOIN`). Everybody else gets
+`MATCH_STARTED`. For a client with the extension, LIST2 flag 64 marks a running match that takes it.
+Older clients never get this flag.
+
+A newcomer takes the lowest slot nobody has used in this match. When there is none, it takes the
+slot of the player who left first. A quick match picks a waiting room before a running match.
+
+The newcomer loads the map, then asks the host for the match with `WORLD_REQUEST`. The host answers
+with `WORLD` parts. A late player gets no result of its own in a rated match.
+
+### Bots
+
+A host can fill its game with bots. Every bot is another copy of the game that the host's console
+runs without a picture. The server treats it as a member with these rules:
+
+* The host needs HELLO extension 262144 (`EXT_BOTS`). When it opens or takes over a room, INVITE 5
+  tells it how many bots the room may have (`MAX_BOTS`, 0 for none). It gets the same packet once after
+  its login, so that its menus know.
+* The host asks for one ticket a bot with INVITE 5. INVITE 6 brings the ticket, or an empty string
+  when there is no place. A ticket works once, for two minutes, for that room.
+* The bot answers its login challenge with ACCOUNT 10 and the ticket. The server picks its name.
+  Then it asks for its place with INVITE 6 and joins like an invited player.
+* A bot leaves when its owner leaves, and when a player needs its place. LIST2 counts its place as
+  free. It never hosts, votes or resumes, and it can only enter its owner's room.
+* A match that starts with bots gives no rated result, and a rated match takes no bots.
+* The owner's console sends the movement of all its bots in one stream. Such a
+  [bundle](#repeated-movement) has 255 for its number of acks and no acks. Each sample in it has its
+  length u16, its bot's session u32 and then the movement body. The server's acks name the bot as
+  the source.
 
 ## Custom maps
 

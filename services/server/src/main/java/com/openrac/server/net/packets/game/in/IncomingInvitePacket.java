@@ -3,6 +3,7 @@ package com.openrac.server.net.packets.game.in;
 import com.openrac.common.net.packets.Opcodes;
 import com.openrac.common.net.packets.model.InputBuffer;
 import com.openrac.common.utils.Clock;
+import com.openrac.server.controllers.BotController;
 import com.openrac.server.controllers.InviteController;
 import com.openrac.server.game.session.Session;
 import com.openrac.server.net.Connection;
@@ -55,6 +56,8 @@ public class IncomingInvitePacket extends IncomingPacket {
             case DECLINE -> InviteController.decline(session, payload.readLong());
             case JOIN -> InviteController.join(session, payload.readInt(), readPlayers(payload));
             case DIRECTORY -> handleDirectory(session, payload);
+            case BOT_TICKET -> BotController.issue(session, now);
+            case BOT_FOLLOW -> BotController.follow(session);
         }
     }
 
@@ -98,6 +101,7 @@ public class IncomingInvitePacket extends IncomingPacket {
             case ACCEPT -> Long.BYTES + 1;
             case DECLINE -> Long.BYTES;
             case JOIN, DIRECTORY -> Integer.BYTES + 1;
+            case BOT_TICKET, BOT_FOLLOW -> 0;
         };
     }
 }

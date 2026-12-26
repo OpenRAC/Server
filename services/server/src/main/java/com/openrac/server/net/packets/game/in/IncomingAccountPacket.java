@@ -5,10 +5,12 @@ import com.openrac.common.net.packets.model.InputBuffer;
 import com.openrac.common.utils.Utils;
 import com.openrac.common.utils.auth.LoginProof;
 import com.openrac.common.utils.auth.ServerKeys;
+import com.openrac.server.controllers.BotController;
 import com.openrac.server.controllers.LoginController;
 import com.openrac.server.controllers.TokenController;
 import com.openrac.server.net.Connection;
 import com.openrac.server.net.packets.model.IncomingPacket;
+import com.openrac.server.system.constants.BotConstants;
 import com.openrac.server.system.constants.SessionConstants;
 
 /**
@@ -37,6 +39,7 @@ public class IncomingAccountPacket extends IncomingPacket {
             case BEGIN -> LoginProof.begin(connection.getChannel(), ServerKeys.forChannel(connection.getChannel()), LoginProof.Role.GAME);
             case PROOF -> LoginController.prove(connection.getSession(), payload.readString());
             case GUEST -> LoginController.guest(connection.getSession(), payload.readString(), payload.readString());
+            case BOT -> BotController.logIn(connection.getSession(), payload.readStrictString(BotConstants.TICKET_BYTES * 2));
             // Hub-only opcodes have no business on a game connection.
             case null, default -> connection.reject("sent an account opcode only the hub takes");
         }
