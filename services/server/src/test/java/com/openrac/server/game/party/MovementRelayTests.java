@@ -51,10 +51,10 @@ class MovementRelayTests extends SecureTestCase {
         openPath(member);
 
         // Nothing went out lately, so the first one does not wait.
-        peers.getFirst().fallback(createMovement(gen, 1, member.id));
+        relay(peers.getFirst(), createMovement(gen, 1, member.id));
         Assertions.assertEquals(List.of(peers.getFirst().id), getSources(member));
 
-        for (int i = 0; i < 5; i++) peers.get(i).fallback(createMovement(gen, 2, member.id));
+        for (int i = 0; i < 5; i++) relay(peers.get(i), createMovement(gen, 2, member.id));
 
         Assertions.assertNull(udp.readOutbound());
         advance();
@@ -133,10 +133,10 @@ class MovementRelayTests extends SecureTestCase {
         int gen = start(peers.getFirst(), peers.subList(1, 24).toArray(SecurePeer[]::new));
 
         openPath(member);
-        peers.getFirst().fallback(createMovement(gen, 1, member.id));
+        relay(peers.getFirst(), createMovement(gen, 1, member.id));
         getSources(member);
 
-        for (int i = 0; i < 23; i++) peers.get(i).fallback(createMovement(gen, 2, member.id));
+        for (int i = 0; i < 23; i++) relay(peers.get(i), createMovement(gen, 2, member.id));
 
         advance();
 
@@ -169,10 +169,10 @@ class MovementRelayTests extends SecureTestCase {
         int gen = start(peers.getFirst(), peers.subList(1, 10).toArray(SecurePeer[]::new));
 
         openPath(member);
-        peers.getFirst().fallback(createMovement(gen, 1, member.id));
+        relay(peers.getFirst(), createMovement(gen, 1, member.id));
         getSources(member);
-        peers.get(1).fallback(createMovement(gen, 1, member.id));
-        peers.get(2).fallback(createMovement(gen, 1, member.id));
+        relay(peers.get(1), createMovement(gen, 1, member.id));
+        relay(peers.get(2), createMovement(gen, 1, member.id));
         member.session.getParty().remove(peers.get(1).session, Participation.LEFT);
         advance();
         Assertions.assertEquals(List.of(peers.get(2).id), getSources(member));
