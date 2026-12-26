@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 
 /**
@@ -19,6 +20,8 @@ import java.util.stream.Stream;
 
 final class LoadServer implements AutoCloseable {
     private static final long STARTING = 30_000_000_000L; // Nanoseconds it may take to listen.
+
+    private static final int STOP_SECONDS = 10; // Time to finish a normal shutdown.
 
     private final Path directory;
     private final Process process;
@@ -53,17 +56,22 @@ final class LoadServer implements AutoCloseable {
         // Each version has its own defaults beside its jar.
         if (plan.jar() != null) builder.directory(plan.jar().toAbsolutePath().getParent().toFile());
 
-        process = builder.start();
         address = new InetSocketAddress("127.0.0.1", port);
         certificate = directory.resolve("server/public/cert.pem");
 
-        long started = System.nanoTime();
+        process = builder.start();
 
-        while (!isListening()) {
-            // Its log says why.
-            if (!process.isAlive() || System.nanoTime() - started > STARTING) throw new IOException("The server did not start: " + Files.readString(log));
+        try {
+            waitForServer(log);
+        } catch (Exception failure) {
+            // A failed constructor has no owner to close it.
+            try {
+                close();
+            } catch (Exception cleanup) {
+                failure.addSuppressed(cleanup);
+            }
 
-            Thread.sleep(50);
+            throw failure;
         }
     }
 
@@ -75,11 +83,35 @@ final class LoadServer implements AutoCloseable {
     @Override
     public void close() throws Exception {
         process.destroy();
-        process.waitFor();
+
+        try {
+            // A stuck shutdown must not strand the load run.
+            if (!process.waitFor(STOP_SECONDS, TimeUnit.SECONDS)) process.destroyForcibly().waitFor();
+        } catch (InterruptedException interrupted) {
+            process.destroyForcibly();
+            throw interrupted;
+        }
 
         try (Stream<Path> files = Files.walk(directory)) {
             // A folder has to be empty before it can go.
             for (Path file : files.sorted(Comparator.reverseOrder()).toList()) Files.delete(file);
+        }
+    }
+
+    /**
+     * Waits for the child to open its port.
+     * @param log Where it writes its startup errors.
+     * @throws Exception When the child fails or the wait is interrupted.
+     */
+
+    private void waitForServer(Path log) throws Exception {
+        long started = System.nanoTime();
+
+        while (!isListening()) {
+            // Its log says why.
+            if (!process.isAlive() || System.nanoTime() - started > STARTING) throw new IOException("The server did not start: " + Files.readString(log));
+
+            Thread.sleep(50);
         }
     }
 

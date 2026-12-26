@@ -20,7 +20,7 @@ import javax.net.ssl.SSLContext;
  * over a line with loss and jitter, and measures what it costs and how late it comes.
  */
 
-public final class MovementLoad {
+public final class MovementLoad implements AutoCloseable {
     private static final int EXTENSIONS = CapabilityConstants.EXT_SECURE_UDP | CapabilityConstants.EXT_VOICE | CapabilityConstants.EXT_RELAY_STATE
             | CapabilityConstants.EXT_STATE_REPEAT;
     private static final long SECOND = 1_000_000_000L;
@@ -39,6 +39,44 @@ public final class MovementLoad {
 
     private MovementLoad(LoadPlan plan) {
         this.plan = plan;
+    }
+
+    /**
+     * Stops every player, even after an incomplete setup or a failed lane.
+     * @throws Exception The first shutdown failure with any others attached.
+     */
+
+    @Override
+    public void close() throws Exception {
+        List<AutoCloseable> resources = new ArrayList<>();
+
+        for (LoadStream stream : streams.values()) stream.close();
+        for (LoadLane lane : lanes) resources.add(lane::end);
+        resources.addAll(bots);
+        closeAll(resources);
+    }
+
+    /**
+     * Closes the lanes before the sockets they read.
+     * @param resources The resources in shutdown order.
+     * @throws Exception When at least one failed.
+     */
+
+    static void closeAll(List<AutoCloseable> resources) throws Exception {
+        Exception failure = null;
+
+        for (AutoCloseable resource : resources) {
+            try {
+                resource.close();
+            } catch (Exception exception) {
+                // The other lanes still need to stop.
+                if (failure == null) failure = exception;
+                else failure.addSuppressed(exception);
+            }
+        }
+
+        // A broken run has no usable measurements.
+        if (failure != null) throw failure;
     }
 
     /**
@@ -87,33 +125,35 @@ public final class MovementLoad {
      */
 
     private LoadReport.Result play(InetSocketAddress address, Path certificate, LoadServer server) throws Exception {
-        SSLContext tls = RelayLoad.trust(certificate);
-        int count = Math.clamp(Runtime.getRuntime().availableProcessors() / 2, 1, plan.rooms());
+        double cpu;
+        long memory;
 
-        for (int i = 0; i < count; i++) lanes.add(new LoadLane(report));
-        for (int room = 0; room < plan.rooms(); room++) fill(tls, address, room);
+        try (this) {
+            SSLContext tls = RelayLoad.trust(certificate);
+            int count = Math.clamp(Runtime.getRuntime().availableProcessors() / 2, 1, plan.rooms());
 
-        long start = System.nanoTime() + SECOND;
-        long from = start + plan.warmup() * SECOND;
-        long to = from + plan.seconds() * SECOND;
+            for (int i = 0; i < count; i++) lanes.add(new LoadLane(report));
+            for (int room = 0; room < plan.rooms(); room++) fill(tls, address, room);
 
-        report.open(from, to);
-        begin(start);
-        waitUntil(from);
+            long start = System.nanoTime() + SECOND;
+            long from = start + plan.warmup() * SECOND;
+            long to = from + plan.seconds() * SECOND;
 
-        double cpu = server == null ? 0 : server.getCpu();
+            report.open(from, to);
+            begin(start);
+            waitUntil(from);
 
-        waitUntil(to);
-        // Only a process of ours tells what it took.
-        cpu = server == null ? -1 : server.getCpu() - cpu;
+            cpu = server == null ? 0 : server.getCpu();
 
-        long memory = server == null ? -1 : server.getMemory();
+            waitUntil(to);
+            // Only a process of ours tells what it took.
+            cpu = server == null ? -1 : server.getCpu() - cpu;
 
-        // What is on its way still counts.
-        waitUntil(to + SECOND);
-        for (LoadStream stream : streams.values()) stream.close();
-        for (LoadLane lane : lanes) lane.end();
-        for (LoadBot bot : bots) bot.close();
+            memory = server == null ? -1 : server.getMemory();
+
+            // What is on its way still counts.
+            waitUntil(to + SECOND);
+        }
 
         return report.getResult(plan, cpu, memory, lanes.stream().mapToLong(LoadLane::getVoices).sum());
     }

@@ -19,11 +19,13 @@ import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.net.InetSocketAddress;
+import java.net.StandardProtocolFamily;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.channels.DatagramChannel;
 import java.nio.channels.SelectionKey;
 import java.nio.channels.Selector;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.HashSet;
 import java.util.Set;
@@ -75,15 +77,27 @@ final class LoadBot implements AutoCloseable {
         this.width = width;
         this.extensions = extensions;
         tcp = (SSLSocket) tls.getSocketFactory().createSocket(server.getAddress(), server.getPort());
-        tcp.setTcpNoDelay(true);
-        tcp.setSoTimeout(8000);
-        tcp.startHandshake();
-        input = new DataInputStream(tcp.getInputStream());
-        output = new DataOutputStream(tcp.getOutputStream());
-        udp = DatagramChannel.open(java.net.StandardProtocolFamily.INET);
-        udp.connect(server);
-        udp.configureBlocking(false);
-        udp.register(selector, SelectionKey.OP_READ, this);
+
+        try {
+            tcp.setTcpNoDelay(true);
+            tcp.setSoTimeout(8000);
+            tcp.startHandshake();
+            input = new DataInputStream(tcp.getInputStream());
+            output = new DataOutputStream(tcp.getOutputStream());
+            udp = DatagramChannel.open(StandardProtocolFamily.INET);
+        } catch (IOException | RuntimeException failure) {
+            tcp.close();
+            throw failure;
+        }
+
+        try {
+            udp.connect(server);
+            udp.configureBlocking(false);
+            udp.register(selector, SelectionKey.OP_READ, this);
+        } catch (IOException | RuntimeException failure) {
+            close();
+            throw failure;
+        }
     }
 
     /** Release both paths even on a failed run. */
@@ -294,7 +308,7 @@ final class LoadBot implements AutoCloseable {
             byte[] copy = cipher(Cipher.DECRYPT_MODE, key, Datagram.VOICE, serial, wire)
                     .doFinal(wire.array(), NetworkConstants.SECURE_DATAGRAM_HEADER, wire.remaining());
             long end = System.nanoTime();
-            require(java.util.Arrays.equals(copy, plain), "Voice codec mismatch");
+            require(Arrays.equals(copy, plain), "Voice codec mismatch");
             if (serial > warmup) {
                 encrypt += middle - start;
                 decrypt += end - middle;
@@ -321,7 +335,7 @@ final class LoadBot implements AutoCloseable {
         switch (kind) {
             case VOICE -> {
                 require(body.length == tone.length + 12 && sources.contains(message.getInt()) && message.getInt() == revision
-                        && java.util.Arrays.equals(body, 12, body.length, tone, 0, tone.length), "Voice delivery mismatch");
+                        && Arrays.equals(body, 12, body.length, tone, 0, tone.length), "Voice delivery mismatch");
                 // A warmup frame can still be waiting in the kernel.
                 if (message.getInt(8) <= sample.skip) return true;
 
