@@ -34,10 +34,11 @@ import java.util.Set;
  * @param output Where the results go as JSON, or null.
  */
 
-record LoadPlan(int rooms, int players, int width, int speakers, int warmup, int seconds, boolean compact, int near, LoadLine line, LoadLine bad, LoadHitch hitch, int kilobits, long seed, Path movement, Path jar,
-        int processors, InetSocketAddress server, Path certificate, int first, Path output) {
-    private static final Set<String> names = Set.of("rooms", "players", "width", "speakers", "warmup", "seconds", "compact", "near", "line", "bad", "hitch", "kilobits", "seed", "movement", "jar",
-            "processors", "server", "certificate", "first", "output");
+record LoadPlan(int rooms, int players, int width, int speakers, int warmup, int seconds, boolean compact, int near,
+        LoadLine line, LoadLine bad, LoadHitch hitch, int kilobits, long seed, Path movement,
+        Path jar, int processors, InetSocketAddress server, Path certificate, int first, Path output) {
+    private static final Set<String> names = Set.of("rooms", "players", "width", "speakers", "warmup", "seconds", "compact", "near",
+            "line", "bad", "hitch", "kilobits", "seed", "movement", "jar", "processors", "server", "certificate", "first", "output");
 
     /**
      * Reads a plan from the command line.
@@ -58,20 +59,34 @@ record LoadPlan(int rooms, int players, int width, int speakers, int warmup, int
             values.put(pair[0], pair[1]);
         }
 
-        int players = Integer.parseInt(values.getOrDefault("players", "24"));
+        int players = getNumber(values, "players", 24);
         // Retail's rooms end at eight.
         int width = Integer.parseInt(values.getOrDefault("width", players > 8 ? "24" : "8"));
 
         // The generator knows no other sizes.
         if (players < 2 || players > width || width > 24) throw new IllegalArgumentException("Use 2 to 24 players in rooms no smaller than that.");
 
-        return new LoadPlan(Integer.parseInt(values.getOrDefault("rooms", "1")), players, width, Integer.parseInt(values.getOrDefault("speakers", "0")),
-                Integer.parseInt(values.getOrDefault("warmup", "5")), Integer.parseInt(values.getOrDefault("seconds", "20")),
-                Boolean.parseBoolean(values.get("compact")), Integer.parseInt(values.getOrDefault("near", "23")), LoadLine.parse(values.getOrDefault("line", "0,0,0")),
-                values.containsKey("bad") ? LoadLine.parse(values.get("bad")) : null, LoadHitch.parse(values.getOrDefault("hitch", "0,0")),
-                Integer.parseInt(values.getOrDefault("kilobits", "0")), Long.parseLong(values.getOrDefault("seed", "1")),
-                getPath(values, "movement"), getPath(values, "jar"), Integer.parseInt(values.getOrDefault("processors", "4")),
-                getServer(values.get("server")), getPath(values, "certificate"), Integer.parseInt(values.getOrDefault("first", "1")), getPath(values, "output"));
+        LoadLine line = LoadLine.parse(values.getOrDefault("line", "0,0,0"));
+        LoadLine bad = values.containsKey("bad") ? LoadLine.parse(values.get("bad")) : null;
+        LoadHitch hitch = LoadHitch.parse(values.getOrDefault("hitch", "0,0"));
+
+        return new LoadPlan(getNumber(values, "rooms", 1), players, width, getNumber(values, "speakers", 0),
+                getNumber(values, "warmup", 5), getNumber(values, "seconds", 20),
+                Boolean.parseBoolean(values.get("compact")), getNumber(values, "near", 23),
+                line, bad, hitch, getNumber(values, "kilobits", 0), Long.parseLong(values.getOrDefault("seed", "1")), getPath(values, "movement"),
+                getPath(values, "jar"), getNumber(values, "processors", 4), getServer(values.get("server")), getPath(values, "certificate"),
+                getNumber(values, "first", 1), getPath(values, "output"));
+    }
+
+    /**
+     * @param values The options given.
+     * @param name The option.
+     * @param usual What it is when nobody says.
+     * @return The number it names.
+     */
+
+    private static int getNumber(Map<String, String> values, String name, int usual) {
+        return values.containsKey(name) ? Integer.parseInt(values.get(name)) : usual;
     }
 
     /**

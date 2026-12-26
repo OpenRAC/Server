@@ -60,7 +60,7 @@ final class LoadHearing {
         int stamp = LoadUplink.resolve(generation, sample.get(), Byte.SIZE);
         int sequence = LoadUplink.resolve(heard.computeIfAbsent(from.getSession(), key -> new Heard()).sequence, sample.getShort(), Short.SIZE);
 
-        LoadBot.require(sample.get() == from.getSent(sequence).body()[NetworkConstants.STATE_HEADER + 1], "Changed flags");
+        LoadBot.require(sample.get() == from.getHistory().getSent(sequence).body()[NetworkConstants.STATE_HEADER + 1], "Changed flags");
         // The kind and the class are left out.
         judge(from, stamp, sequence, sample, NetworkConstants.STATE_HEADER + 3);
     }
@@ -76,7 +76,7 @@ final class LoadHearing {
      */
 
     private void judge(LoadStream from, int stamp, int sequence, ByteBuffer rest, int offset) throws IOException {
-        LoadStream.Sent original = from.getSent(sequence);
+        LoadHistory.Sent original = from.getHistory().getSent(sequence);
         Heard last = heard.computeIfAbsent(from.getSession(), key -> new Heard());
 
         LoadBot.require(rest.equals(ByteBuffer.wrap(original.body(), offset, original.body().length - offset)), "Changed movement");
@@ -101,7 +101,7 @@ final class LoadHearing {
 
         // Ticks between the last sample and this one are lost.
         for (int tick = Math.max(last.tick + 1, original.tick()); tick <= newest; tick++)
-            if (report.isOpen(from.getTickTime(tick))) report.getTicks(owner.isBad() || from.isBad(), owner.isWanted(from)).arrive(now - from.getTickTime(tick));
+            if (report.isOpen(from.getHistory().getTickTime(tick))) report.getTicks(owner.isBad() || from.isBad(), owner.isWanted(from)).arrive(now - from.getHistory().getTickTime(tick));
 
         last.tick = Math.max(last.tick, newest);
     }
@@ -127,7 +127,7 @@ final class LoadHearing {
      */
 
     private void see(LoadStream from, Heard last, int event) {
-        long time = from.getEventTime(event);
+        long time = from.getHistory().getEventTime(event);
 
         // The game takes the first of the two.
         if (last.events.get(event)) return;

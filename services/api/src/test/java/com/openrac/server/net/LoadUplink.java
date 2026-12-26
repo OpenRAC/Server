@@ -20,7 +20,7 @@ final class LoadUplink {
     private static final int SHORTER = 10; // Bytes a short sample saves.
 
     private final boolean compact;
-    private final Deque<LoadStream.Sent> unconfirmed = new ArrayDeque<>();
+    private final Deque<LoadHistory.Sent> unconfirmed = new ArrayDeque<>();
 
     private Map<Integer, Integer> seats = Map.of(); // By session.
     private int generation;
@@ -54,7 +54,7 @@ final class LoadUplink {
      * @param now The time.
      */
 
-    void add(LoadStream.Sent sample, long now) {
+    void add(LoadHistory.Sent sample, long now) {
         // With nothing to confirm the server has no answer to give.
         if (unconfirmed.isEmpty()) answered = now;
 
@@ -78,7 +78,7 @@ final class LoadUplink {
         int length = compact ? NetworkConstants.COMPACT_UP_HEADER + acks.size() * Short.BYTES
                 : NetworkConstants.BUNDLE_HEADER + acks.size() * NetworkConstants.ACK_LENGTH;
 
-        for (LoadStream.Sent sample : unconfirmed) length += Short.BYTES + sample.body().length - saved;
+        for (LoadHistory.Sent sample : unconfirmed) length += Short.BYTES + sample.body().length - saved;
         // The oldest is the one the others miss least.
         while (length > NetworkConstants.MAX_BUNDLE_BYTES) length -= Short.BYTES + unconfirmed.removeFirst().body().length - saved;
 
@@ -89,7 +89,7 @@ final class LoadUplink {
         else {
             bundle.put((byte) acks.size());
             for (LoadHearing.Ack ack : acks) bundle.putInt(ack.source()).putInt(ack.generation()).putInt(ack.sequence());
-            for (LoadStream.Sent sample : unconfirmed) bundle.putShort((short) sample.body().length).put(sample.body());
+            for (LoadHistory.Sent sample : unconfirmed) bundle.putShort((short) sample.body().length).put(sample.body());
         }
 
         return bundle.array();
@@ -110,7 +110,7 @@ final class LoadUplink {
         bundle.put((byte) NetworkConstants.COMPACT_UP).put((byte) generation).putInt(wanted).putInt(mask);
         for (LoadHearing.Ack ack : sorted) bundle.putShort((short) ack.sequence());
 
-        for (LoadStream.Sent sample : unconfirmed) {
+        for (LoadHistory.Sent sample : unconfirmed) {
             byte[] body = sample.body();
 
             bundle.putShort((short) (body.length - SHORTER)).put((byte) NetworkConstants.COMPACT_EVERYBODY).put(body[3]).putShort((short) sample.sequence());

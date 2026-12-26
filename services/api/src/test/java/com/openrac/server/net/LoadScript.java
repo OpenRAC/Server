@@ -1,6 +1,7 @@
 package com.openrac.server.net;
 
 import com.openrac.common.net.packets.model.relay.RoomChannel;
+import com.openrac.common.system.constants.StreamConstants;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -22,12 +23,7 @@ import java.util.Random;
 
 record LoadScript(List<LoadStep> steps, long length, int ticks) {
     static final long TICK = 1_000_000_000L / 60;
-    private static final int PACKET_TICKS = 4;
     private static final int HEADER = 32; // A movement message ahead of its buttons.
-    private static final int NUMBER = 0x16; // In a movement message.
-    private static final int FLAGS = 0x17;
-    private static final int PART = 0x08; // In its flags: only the first ticks are real.
-    private static final int VIEW = 0x0C;
     private static final int STATE = 17; // Bytes of the angles and the place at the end.
 
     /**
@@ -59,13 +55,13 @@ record LoadScript(List<LoadStep> steps, long length, int ticks) {
             }
 
             // Parts have the number of the packet they belong to.
-            if (Byte.toUnsignedInt(body[NUMBER]) != number) packet++;
+            if (Byte.toUnsignedInt(body[StreamConstants.NUMBER_OFFSET]) != number) packet++;
 
-            number = Byte.toUnsignedInt(body[NUMBER]);
-            steps.add(new LoadStep(time, channel, body, packet * PACKET_TICKS, getTicks(body[FLAGS])));
+            number = Byte.toUnsignedInt(body[StreamConstants.NUMBER_OFFSET]);
+            steps.add(new LoadStep(time, channel, body, packet * StreamConstants.TICKS, getTicks(body[StreamConstants.ORDINAL_OFFSET])));
         }
 
-        int ticks = (packet + 1) * PACKET_TICKS;
+        int ticks = (packet + 1) * StreamConstants.TICKS;
 
         return new LoadScript(steps, Math.max(ticks * TICK, steps.getLast().time() + TICK), ticks);
     }
@@ -84,7 +80,7 @@ record LoadScript(List<LoadStep> steps, long length, int ticks) {
         int ticks = seconds * 60;
 
         for (int tick = 0; tick < ticks; tick++) {
-            int filled = tick % PACKET_TICKS + 1;
+            int filled = tick % StreamConstants.TICKS + 1;
 
             // The next sample has a spare tick too.
             if (filled % 2 == 0 || full)
@@ -120,9 +116,9 @@ record LoadScript(List<LoadStep> steps, long length, int ticks) {
 
         // Whole packets have other bits there than parts.
         int size = switch (filled) {
-            case 1 -> PART | 0x40;
-            case 2 -> PART;
-            case 3 -> PART | 0x80;
+            case 1 -> StreamConstants.PART | StreamConstants.ONE_TICK;
+            case 2 -> StreamConstants.PART;
+            case 3 -> StreamConstants.PART | StreamConstants.THREE_TICKS;
             default -> 0;
         };
         boolean state = tick % 16 == 15;
@@ -130,13 +126,13 @@ record LoadScript(List<LoadStep> steps, long length, int ticks) {
         byte[] body = fill(end + (state ? STATE : 0), random);
 
         System.arraycopy(buttons, 0, body, HEADER, end - HEADER);
-        body[NUMBER] = (byte) (tick / PACKET_TICKS);
+        body[StreamConstants.NUMBER_OFFSET] = (byte) (tick / StreamConstants.TICKS);
 
         // The place has to be a real one.
         if (state) for (int i = 0; i < 3; i++) ByteBuffer.wrap(body).order(ByteOrder.LITTLE_ENDIAN).putFloat(end + 5 + i * Float.BYTES, 100 + i);
 
         // A part has no room for the bits of ticks it lacks.
-        body[FLAGS] = (byte) (size | changed << 4 | (state ? 1 : 0));
+        body[StreamConstants.ORDINAL_OFFSET] = (byte) (size | changed << 4 | (state ? StreamConstants.FULL : 0));
 
         return body;
     }
@@ -175,11 +171,12 @@ record LoadScript(List<LoadStep> steps, long length, int ticks) {
 
     private static int getTicks(int flags) {
         // The other views are of whole packets.
-        if ((flags & VIEW) != PART) return PACKET_TICKS;
+        if ((flags & StreamConstants.VIEW_MASK) != StreamConstants.PART) return StreamConstants.TICKS;
 
-        return switch (flags & 0xC0) {
+        return switch (flags & StreamConstants.ODD_MASK) {
             case 0 -> 2;
-            case 0x40 -> 1;
+            case StreamConstants.ONE_TICK -> 1;
+            // Both bits together never go out, and the game reads three.
             default -> 3;
         };
     }

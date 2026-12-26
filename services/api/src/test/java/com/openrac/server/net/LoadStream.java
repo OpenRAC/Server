@@ -2,14 +2,13 @@ package com.openrac.server.net;
 
 import com.openrac.common.net.packets.Opcodes.Datagram;
 import com.openrac.common.net.packets.Packets;
-import com.openrac.common.net.packets.model.InputBuffer;
 import com.openrac.common.net.packets.model.OutgoingPacket;
 import com.openrac.common.net.packets.model.relay.RelayKind;
 import com.openrac.common.net.packets.model.relay.RoomChannel;
 import com.openrac.common.net.packets.out.RelayPacket;
 import com.openrac.common.system.constants.NetworkConstants;
+import com.openrac.common.system.constants.StreamConstants;
 
-import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -33,7 +32,7 @@ final class LoadStream {
     private static final int EVENT_FLAGS = 0x40;
     private static final int GAME_CLASS = 2;
     private static final int PREFIX = 4; // The kind, the flags, the class and the channel.
-    private static final int NUMBER = 0x16; // In a movement message.
+    private static final int SHOT_FLAGS = 0xC0; // Beside the shooter: not a player's number.
 
     private final LoadBot bot;
     private final LoadLane lane;
@@ -46,17 +45,15 @@ final class LoadStream {
     private final boolean bad; // Whether its line is the bad one.
     private final int warmup; // Seconds before the measuring.
     private final LoadHearing hearing;
+    private final LoadReader reader;
     private final LoadUplink uplink;
     private Map<Integer, LoadStream> room; // Everybody in it, by session.
 
-    private final List<Sent> sent = new ArrayList<>(); // By sequence, from one.
-    private final List<Long> tickTimes = new ArrayList<>(); // When each tick was played.
-    private final List<Long> eventTimes = new ArrayList<>();
+    private final LoadHistory history = new LoadHistory();
     private long start; // When the script began for the first time.
     private int next; // The next step, counted over all rounds.
     private int generation;
     private long spoken; // Voice frames, for each listener.
-    private volatile boolean closing;
 
     /**
      * @param bot The connection.
@@ -79,6 +76,7 @@ final class LoadStream {
         this.warmup = plan.warmup();
         this.bad = plan.bad() != null && slot == 1;
         this.hearing = new LoadHearing(this, report);
+        this.reader = new LoadReader(bot, lane, wire, report, hearing);
         this.uplink = new LoadUplink(plan.compact());
         this.near = plan.near();
     }
@@ -102,7 +100,7 @@ final class LoadStream {
         // Only some of them talk.
         if (bot.speaker) lane.schedule(start, this::speak);
 
-        Thread.ofVirtual().start(this::readFrames);
+        Thread.ofVirtual().start(reader::run);
     }
 
     /**
@@ -152,15 +150,16 @@ final class LoadStream {
 
         // An event goes over TCP, and beside the movement.
         if (!step.isMovement()) {
-            eventTimes.add(now);
+            history.addEvent(now);
             // Everybody else should see it.
             if (report.isOpen(now)) report.getEvents().expect(room.size() - 1);
             sendFrame(new RelayPacket(NetworkConstants.BROADCAST, data));
         }
 
-        Sent sample = new Sent(sent.size() + 1, now, stamp(sent.size() + 1, data), step, step.tick() + round * script.ticks(), eventTimes.size() - 1);
+        int sequence = history.getNextSequence();
+        LoadHistory.Sent sample = new LoadHistory.Sent(sequence, now, stamp(sequence, data), step, step.tick() + round * script.ticks(), history.getLastEvent());
 
-        sent.add(sample);
+        history.add(sample);
         // Parts and the whole packet have the same ticks.
         if (step.isMovement()) noteTicks(sample);
         send(sample, now);
@@ -188,9 +187,9 @@ final class LoadStream {
 
         // The server refuses events of a slot that is not the sender's.
         switch (RoomChannel.get(step.channel())) {
-            case PLAYER_STATE_STREAM -> data[PREFIX + NUMBER] = (byte) ((step.tick() + round * script.ticks()) / 4);
+            case PLAYER_STATE_STREAM -> data[PREFIX + StreamConstants.NUMBER_OFFSET] = (byte) ((step.tick() + round * script.ticks()) / StreamConstants.TICKS);
             case PLAYER_STATE_CHANGE -> data[PREFIX] = (byte) slot;
-            case WEAPON_FIRE -> data[PREFIX + 2] = (byte) (data[PREFIX + 2] & 0xC0 | slot);
+            case WEAPON_FIRE -> data[PREFIX + 2] = (byte) (data[PREFIX + 2] & SHOT_FLAGS | slot);
             default -> {}
         }
 
@@ -202,13 +201,13 @@ final class LoadStream {
      * @param sample The sample, whose last tick is the present one.
      */
 
-    private void noteTicks(Sent sample) {
+    private void noteTicks(LoadHistory.Sent sample) {
         int last = sample.tick() + sample.step().ticks() - 1;
 
-        for (int tick = tickTimes.size(); tick <= last; tick++) {
+        for (int tick = history.getTicks(); tick <= last; tick++) {
             long time = sample.time() - (last - tick) * LoadScript.TICK;
 
-            tickTimes.add(time);
+            history.addTick(time);
 
             // The warmup is not judged.
             if (!report.isOpen(time)) continue;
@@ -225,7 +224,7 @@ final class LoadStream {
      * @throws Exception If the connection is gone.
      */
 
-    private void send(Sent sample, long now) throws Exception {
+    private void send(LoadHistory.Sent sample, long now) throws Exception {
         uplink.add(sample, now);
 
         byte[] bundle = uplink.pack(hearing.getAcks());
@@ -297,87 +296,19 @@ final class LoadStream {
     }
 
     /**
-     * Reads the TCP connection until it closes.
-     */
-
-    private void readFrames() {
-        try {
-            while (true) {
-                InputBuffer frame = bot.next();
-
-                report.count(false, false, frame.size() + Integer.BYTES);
-                lane.schedule(wire.passFrame(false, frame.size() + Integer.BYTES), () -> handle(frame));
-            }
-        } catch (IOException exception) {
-            // The run closes them itself at its end.
-            if (!closing) report.noteDisconnect();
-        }
-    }
-
-    /**
-     * Handles a frame from TCP.
-     * @param frame The frame.
-     * @throws IOException If it is not what the others sent.
-     */
-
-    private void handle(InputBuffer frame) throws IOException {
-        int packet = frame.readUnsignedByte();
-
-        // An error means the run is not what it should be.
-        LoadBot.require(packet != Packets.ERROR.ordinal(), "The server refused something");
-
-        // Movement comes here when the way over UDP is gone.
-        if (packet == Packets.RELAY_STATE.ordinal()) {
-            report.noteFallback();
-            hearing.take(ByteBuffer.wrap(frame.readRemainingBytes()));
-        }
-
-        // Everybody else, menus and chat included, is of no interest.
-        if (packet != Packets.RELAY.ordinal()) return;
-
-        int source = frame.readInt();
-        byte[] data = frame.readRemainingBytes();
-
-        // The host's settings are no event.
-        if (data[0] == RelayKind.TYPED.ordinal()) hearing.takeEvent(source);
-    }
-
-    /**
      * Lets the connection end without a complaint.
      */
 
     void close() {
-        closing = true;
+        reader.close();
     }
 
     /**
-     * @param sequence A sample's number.
-     * @return The sample.
-     * @throws IOException If it was never sent.
+     * @return What it sent so far.
      */
 
-    Sent getSent(int sequence) throws IOException {
-        LoadBot.require(sequence > 0 && sequence <= sent.size(), "Movement nobody sent");
-
-        return sent.get(sequence - 1);
-    }
-
-    /**
-     * @param tick A tick since the first round began.
-     * @return When it was played.
-     */
-
-    long getTickTime(int tick) {
-        return tickTimes.get(tick);
-    }
-
-    /**
-     * @param event An event's number.
-     * @return When it happened.
-     */
-
-    long getEventTime(int event) {
-        return eventTimes.get(event);
+    LoadHistory getHistory() {
+        return history;
     }
 
     /**
@@ -419,25 +350,5 @@ final class LoadStream {
 
     long getSpoken() {
         return spoken;
-    }
-
-    /**
-     * @param sequence The sample's number.
-     * @param time When it was sent.
-     * @param body The stamped sample.
-     * @param step What it is.
-     * @param tick Its first tick since the first round began.
-     * @param event An event's number.
-     */
-
-    record Sent(int sequence, long time, byte[] body, LoadStep step, int tick, int event) {
-        /**
-         * @param newer A later sample.
-         * @return Whether that one has all ticks of this one. One that ends with a state is needed.
-         */
-
-        boolean isReplacedBy(Sent newer) {
-            return step.isMovement() && newer.step.isMovement() && tick == newer.tick && (step.body()[NUMBER + 1] & 1) == 0;
-        }
     }
 }
