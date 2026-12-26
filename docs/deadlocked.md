@@ -84,6 +84,19 @@ then every score table of channel 5 for the players past the tenth.
 Rooms are listed with an advert of 126 bytes that holds the rules at +38. The rules on channel 23
 replace the advert's from then on.
 
+## Game data check
+
+Challenges, votes and their end are [the same](protocol.md#game-data-check). After the first ten
+challenge bytes the digests have:
+
+* Shared: the settings' level (2 bytes, the map's own number also with a split screen) and mode (1),
+  the rules (0x58), the 20 item records without bytes 40..41 and A0..A3 (hex), then the records of the
+  alpha, omega and special mods (0x1F8, 0x1F8 and 0x118 bytes).
+* Disc: the region byte (1 PAL, 2 NTSC-U), then bytes A0..A3 of each item record, an address in the game.
+
+Bytes 40..41 say who has taken the item. They are no rule: a build that digests them is found
+different as soon as one player changes his weapon, which ends a match of two.
+
 ## Results
 
 START, CHECKPOINT and FINAL are the [same packets](protocol.md#signed-rac3-results) with another
