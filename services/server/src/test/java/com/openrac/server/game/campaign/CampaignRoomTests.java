@@ -228,12 +228,12 @@ class CampaignRoomTests extends SessionTestCase {
         void testAdverts() {
             Party party = openParty(4);
 
-            for (byte[] broken : new byte[][] {{1, 21, 0, 0, 0}, {2, 21, 0, 0, 0, 0}, {1, 20, 0, 0, 0, 0}, {1, 36, 0, 0, 0, 0}, {1, 21, 5, 0, 0, 0}, {1, 21, -1, 0, 0, 0}}) {
+            for (byte[] broken : new byte[][] {{1, 21, 0, 0}, {2, 21, 0, 0, 0}, {1, 20, 0, 0, 0}, {1, 36, 0, 0, 0}, {1, 21, 5, 0, 0}, {1, 21, -1, 0, 0}}) {
                 party.getSettings().setAdvert(broken);
                 Assertions.assertEquals(0, party.getSettings().getAdmissionSize());
             }
 
-            party.getSettings().setAdvert(new byte[] {1, 35, 4, 1, 0, 3});
+            party.getSettings().setAdvert(new byte[] {1, 35, 4, 1, 3});
             Assertions.assertEquals(4, party.getSettings().getAdmissionSize());
         }
     }

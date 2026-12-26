@@ -26,7 +26,7 @@ public final class CampaignConstants {
 
     // The advert a host lists its room with.
     public static final int ADVERT_VERSION = 1;
-    public static final int ADVERT_BYTES = 6;
+    public static final int ADVERT_BYTES = 5; // The mission, two bytes, comes last.
     public static final int ADVERT_LEVEL_OFFSET = 1;
     public static final int ADVERT_DIFFICULTY_OFFSET = 2;
     public static final int FIRST_LEVEL = 21;
